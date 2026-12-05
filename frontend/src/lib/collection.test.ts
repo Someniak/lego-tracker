@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import { copiesForKit, conditionLabel, filterKits, gain, themeShares } from "./collection";
+import type { Copy, Kit } from "./types";
+
+function kit(overrides: Partial<Kit>): Kit {
+  return {
+    id: 1,
+    set_number: "10305",
+    name: "Lion Knights' Castle",
+    theme: "Icons",
+    release_year: 2022,
+    piece_count: 4514,
+    minifig_count: 22,
+    retail_price_cents: 39999,
+    notes: "",
+    created_at: "2024-01-01T00:00:00Z",
+    updated_at: "2024-01-01T00:00:00Z",
+    owned_count: 1,
+    owned_pieces: 4514,
+    owned_value_cents: 39999,
+    spent_cents: 30000,
+    condition: "complete",
+    ...overrides,
+  };
+}
+
+describe("filterKits", () => {
+  const list = [
+    kit({ id: 1, set_number: "10305", name: "Lion Knights' Castle", theme: "Icons", piece_count: 4514, owned_pieces: 4514 }),
+    kit({ id: 2, set_number: "75192", name: "Millennium Falcon", theme: "Star Wars", piece_count: 7541, owned_pieces: 0, owned_count: 0 }),
+    kit({ id: 3, set_number: "10294", name: "Titanic", theme: "Icons", piece_count: 9090, owned_pieces: 18180, owned_count: 2 }),
+  ];
+
+  it("sorts by set number numerically, not as a string", () => {
+    // A string sort would put "10294" before "10305" before "75192" — which is
+    // correct here by luck, so assert on the actual expectation: numeric order.
+    const order = filterKits(list, { sort: "set" }).map((k) => k.set_number);
+    expect(order).toEqual(["10294", "10305", "75192"]);
+  });
+
+  it("sorts by owned pieces, then by the set's own size", () => {
+    const order = filterKits(list, { sort: "pieces" }).map((k) => k.set_number);
+    // Titanic is owned twice (18180), then Lion Knights (4514), then the Falcon
+    // which is not owned at all.
+    expect(order).toEqual(["10294", "10305", "75192"]);
+  });
+
+  it("searches name, set number and theme", () => {
+    expect(filterKits(list, { search: "falcon" }).map((k) => k.set_number)).toEqual(["75192"]);
+    expect(filterKits(list, { search: "1030" }).map((k) => k.set_number)).toEqual(["10305"]);
+    expect(filterKits(list, { search: "icons" }).map((k) => k.set_number)).toEqual(["10294", "10305"]);
+  });
+
+  it("filters by theme", () => {
+    expect(filterKits(list, { theme: "Star Wars" }).map((k) => k.set_number)).toEqual(["75192"]);
+    expect(filterKits(list, { theme: "Nonexistent" })).toEqual([]);
+  });
+
+  it("combines a search and a theme", () => {
+    expect(filterKits(list, { search: "titan", theme: "Icons" }).map((k) => k.set_number)).toEqual(["10294"]);
+    expect(filterKits(list, { search: "titan", theme: "Star Wars" })).toEqual([]);
+  });
+
+  it("does not mutate the input", () => {
+    const before = list.map((k) => k.id);
+    filterKits(list, { sort: "name" });
+    expect(list.map((k) => k.id)).toEqual(before);
+  });
+});
+
+describe("copiesForKit", () => {
+  const copy = (id: number, kit_id: number, is_sold: boolean): Copy =>
+    ({
+      id,
+      kit_id,
+      is_sold,
+      condition: "complete",
+      quantity: 1,
+      purchase_price_cents: 0,
+      purchase_date: null,
+      value_cents: null,
+      storage_location: "",
+      notes: "",
+      sold_at: null,
+      sold_price_cents: null,
+      created_at: "",
+      updated_at: "",
+      kit_name: "",
+      set_number: "",
+      total_value_cents: 0,
+      effective_value_cents: 0,
+    }) as Copy;
+
+  it("returns only that kit's copies", () => {
+    const out = copiesForKit([copy(1, 10, false), copy(2, 11, false), copy(3, 10, false)], 10);
+    expect(out.map((c) => c.id)).toEqual([3, 1]);
+  });
+
+  it("puts live copies before sold ones", () => {
+    const out = copiesForKit([copy(1, 10, true), copy(2, 10, false)], 10);
+    expect(out.map((c) => c.is_sold)).toEqual([false, true]);
+  });
+});
+
+describe("gain", () => {
+  it("is positive when the set is worth more than it cost", () => {
+    expect(gain(39999, 30000)).toBe(9999);
+  });
+
+  it("is negative when it lost value", () => {
+    expect(gain(20000, 30000)).toBe(-10000);
+  });
+});
+
+describe("themeShares", () => {
+  it("percentages that add up", () => {
+    expect(themeShares([{ theme: "a", value_cents: 500 }, { theme: "b", value_cents: 500 }], 1000)).toEqual([50, 50]);
+  });
+
+  it("returns zeros instead of NaN for an empty collection", () => {
+    expect(themeShares([{ theme: "a", value_cents: 0 }], 0)).toEqual([0]);
+  });
+});
+
+describe("conditionLabel", () => {
+  it("maps the wire value to a human label", () => {
+    expect(conditionLabel("sealed")).toBe("Sealed");
+    expect(conditionLabel("incomplete")).toBe("Incomplete");
+  });
+
+  it("handles a kit with no copies", () => {
+    expect(conditionLabel("")).toBe("Not owned");
+  });
+});

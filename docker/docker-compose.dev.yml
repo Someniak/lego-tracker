@@ -1,0 +1,78 @@
+# Dev stack with hot reload. Everything is on plain host ports — no reverse
+# proxy, no TLS, no hostname tricks:
+#
+#   frontend : Vite dev server with HMR, and the HTTP edge for the app
+#              (proxies /api to the backend over the compose network)
+#              http://localhost:8000
+#   backend  : the Rust server under `cargo watch`, internal :8000
+#              http://localhost:8080
+#
+# The app is on 8000 because the workspace's port proxy only forwards ports from
+# 8000 up; the backend is published on 8080 for direct API access.
+#
+# Run it with `make dev` (foreground) or `make dev-up` (background + file sync);
+# `make dev-down` stops it.
+#
+# Lives in docker/ alongside the Dockerfile. Invoke with a repo-root project
+# directory so the build contexts resolve — the Makefile's targets do this.
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: backend        # the compiled release binary's build stage
+    image: lego-backend-dev
+    # Rebuild-on-change rather than a file watcher baked into the image: the
+    # source arrives through `docker compose watch`, so the image stays small and
+    # there is no second watcher to supervise. `cargo run` recompiles on start.
+    command: ["cargo", "run", "--release"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: sqlite:///data/lego.db
+      BIND_ADDR: 0.0.0.0:8000
+      COOKIE_SECURE: "false"      # plain HTTP on localhost
+      RUST_LOG: info
+      BOOTSTRAP_EMAIL: collector@lego.local
+      BOOTSTRAP_PASSWORD: bricks-bricks
+      BOOTSTRAP_NAME: Collector
+    ports:
+      - "8080:8000"
+    volumes:
+      - lego-data-dev:/data
+    develop:
+      watch:
+        # Host -> container sync. The command only runs on start, so a source
+        # change restarts the service (rebuild below) — Cargo's incremental
+        # cache in the image makes that a few seconds, not a full build.
+        - action: rebuild
+          path: ../backend
+          ignore:
+            - target/
+            - data/
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: frontend-src    # node_modules + source, no prod build
+    image: lego-frontend-dev
+    command: npm run dev -- --host 0.0.0.0 --port 8000
+    restart: unless-stopped
+    environment:
+      VITE_PROXY_TARGET: http://backend:8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      - backend
+    develop:
+      watch:
+        - action: sync
+          path: ../frontend
+          target: /app/frontend
+          ignore:
+            - node_modules/
+        - action: rebuild
+          path: ../frontend/package.json
+
+volumes:
+  lego-data-dev:

@@ -1,0 +1,29 @@
+# --- Rust ---
+backend/target/
+**/*.rs.bk
+
+# --- databases: never commit a collection ---
+*.db
+*.db-wal
+*.db-shm
+backend/data/
+
+# --- Node ---
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# --- local config and secrets ---
+prd.env
+dev.env
+.dev-watch.pid
+
+# --- backups ---
+backups/*
+!backups/.gitignore
+
+# --- editors / OS ---
+.DS_Store
+.idea/
+.vscode/
+*.swp

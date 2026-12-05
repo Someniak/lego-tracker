@@ -1,0 +1,78 @@
+/** Fetch wrapper: same-origin, unwraps the `{error:{code,message}}` envelope
+ * and turns a 401 into an auth-store signal.
+ *
+ * Every call in the app goes through here, so there is one place that knows how
+ * an error looks. Callers show `err.message`; only `err.code` is for branching.
+ */
+import { sessionExpired } from "./stores";
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+type Options = {
+  method?: string;
+  body?: unknown;
+};
+
+async function request<T>(path: string, opts: Options = {}): Promise<T> {
+  const method = opts.method ?? "GET";
+  const headers: Record<string, string> = {};
+
+  let body: string | undefined;
+  if (opts.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.body);
+  }
+
+  // A stalled request must not leave a control disabled forever. Abort after
+  // 30 s so the caller's `finally` can re-enable the button and show the error.
+  const signal =
+    typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+      ? AbortSignal.timeout(30_000)
+      : undefined;
+
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method, headers, body, credentials: "same-origin", signal });
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError") {
+      throw new ApiError("timeout", "The server took too long to answer.", 0);
+    }
+    throw new ApiError("network", "Can't reach the server.", 0);
+  }
+
+  if (res.status === 204) return undefined as T;
+
+  const isJson = res.headers.get("content-type")?.includes("application/json");
+  const payload = isJson ? await res.json().catch(() => null) : null;
+
+  if (!res.ok) {
+    const env = payload?.error;
+    // The backend always wraps failures, so the code is available; the fallback
+    // covers a proxy answering with something that is not our API at all.
+    const code = env?.code ?? "error";
+    if (res.status === 401 && code === "not_authenticated") {
+      // Mid-run session expiry: clear the store so App.svelte renders the login
+      // form rather than a logged-in shell over an empty collection.
+      sessionExpired.set(true);
+    }
+    throw new ApiError(code, env?.message ?? `Request failed (${res.status}).`, res.status);
+  }
+
+  return payload as T;
+}
+
+export const api = {
+  get: <T>(p: string) => request<T>(p),
+  post: <T>(p: string, body?: unknown) => request<T>(p, { method: "POST", body }),
+  patch: <T>(p: string, body?: unknown) => request<T>(p, { method: "PATCH", body }),
+  put: <T>(p: string, body?: unknown) => request<T>(p, { method: "PUT", body }),
+  del: <T>(p: string) => request<T>(p, { method: "DELETE" }),
+};

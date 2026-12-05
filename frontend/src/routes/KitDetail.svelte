@@ -1,0 +1,387 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { ApiError, api } from "../lib/api";
+  import { flash, parts, refresh, loading } from "../lib/stores";
+  import { centsToInput, count, euro, parseEuroToCents, shortDate } from "../lib/format";
+  import { conditionClasses, conditionLabel, gain } from "../lib/collection";
+  import { link, navigate } from "../lib/router";
+  import type { Copy, Kit } from "../lib/types";
+  import ConfirmModal from "../components/ConfirmModal.svelte";
+  import CopyFormModal from "../components/CopyFormModal.svelte";
+  import KitFormModal from "../components/KitFormModal.svelte";
+
+  let { id }: { id: number } = $props();
+
+  // The kit itself comes from the shared store (already loaded by the collection
+  // screen); the copies are per-kit and fetched here.
+  let kit = $state<Kit | null>(null);
+  let copies = $state<Copy[]>([]);
+  let loadError = $state("");
+
+  let showKitForm = $state(false);
+  let copyForm = $state<{ open: boolean; copy: Copy | null }>({ open: false, copy: null });
+
+  let pending = $state<{
+    title: string;
+    subtitle: string;
+    message: string;
+    confirmLabel: string;
+    danger: boolean;
+    run: () => Promise<void>;
+  } | null>(null);
+  let busy = $state(false);
+
+  let selling = $state<Copy | null>(null);
+  let salePrice = $state("");
+
+  async function load() {
+    loading.set(true);
+    loadError = "";
+    try {
+      // Refresh the shared lists too: arriving here from a deep link means they
+      // may not have been loaded yet, and the copy screen shows kit context.
+      const [kitOut, copyOut] = await Promise.all([
+        api.get<Kit>(`/kits/${id}`),
+        api.get<Copy[]>(`/kits/${id}/copies`),
+      ]);
+      kit = kitOut;
+      copies = copyOut;
+    } catch (err) {
+      loadError = err instanceof ApiError ? err.message : "Could not load that kit.";
+    } finally {
+      loading.set(false);
+    }
+  }
+
+  onMount(load);
+
+  const liveCopies = $derived(copies.filter((c) => !c.is_sold));
+  const soldCopies = $derived(copies.filter((c) => c.is_sold));
+  const ownedCount = $derived(liveCopies.reduce((sum, c) => sum + c.quantity, 0));
+  const ownedPieces = $derived(ownedCount * (kit?.piece_count ?? 0));
+  const liveValue = $derived(liveCopies.reduce((sum, c) => sum + c.total_value_cents, 0));
+  const spent = $derived(liveCopies.reduce((sum, c) => sum + c.quantity * c.purchase_price_cents, 0));
+  const soldTotal = $derived(soldCopies.reduce((sum, c) => sum + c.quantity * (c.sold_price_cents ?? 0), 0));
+
+  async function runPending() {
+    if (!pending) return;
+    busy = true;
+    try {
+      await pending.run();
+    } catch (err) {
+      flash(err instanceof ApiError ? err.message : "Something went wrong.", "err");
+    } finally {
+      busy = false;
+      pending = null;
+    }
+  }
+
+  function askDeleteCopy(copy: Copy) {
+    // Capture the id: `copies` is replaced by the reload, and closing over the
+    // object would be closing over a row that no longer exists.
+    const copyId = copy.id;
+    pending = {
+      title: "Remove this copy?",
+      subtitle: `${copy.quantity} × ${kit?.set_number}`,
+      message: "It leaves your collection's totals. Nothing else is affected.",
+      confirmLabel: "Remove",
+      danger: true,
+      run: async () => {
+        await api.del(`/copies/${copyId}`);
+        await Promise.all([load(), refresh()]);
+        flash("Copy removed.");
+      },
+    };
+  }
+
+  function askDeleteKit() {
+    if (!kit) return;
+    const kitId = kit.id;
+    const label = `${kit.set_number} ${kit.name}`;
+    pending = {
+      title: "Delete this kit?",
+      subtitle: label,
+      message: "The set and every copy of it leave your collection and its totals.",
+      confirmLabel: "Delete kit",
+      danger: true,
+      run: async () => {
+        await api.del(`/kits/${kitId}`);
+        await refresh();
+        flash(`Deleted ${label}.`);
+        navigate("/");
+      },
+    };
+  }
+
+  function askUnsell(copy: Copy) {
+    const copyId = copy.id;
+    pending = {
+      title: "Put this copy back?",
+      subtitle: `${copy.quantity} × ${kit?.set_number}`,
+      message: "It returns to your live collection and counts towards the totals again.",
+      confirmLabel: "Put back",
+      danger: false,
+      run: async () => {
+        await api.post(`/copies/${copyId}/unsell`);
+        await Promise.all([load(), refresh()]);
+        flash("Copy is back in the collection.");
+      },
+    };
+  }
+
+  function openSell(copy: Copy) {
+    selling = copy;
+    // Pre-fill with what it is worth now: an unedited sale should be an easy
+    // accept, not a blank field.
+    salePrice = centsToInput(copy.effective_value_cents);
+  }
+
+  async function confirmSell() {
+    if (!selling) return;
+    const cents = parseEuroToCents(salePrice);
+    if (cents === null) {
+      flash("That sale price is not a valid amount.", "err");
+      return;
+    }
+    const copyId = selling.id;
+    busy = true;
+    try {
+      await api.post(`/copies/${copyId}/sell`, { sold_price_cents: cents });
+      selling = null;
+      await Promise.all([load(), refresh()]);
+      flash(`Marked as sold for ${euro(cents)}.`);
+    } catch (err) {
+      flash(err instanceof ApiError ? err.message : "Could not mark that copy sold.", "err");
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if $loading && !kit}
+  <p class="py-10 text-center text-sm text-steel">Loading…</p>
+{:else if loadError || !kit}
+  <div class="card mt-5 text-center">
+    <p class="text-sm font-semibold text-brick">{loadError || "That kit is not in your collection."}</p>
+    <a href="/" use:link class="btn-ghost mt-3">Back to the collection</a>
+  </div>
+{:else}
+  <a href="/" use:link class="inline-flex items-center gap-1.5 text-sm font-semibold text-steel hover:text-brick">
+    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+      <path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+    Collection
+  </a>
+
+  <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <p class="font-mono text-sm font-bold text-brick">{kit.set_number}</p>
+      <h1 class="text-3xl leading-tight text-night">{kit.name}</h1>
+      <p class="mt-1 text-sm text-steel">
+        {kit.theme || "No theme"}{kit.release_year ? ` · ${kit.release_year}` : ""} ·
+        {count(kit.piece_count)} pieces{kit.minifig_count > 0
+          ? ` · ${count(kit.minifig_count)} minifigs`
+          : ""}
+      </p>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn-ghost" onclick={() => (showKitForm = true)}>Edit kit</button>
+      <button class="btn-ghost text-brick" onclick={askDeleteKit}>Delete</button>
+    </div>
+  </div>
+
+  {#if kit.notes}
+    <p class="mt-3 rounded-stud border-l-4 border-plate bg-white px-3 py-2 text-sm text-night/80">{kit.notes}</p>
+  {/if}
+
+  <!-- What this set contributes to the collection, stated before the copies so
+       the individual rows have context. -->
+  <dl class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div class="rounded-stud border-2 border-plate bg-white p-3">
+      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">You own</dt>
+      <dd class="price text-lg font-bold text-night">{count(ownedCount)}</dd>
+    </div>
+    <div class="rounded-stud border-2 border-plate bg-white p-3">
+      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Pieces</dt>
+      <dd class="price text-lg font-bold text-night">{count(ownedPieces)}</dd>
+    </div>
+    <div class="rounded-stud border-2 border-plate bg-white p-3">
+      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Worth</dt>
+      <dd class="price text-lg font-bold text-night">{euro(liveValue)}</dd>
+    </div>
+    <div class="rounded-stud border-2 border-plate bg-white p-3">
+      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Paid</dt>
+      <dd class="price text-lg font-bold text-night">{euro(spent)}</dd>
+      {#if ownedCount > 0}
+        <!-- The comparison is the reason someone records a purchase price. -->
+        <dd class="text-xs font-semibold {gain(liveValue, spent) >= 0 ? 'text-condSealed' : 'text-brick'}">
+          {gain(liveValue, spent) >= 0 ? "+" : ""}{euro(gain(liveValue, spent))}
+        </dd>
+      {/if}
+    </div>
+  </dl>
+
+  <div class="mt-6 flex items-center justify-between gap-3">
+    <h2 class="section-title">Copies you own</h2>
+    <button class="btn-accent" onclick={() => (copyForm = { open: true, copy: null })}>Add a copy</button>
+  </div>
+
+  {#if liveCopies.length === 0 && soldCopies.length === 0}
+    <div class="card mt-2 text-center">
+      <p class="text-sm text-steel">
+        You have the set's details but no copy yet. Add one to count it in your collection.
+      </p>
+      <button class="btn-primary mt-3" onclick={() => (copyForm = { open: true, copy: null })}>Add a copy</button>
+    </div>
+  {:else}
+    <ul class="mt-2 space-y-2">
+      {#each liveCopies as copy (copy.id)}
+        <li class="rounded-stud border-2 border-plate bg-white p-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="tag {conditionClasses(copy.condition)}">{conditionLabel(copy.condition)}</span>
+                <span class="text-sm font-semibold text-night">
+                  {copy.quantity} {copy.quantity === 1 ? "copy" : "copies"}
+                </span>
+                {#if copy.storage_location}
+                  <span class="text-xs text-steel">in {copy.storage_location}</span>
+                {/if}
+              </div>
+              <p class="mt-1 text-xs text-steel">
+                {#if copy.value_cents !== null}
+                  Valued at {euro(copy.value_cents)} each by you
+                {:else}
+                  Valued at retail ({euro(copy.effective_value_cents)} each)
+                {/if}
+                {#if copy.purchase_price_cents > 0}· paid {euro(copy.purchase_price_cents)} each{/if}
+                {#if copy.purchase_date}· {shortDate(copy.purchase_date)}{/if}
+              </p>
+              {#if copy.notes}<p class="mt-1 text-xs text-night/70">{copy.notes}</p>{/if}
+            </div>
+            <p class="price text-sm font-bold text-night">{euro(copy.total_value_cents)}</p>
+          </div>
+
+          <div class="mt-2 flex flex-wrap gap-1.5 border-t border-plate pt-2">
+            <button
+              class="rounded-stud px-2 py-1 text-xs font-semibold text-steel hover:bg-plate/40 hover:text-night"
+              onclick={() => (copyForm = { open: true, copy })}
+            >
+              Edit
+            </button>
+            <button
+              class="rounded-stud px-2 py-1 text-xs font-semibold text-steel hover:bg-plate/40 hover:text-night"
+              onclick={() => openSell(copy)}
+            >
+              Mark sold
+            </button>
+            <button
+              class="rounded-stud px-2 py-1 text-xs font-semibold text-brick hover:bg-brick/10"
+              onclick={() => askDeleteCopy(copy)}
+            >
+              Remove
+            </button>
+          </div>
+        </li>
+      {/each}
+    </ul>
+
+    {#if soldCopies.length > 0}
+      <h2 class="section-title mt-6">Sold</h2>
+      <p class="mt-1 text-xs text-steel">
+        Kept as a ledger: these no longer count towards the collection's worth.
+      </p>
+      <ul class="mt-2 space-y-2">
+        {#each soldCopies as copy (copy.id)}
+          <li class="rounded-stud border-2 border-dashed border-plate bg-white/60 p-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-night">
+                  {copy.quantity} × {conditionLabel(copy.condition).toLowerCase()}
+                </p>
+                <p class="mt-0.5 text-xs text-steel">
+                  Sold {shortDate(copy.sold_at)} for {euro(copy.sold_price_cents ?? 0)}
+                  {#if copy.purchase_price_cents > 0}
+                    · paid {euro(copy.quantity * copy.purchase_price_cents)}
+                  {/if}
+                </p>
+              </div>
+              <button
+                class="rounded-stud px-2 py-1 text-xs font-semibold text-steel hover:bg-plate/40 hover:text-night"
+                onclick={() => askUnsell(copy)}
+              >
+                Put back
+              </button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+      <p class="mt-2 text-right text-xs font-semibold text-steel">
+        Total received: <span class="price text-night">{euro(soldTotal)}</span>
+      </p>
+    {/if}
+  {/if}
+{/if}
+
+<KitFormModal open={showKitForm} kit={kit} onclose={() => (showKitForm = false)} />
+<CopyFormModal
+  open={copyForm.open}
+  {kit}
+  copy={copyForm.copy}
+  onclose={async () => {
+    copyForm = { open: false, copy: null };
+    await load();
+  }}
+/>
+
+<ConfirmModal
+  open={!!pending}
+  danger={pending?.danger ?? false}
+  title={pending?.title ?? ""}
+  subtitle={pending?.subtitle ?? ""}
+  message={pending?.message ?? ""}
+  confirmLabel={busy ? "Working…" : (pending?.confirmLabel ?? "")}
+  cancelLabel="Cancel"
+  {busy}
+  onconfirm={runPending}
+  oncancel={() => (pending = null)}
+/>
+
+<!-- Selling asks for a price, which ConfirmModal does not collect, so it gets its
+     own small dialog rather than a prompt(). -->
+{#if selling}
+  <div class="fixed inset-0 z-[60] overflow-y-auto">
+    <button
+      type="button"
+      class="fixed inset-0 cursor-default bg-night/40"
+      aria-label="Cancel"
+      onclick={() => (selling = null)}
+    ></button>
+    <div class="relative flex min-h-full items-center justify-center p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="sell-title"
+           class="relative w-full max-w-sm rounded-stud border-2 border-plate bg-white p-5 shadow-crisp">
+        <h2 id="sell-title" class="text-xl">Mark as sold</h2>
+        <p class="mt-0.5 text-sm font-semibold text-steel">
+          {selling.quantity} × {kit?.set_number} · {conditionLabel(selling.condition).toLowerCase()}
+        </p>
+        <label class="label mt-4" for="sell-price">Sold for (€)</label>
+        <input id="sell-price" class="field" inputmode="decimal" bind:value={salePrice} />
+        <p class="mt-1 text-xs text-steel">
+          It leaves your collection's worth but stays in the ledger for this set.
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button class="btn-ghost" disabled={busy} onclick={() => (selling = null)}>Cancel</button>
+          <button class="btn-primary" disabled={busy} onclick={confirmSell}>
+            {busy ? "Saving…" : "Mark sold"}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<datalist id="storage-suggestions">
+  {#each [...new Set($parts.map((p) => p.storage_location).filter(Boolean))] as option (option)}
+    <option value={option}></option>
+  {/each}
+</datalist>

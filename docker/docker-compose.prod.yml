@@ -1,0 +1,24 @@
+services:
+  web:
+    # The image CI builds and pushes (see docker-compose.build.yml). Pull-only:
+    # the deploy host never compiles anything.
+    image: ghcr.io/someniak/lego-tracker:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - ../prd.env
+    ports:
+      - "${WEB_PORT:-5001}:8000"
+    volumes:
+      - lego-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  lego-data:
+    # Named so a `docker compose down -v` is the only way to lose a collection,
+    # and so a backup job can mount it by name.
+    name: lego-tracker-data

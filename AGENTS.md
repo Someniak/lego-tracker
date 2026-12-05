@@ -1,0 +1,38 @@
+# LEGO Tracker — agent guide
+
+Track the LEGO kits you own, your pieces, and what the collection is worth.
+Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
+Human overview: [`README.md`](README.md).
+
+## Layout
+
+| Path | What lives there |
+| --- | --- |
+| `backend/` | Rust crate — `src/` (see [`backend/AGENTS.md`](backend/AGENTS.md)), `migrations/` (plain SQL, embedded), `tests/` (HTTP integration tests) |
+| `frontend/` | Svelte 5 SPA — see [`frontend/AGENTS.md`](frontend/AGENTS.md) |
+| `docker/` | `Dockerfile` + Compose (dev / build / prod) |
+| `docs/` | [`ARCH.MD`](docs/ARCH.MD), OPS, SECURITY |
+| `.agents/skills/` | Reusable Agent Skills |
+
+## Run (everything is Docker — no host Rust/Node)
+
+- `make dev` (foreground) or `make dev-up` (detached) — build + hot-reload stack; `make dev-down` stops it.
+- App <http://localhost:8000> · API <http://localhost:8080>.
+- The database auto-creates and auto-migrates, and seeds `collector@lego.local` / `bricks-bricks`.
+- `make` with no arguments lists every target.
+
+## Checks (these are the gate — all must pass)
+
+- `make test-backend` — `cargo test`: unit tests plus the HTTP integration suite in `backend/tests/`.
+- `make test-frontend` — `npm run check` (**0 errors, 0 warnings**) then `npm run test:unit`.
+- `make lint` — `cargo clippy --all-targets -- -D warnings`. Warnings are errors here; do not add `#[allow]` to silence one, fix the cause.
+
+## Conventions
+
+- **Backend** — handlers in `src/api.rs` stay thin: parse, call one function in `src/services/`, return a type from `src/models.rs`. Every rule that is not "the client sent nonsense" belongs in `services/`.
+- **Ownership** — every collection query is scoped by `owner_id`, which comes from the session via the `CurrentUser` extractor. Never accept an owner id from the request body or a query parameter.
+- **Money** — integer cents, end to end. Parse and format only at the edge (`frontend/src/lib/format.ts`). A float anywhere in the middle loses cents.
+- **Deleting** — soft delete only (`is_deleted`). Nothing cascades; a removed row stays readable so past totals and the sold ledger remain true.
+- **Migrations** — append a new file to `backend/migrations/`; never edit one that has shipped. They are embedded in the binary and run on boot.
+- **Frontend** — never use native `confirm()` / `alert()` / `prompt()`: use `ConfirmModal` and `flash`. Copy is literal English (the app is English-only); do not add an i18n layer nobody asked for.
+- **Docs stay current** — [`docs/ARCH.MD`](docs/ARCH.MD) is the doc most prone to drift. On any change that touches behaviour, data or UI, update it **and re-check it against the implementation** — don't assume it still matches.

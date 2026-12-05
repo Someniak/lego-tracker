@@ -1,0 +1,4 @@
+# Ignore everything in this directory except this file. The backups hold full
+# snapshots of the collection database.
+*
+!.gitignore

@@ -1,0 +1,163 @@
+@import "tailwindcss";
+@config "../tailwind.config.js";
+
+/* Design tokens mirror tailwind.config.js so SVGs and print fragments can
+   reference them directly. Swap these two blocks together when changing palette. */
+:root {
+  --brick: #c4281c; /* primary  — LEGO red */
+  --brick-dark: #9b1f16;
+  --yellow: #f5c518; /* accent   — classic yellow */
+  --stud: #f4f4f2; /* bg       — page background */
+  --plate: #dcdcdc; /* muted    — borders, dividers, disabled */
+  --steel: #5a6b7c; /* secondary — labels, meta */
+  --night: #1e252b; /* text     — body copy */
+}
+
+@layer base {
+  html {
+    font-size: 16.5px;
+  }
+  @media (max-width: 1024px) {
+    html {
+      font-size: 15.5px;
+    }
+  }
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    @apply bg-stud text-night font-body antialiased leading-relaxed;
+    /* A faint stud grid: the page reads as a baseplate without any markup. */
+    background-image: radial-gradient(rgba(30, 37, 43, 0.055) 1px, transparent 1px);
+    background-size: 20px 20px;
+    /* App shell: the document never scrolls or rubber-bands (iOS Safari);
+       scrolling lives in <main>, so it feels like a native app. */
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+  /* Full-viewport flex column: fixed header + one inner scroll region.
+     dvh tracks the iOS dynamic address bar; vh is the fallback. */
+  #app {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  h1 {
+    @apply font-display tracking-tight;
+  }
+  h2,
+  h3,
+  h4 {
+    @apply font-semibold tracking-tight;
+  }
+  :focus-visible {
+    outline: 3px solid var(--brick);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  /* Every `type="search"` field draws its own clear button instead of the
+     browser's — WebKit otherwise renders a second, unstyled "x" on top. */
+  input[type="search"]::-webkit-search-cancel-button {
+    display: none;
+  }
+  /* Print bypasses the app shell's fixed height and hidden overflow. */
+  @media print {
+    html,
+    body,
+    #app {
+      background: #fff !important;
+      height: auto !important;
+      overflow: visible !important;
+      display: block !important;
+    }
+    body {
+      background-image: none !important;
+    }
+  }
+}
+
+/* Tailwind v4: custom classes composed via @apply from OTHER custom classes must
+   be declared with @utility, not @layer components — @apply can no longer
+   resolve a bare author class like `btn` otherwise. */
+
+/* Buttons: one fixed control height for a consistent hit area everywhere.
+   Height is pinned rather than min-h so the inherited line-height cannot inflate
+   it; flex centering keeps the label centred. */
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-stud
+         h-[44px] px-5 py-2 text-sm font-semibold
+         transition active:scale-[.98]
+         disabled:opacity-50 disabled:pointer-events-none;
+}
+
+/* Square icon-only buttons (quantity steppers, dismiss, etc.). */
+@utility icon-btn {
+  @apply inline-flex items-center justify-center
+         min-h-[44px] min-w-[44px] rounded-stud font-semibold
+         border-2 border-plate bg-white text-steel
+         transition active:scale-[.96]
+         disabled:opacity-40 disabled:pointer-events-none;
+}
+
+@utility card {
+  @apply rounded-stud border-2 border-plate bg-white p-5 shadow-crisp;
+}
+
+@layer components {
+  .btn-primary {
+    @apply btn bg-brick text-white shadow-plate hover:bg-brickDark;
+  }
+  .btn-ghost {
+    @apply btn border-2 border-plate bg-white text-steel hover:bg-plate/30;
+  }
+  /* Destructive action (delete confirm). Darker than `brick` so it does not read
+     as the primary action sitting next to it. */
+  .btn-danger {
+    @apply btn bg-brickDark text-white shadow-plate hover:brightness-110;
+  }
+  .btn-accent {
+    @apply btn bg-yellow text-night shadow-plate hover:brightness-105;
+  }
+
+  /* A card with the studded top edge of a brick. `card` is a @utility, so it can
+     be applied here; the studs are drawn as a repeating radial gradient above
+     the box, which needs a little headroom. */
+  .card-studded {
+    @apply card relative;
+  }
+  .card-studded::before {
+    content: "";
+    position: absolute;
+    inset: -6px 12px auto 12px;
+    height: 6px;
+    background-image: radial-gradient(circle, #cfcfcf 2.5px, transparent 3px);
+    background-size: 14px 6px;
+    background-repeat: repeat-x;
+    pointer-events: none;
+  }
+
+  .tag {
+    @apply inline-flex items-center gap-1 rounded-stud px-2.5 py-0.5
+           text-xs font-semibold border;
+  }
+  .price {
+    @apply font-mono tabular-nums;
+  }
+  .field {
+    @apply w-full min-w-0 rounded-stud border-2 border-plate bg-white
+           min-h-[44px] px-3 py-2 text-sm
+           focus:border-brick focus:outline-none;
+  }
+  .label {
+    @apply mb-1 block text-xs font-semibold text-steel;
+  }
+  /* A section heading: small caps, wide tracking, dimmed — the quiet tier that
+     keeps card titles dominant. */
+  .section-title {
+    @apply text-xs font-bold uppercase tracking-[0.12em] text-steel;
+  }
+}

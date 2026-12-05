@@ -1,0 +1,13 @@
+# Build context exclusions. `backend/target` is the big one: a local debug build
+# is hundreds of MB and is rebuilt inside the image anyway.
+backend/target
+backend/data
+frontend/node_modules
+frontend/dist
+.git
+.dev-watch.pid
+backups
+prd.env
+**/*.db
+**/*.db-wal
+**/*.db-shm
