@@ -24,48 +24,83 @@ the host (default 5001).
 | `COOKIE_SECURE` | `false` | **Must be `true` in production** |
 | `SESSION_TTL_SECS` | `2592000` (30 days) | |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
-| `BRICKLINK_CONSUMER_KEY` / `BRICKLINK_CONSUMER_SECRET` / `BRICKLINK_TOKEN_VALUE` / `BRICKLINK_TOKEN_SECRET` | unset | BrickLink catalog lookup. All four required; a partial set counts as unset |
-| `BRICKLINK_BASE_URL` | `https://api.bricklink.com/api/store/v1` | Only for pointing at a staging/fake server. Do not set in production |
+| `CATALOG_BASE_URL` | `https://brickset.com/sets` | Only for local development against a saved page. The catalog needs no other configuration |
+| `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
+| `BRICKLINK_*` (4 vars) | unset | Entirely optional. Not needed for the catalog — see below |
 | `RUST_LOG` | `info` | |
 
 `/api/healthz` answers `{"status":"ok"}` only after a real `SELECT 1`, so it
 reports a broken database rather than a live process. The image's `HEALTHCHECK`
 uses it.
 
-## BrickLink catalog
+## The catalog (keyless, permanently cached)
 
-Optional. When the four credentials are set, the kit form offers **Fetch from
-BrickLink** and fills in the name, theme, piece count, minifig count and release
-year from the catalog, plus the parts breakdown. When they are unset the app is
-unaffected: `/api/catalog/status` reports `configured: false`, the button is
-hidden, and every field stays manual. The server never fails to boot over this.
+Nothing to configure. Enter a set number and the app fills in the name, theme,
+pieces, minifigs, release year, RRP, current market value — and downloads the set
+picture. No account, no API key, no seller registration.
 
 ```bash
-# 1. Register a consumer: https://www.bricklink.com/v2/api/register_consumer.page
-#    -> BRICKLINK_CONSUMER_KEY, BRICKLINK_CONSUMER_SECRET
-# 2. Generate a token for your own account from the same page
-#    -> BRICKLINK_TOKEN_VALUE, BRICKLINK_TOKEN_SECRET
-# 3. Put all four in prd.env and restart. Confirm with:
 curl -s http://localhost:5001/api/catalog/status
-# {"configured":true,"source":"BrickLink"}
+# {"configured":true,"source":"Brickset","cached_sets":2,"cached_images":3,"cached_image_bytes":240707}
 ```
 
-Three operational consequences worth knowing:
+### Where the data comes from
 
-- **Rate limits are per day, and we cache.** Every uncached lookup costs two
-  requests (the item and its subset listing). Answers are cached in the
-  `bricklink_cache` table for 30 days, so re-adding a set you already looked up
-  costs nothing. The UI badges a cache-served answer as `(from cache)`, and
-  **Refresh** on a result is the only thing that deliberately spends a request.
-- **A rejected lookup is a 502, never a 401.** If BrickLink rejects *our*
-  credentials, the app answers `502 bricklink_bad_oauth_request` rather than
-  passing the 401 through, because the browser would read that as "your session
-  expired" and log the collector out for no reason.
-- **It degrades rather than blocks.** BrickLink being down returns
-  `502 bricklink_unreachable` and the form still works by hand.
+The public Brickset set page (`brickset.com/sets/10305-1`), parsed as a `<dl>` of
+`<dt>`/`<dd>` pairs rather than as prose. That structure is the contract; a regex
+over "RRP £344.99" would break on the next layout tweak.
 
-BrickLink is only asked for catalog facts. What the collection is worth stays
-ours: importing never overwrites the retail price or notes you typed.
+Pictures come from whichever keyless CDN answers first, in this order:
+Brickset, Rebrickable, BrickLink. Part pictures are colour-aware (BrickLink's
+`PN/{colour}/{part}.png`, with Rebrickable's LDraw render as the fallback).
+
+### Caching, and why there is no expiry
+
+**Everything is kept forever, and images are stored as bytes in SQLite** — not
+hotlinked:
+
+- A CDN can withdraw or rename an image. A collection maintained for years
+  should not lose its pictures when that happens.
+- The browser then loads pictures from our own origin: no third-party request,
+  and it works with no network.
+- One request per set and per image, ever, which is the polite way to use a free
+  CDN.
+
+A set's name, pieces and minifigs never change, and the price fields are
+**explicitly a snapshot** — `fetched_at` records when they were read. So there is
+no TTL, no background refresh, and no way for a cache miss to slow down a page
+you have visited before. The only thing that spends a request on a known set is
+the **Refresh** button.
+
+A **missing** image is cached too (`missing = 1`). Most obscure parts have no
+picture; re-asking three CDNs on every page load would be slow and rude.
+
+### Set numbers are normalised
+
+Brickset identifies a set as `10305-1`; the trailing `-1` is the variant. A
+collector types `10305`. Both forms matter: every image CDN returns **404 for the
+bare number**, so the app appends `-1` when there is no explicit variant. `375-2`
+is honoured as typed.
+
+### Failure modes
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `set_not_found` | 404 | No such set. The site answers this with a 200 and an apology, which is detected explicitly |
+| `catalog_rate_limited` | 429 | The catalog is throttling. Wait a minute; cached sets still work |
+| `catalog_unreachable` | 502 | No outbound HTTPS. Cached sets still work; new ones must be typed by hand |
+| `catalog_bad_response` | 502 | The page did not parse — a captcha or a layout change |
+| `invalid_set_number` | 400 | Junk input. Rejected before any request is spent |
+
+A failure never blocks the form: every field stays editable by hand.
+
+### BrickLink is now optional
+
+BrickLink's API requires OAuth credentials behind a LEGO ID account, and it is
+**not needed**: the keyless catalog already supplies name, pieces, minifigs, year,
+RRP, market value and pictures. The client is kept in `backend/src/bricklink.rs`
+for the price and inventory detail its Store API alone provides. If you set the
+four `BRICKLINK_*` variables it still works; if you do not, nothing is missing.
 
 ## Migrations
 
@@ -131,7 +166,7 @@ make dev-logs
 | `503 The frontend has not been built yet` | `STATIC_DIR` is wrong or `dist/` is missing from the image. |
 | `registration is closed` | Expected: the instance already has its account. Use the existing one. |
 | Healthcheck fails, logs show `migrations failed` | The database file is corrupt or from a newer schema. Restore a backup. |
-| `502 bricklink_bad_oauth_request` | The four BrickLink credentials are wrong or revoked. Check the consumer/token pairing. |
-| `502 bricklink_invalid_uri` | BrickLink does not serve that route. The API changed; see `backend/src/bricklink.rs`. |
-| `502 bricklink_unreachable` | No outbound HTTPS from the container. Manual entry still works. |
-| `bricklink_too_many_requests…` | Daily request budget spent. Wait, or rely on the cache. |
+| `502 bricklink_bad_oauth_request` | The four BrickLink credentials are wrong or revoked. Not needed for the catalog — unset them instead. |
+| `429 catalog_rate_limited` | The catalog is throttling lookups. Wait a minute; cached sets are unaffected. |
+| `502 catalog_bad_response` | The catalog page changed shape. The parser in `backend/src/catalog.rs` needs updating. |
+| An image renders as a broken icon | The set or part has no picture. The miss is cached, so it will not be retried. |

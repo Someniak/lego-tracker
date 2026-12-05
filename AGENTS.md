@@ -33,7 +33,7 @@ Human overview: [`README.md`](README.md).
 - **Ownership** — every collection query is scoped by `owner_id`, which comes from the session via the `CurrentUser` extractor. Never accept an owner id from the request body or a query parameter.
 - **Money** — integer cents, end to end. Parse and format only at the edge (`frontend/src/lib/format.ts`). A float anywhere in the middle loses cents.
 - **Deleting** — soft delete only (`is_deleted`). Nothing cascades; a removed row stays readable so past totals and the sold ledger remain true.
-- **Optional integrations degrade, they never block.** BrickLink credentials unset is a supported state: the UI hides the feature, the API answers `bricklink_not_configured`, and the app is fully usable by hand. Never make a third party a boot requirement.
+- **Optional integrations degrade, they never block.** The catalog is keyless, so a fresh install has it. BrickLink credentials unset is also a supported state. Never make a third party a boot requirement, and never make a feature depend on an account the user must create.
 - **Migrations** — append a new file to `backend/migrations/`; never edit one that has shipped. They are embedded in the binary and run on boot.
 - **Frontend** — never use native `confirm()` / `alert()` / `prompt()`: use `ConfirmModal` and `flash`. Copy is literal English (the app is English-only); do not add an i18n layer nobody asked for.
 - **Docs stay current** — [`docs/ARCH.MD`](docs/ARCH.MD) is the doc most prone to drift. On any change that touches behaviour, data or UI, update it **and re-check it against the implementation** — don't assume it still matches.

@@ -83,6 +83,12 @@
     minifigCount = String(result.kit.minifig_count);
     releaseYear = result.kit.release_year ? String(result.kit.release_year) : "";
     if (!theme.trim()) theme = result.suggested_theme;
+    // The catalog's RRP is offered only when you have not recorded a price of
+    // your own. Money you actually spent must never be replaced by a market
+    // figure — that is the difference between a ledger and a wish.
+    if (!retail.trim() && result.suggested_retail_cents) {
+      retail = (result.suggested_retail_cents / 100).toFixed(2);
+    }
     error = "";
   }
 
@@ -180,11 +186,6 @@
 
           {#if catalogReady}
             <CatalogLookup {setNumber} disabled={busy} onapply={applyCatalog} />
-          {:else if catalogReady === false}
-            <p class="text-xs text-steel">
-              Type the details in by hand — BrickLink is not configured on this
-              instance.
-            </p>
           {/if}
 
           <div class="grid grid-cols-2 gap-3">

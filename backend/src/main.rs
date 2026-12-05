@@ -5,7 +5,7 @@
  */
 use std::net::SocketAddr;
 
-use lego_tracker::{api, bricklink::BrickLink, services, session, state};
+use lego_tracker::{api, bricklink::BrickLink, catalog, images, services, session, state};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 use crate::state::{AppState, Config};
@@ -48,18 +48,23 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|_| "0.0.0.0:8000".to_string())
         .parse()?;
 
-    // Optional integration: an unconfigured client is a working app that cannot
-    // look sets up, not a startup failure.
+    // The catalog is keyless: it works on a fresh install with no configuration.
+    let catalog = catalog::Source::from_env();
+    let images = images::Sources::from_env();
+    tracing::info!(source = catalog.base_url(), "catalog lookups enabled");
+
+    // BrickLink is optional and now redundant for catalog data; kept for the
+    // price and inventory detail its API alone provides.
     let bricklink = BrickLink::from_env();
     if bricklink.is_configured() {
-        tracing::info!("BrickLink catalog lookups enabled");
-    } else {
-        tracing::info!("BrickLink credentials absent; kit entry stays manual");
+        tracing::info!("BrickLink API credentials present");
     }
 
     let app_state = AppState {
         db,
         config: std::sync::Arc::new(config),
+        catalog,
+        images,
         bricklink,
     };
 

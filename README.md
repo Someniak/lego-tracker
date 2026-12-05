@@ -12,9 +12,9 @@ rows, so the collection stays consistent with itself.
 
 Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
 
-Piece counts and set names can come from the [BrickLink](https://www.bricklink.com)
-catalog instead of being typed — optional, and unset by default. See
-[set details from BrickLink](#set-details-from-bricklink).
+Set details, prices and pictures come from the LEGO catalog **with no account or
+API key** — enter `10305` and the form fills itself. See
+[set details from the catalog](#set-details-from-the-catalog).
 
 ## Run in dev
 
@@ -68,36 +68,30 @@ Selling a copy removes it from the worth but keeps its row, so the ledger of
 what changed hands survives. Deleting a kit hides it and everything under it
 without destroying the history.
 
-## Set details from BrickLink
+## Set details from the catalog
 
-Adding a set means typing its piece count, minifig count, year and theme. If you
-have a BrickLink API key, the app looks those up instead:
+Adding a set means typing its name, piece count, minifigs, year, theme and price.
+The app looks those up instead — **no account, no API key, nothing to configure**:
 
-```bash
-# dev.env or prd.env — all four, or none
-BRICKLINK_CONSUMER_KEY=...
-BRICKLINK_CONSUMER_SECRET=...
-BRICKLINK_TOKEN_VALUE=...
-BRICKLINK_TOKEN_SECRET=...
-```
+1. Type `10305` in the set number field.
+2. Press **Fetch details**.
+3. It fills the name, theme, year, pieces, minifigs and RRP, shows the current
+   market value (new and used), and **saves the box picture**.
 
-With them set, the kit form shows **Fetch from BrickLink**: enter `10305`, and it
-fills the name, theme, pieces, minifigs, year and a parts breakdown you can
-review before applying. Get the keys from
-[BrickLink's API registration](https://www.bricklink.com/v2/api/register_consumer.page).
+Everything it learns is cached in your own database **permanently**, including the
+image bytes. So a set you have looked up once opens instantly forever, works with
+no internet, and never asks a third party for that picture again.
 
-What it does not do:
+What it deliberately does not do:
 
-- **It never touches money.** Retail price and notes stay yours, and importing
-  never overwrites them.
-- **It never blocks you.** Without credentials the button is hidden and every
-  field is manual; if BrickLink is down, you get an error and keep typing.
-- **It spends requests carefully.** Answers are cached for 30 days, so a repeat
-  lookup costs nothing — BrickLink rate-limits per day, and the UI says
-  `(from cache)` when it did not call out.
+- **It never touches money you entered.** Your retail price and notes are yours;
+  the catalog's RRP only fills an empty price field.
+- **It never blocks you.** If the catalog is down or rate-limiting, the form still
+  works by hand.
+- **It does not ask for an account.** No sign-up, no seller registration, no key.
 
-Credential setup, rate limits and error codes: [`docs/OPS.MD`](docs/OPS.MD).
-Design: [`docs/ARCH.MD`](docs/ARCH.MD).
+Where the numbers come from, how the cache works and the failure codes:
+[`docs/OPS.MD`](docs/OPS.MD). Design: [`docs/ARCH.MD`](docs/ARCH.MD).
 
 ## Documentation
 

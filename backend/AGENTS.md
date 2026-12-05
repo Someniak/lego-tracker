@@ -7,7 +7,9 @@ Rules for anything under `backend/`. Repo-wide context is in [`../AGENTS.md`](..
 - `src/lib.rs` — module map. Everything is exposed as a library so `tests/` can build the real router against a temp database; `src/main.rs` is the thin binary.
 - `src/api.rs` — the route table and the SPA fallback. Handlers only.
 - `src/services/` — one module per domain (`kits`, `copies`, `parts`, `stats`, `accounts`, `catalog`). All domain rules live here.
-- `src/bricklink.rs` — the BrickLink Store API client: OAuth 1.0a signing, the routes, the response envelope, and the SQLite response cache. Knows the wire, not your collection.
+- `src/catalog.rs` — the keyless set lookup: fetches and parses the public Brickset page. Knows the wire, not your collection.
+- `src/images.rs` — the permanent image cache. Fetches set and part pictures from keyless CDNs **once** and stores the bytes in SQLite.
+- `src/bricklink.rs` — the optional BrickLink API client (OAuth 1.0a). Nothing needs it; the keyless catalog covers the same ground.
 - `src/models.rs` — row types (`sqlx::FromRow`) and wire types (`serde`). When a field changes, both ends change in the same commit.
 - `src/session.rs` — the `CurrentUser` extractor (authentication as a type, not a guard) and cookie helpers.
 - `src/auth.rs` — Argon2id hashing and session-token hashing.
@@ -23,13 +25,14 @@ Rules for anything under `backend/`. Repo-wide context is in [`../AGENTS.md`](..
 - **Soft delete.** `is_deleted = 1`, never `DELETE`. The sold ledger and any past total depend on the rows surviving.
 - **SQL.** Bind every value; the only interpolated fragment in `services/kits.rs` is an `ORDER BY` chosen from a closed set of match arms. Never build SQL from a request string.
 - **Migrations.** Append a new numbered file. Never edit one that has shipped — it is already applied in someone's database.
-- **Third-party clients never gate the app.** BrickLink credentials are optional: `BrickLink::from_env()` always succeeds and reports `is_configured()`. A missing or wrong credential is a `bricklink_*` domain error, not a startup failure — and never a 401, which the browser would read as "log in again".
-- **Cache before you call out.** BrickLink rate-limits per day; every catalog answer goes through `bricklink_cache` and is reused for 30 days. Validate input *before* spending a request.
-- **Money and catalog facts stay separate.** A lookup fills in what BrickLink knows (name, pieces, minifigs, year). It must never overwrite the collector's retail price or notes — see `services/catalog.rs::to_import`.
+- **Third-party clients never gate the app.** The catalog is keyless: there is no "not configured" path, no 503, and a fresh install has the feature. BrickLink credentials are optional and nothing requires them.
+- **Cache forever, and cache the misses.** Catalog answers and image bytes are stored permanently with no TTL — a set's facts do not change, and the price fields are explicitly a snapshot. A missing image is recorded as `missing = 1` so three CDNs are not re-asked on every page load. Validate input *before* spending a request.
+- **Money and catalog facts stay separate.** A lookup fills in what the catalog knows. It must never overwrite the collector's retail price or notes — see `services/catalog.rs::to_import`. The catalog's RRP goes only into an empty price field.
+- **Parsing a page is a contract.** `catalog.rs` reads the details block as `<dt>`/`<dd>` pairs, not as prose, and recognises the site's 200-with-an-apology for an unknown set. If the markup changes, a test fixture and the live probe (`examples/catalog_probe.rs`) are how you find out.
 
 ## Tests
 
 - `cargo test` runs both suites. `tests/api.rs` drives the real router over HTTP against a temp-file SQLite database and asserts on the JSON, which is the only way to know the dashboard and the list screens agree.
 - New behaviour gets a test that exercises it end to end: creation, the effect on `/api/stats`, and the rejection path.
-- `tests/bricklink_client.rs` runs the real client against a **fake upstream** (`TcpListener` on port 0) that independently re-verifies the OAuth signature. Point the client at it with `BrickLink::new(…, base_url)` — never `std::env::set_var`, which is a data race across the parallel test threads.
-- No test touches the network. Everything is in-process. `examples/live_probe.rs` is the one that does, and it is run by hand, not by `cargo test`.
+- `tests/bricklink_client.rs` and `tests/catalog_client.rs` run the real clients against a **fake upstream** (`TcpListener` on port 0). Point a client at it with `BrickLink::new(…, base_url)` / `catalog::Source::new(base_url)` — never `std::env::set_var`, which is a data race across the parallel test threads.
+- No test touches the network. Everything is in-process. `examples/live_probe.rs` and `examples/catalog_probe.rs` are the ones that do, run by hand, not by `cargo test`.

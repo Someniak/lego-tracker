@@ -13,10 +13,13 @@ surface to get wrong.
                        │                        │                 │
                        │                        ▼                 │
                        │                  SQLite (WAL)            │
+                       │            kits · copies · parts         │
+                       │            catalog_cache · images (BLOB) │
                        └───────────────────────┬──────────────────┘
-                                               │ optional
+                                               │ keyless, one-off
                                                ▼
-                              BrickLink Store API (OAuth 1.0a)
+                              Brickset public set page
+                              + image CDNs (bytes stored locally)
 ```
 
 ## The data model, and why it is split this way
@@ -55,43 +58,48 @@ Loose parts are a third table, deliberately flat:
 Per-unit value rather than a total, because that is what stays true when you dig
 out twenty of them.
 
-## The BrickLink catalog
+## The catalog
 
 Typing `4514` for Lion Knights' Castle by hand is the most tedious part of using a
-tracker, and it is the one part a catalog can answer. BrickLink is optional and
-strictly a **source of set facts** — never of money, and never a dependency.
+tracker, and it is the one part a catalog can answer. So the app does — **with no
+account, no API key, and no configuration at all.**
 
-The split mirrors the rest of the app: `src/bricklink.rs` knows the wire (OAuth
-signing, routes, envelope) and `src/services/catalog.rs` knows what accepting a
-lookup does to your collection. Either can be tested without the other, and
-neither needs a network.
+That last part is the design. BrickLink's API needs OAuth credentials behind a
+LEGO ID account, and Rebrickable's own docs say their API is "severely
+overloaded" and point you at CSV downloads. Brickset's *public set page* needs
+nothing, and carries more pricing than BrickLink's Store API did: RRP in three
+currencies plus a current New/Used market value.
 
 ```text
-  GET /api/catalog/set/10305?refresh=false
+  GET /api/catalog/set/10305
         │
-        ├─ services::catalog::lookup      ← what happens to YOUR data
+        ├─ services::catalog::lookup     ← what happens to YOUR data
         │     │
-        │     └─ bricklink::fetch_set    ← the wire
-        │           ├─ validate_set_number   (before any request: junk costs nothing)
-        │           ├─ cache hit? → answer, spend 0 requests
-        │           └─ miss → 2 signed GETs on spawn_blocking → write cache
+        │     ├─ catalog::Source          ← the wire: fetch + parse the page
+        │     │     ├─ normalize_set_number   (10305 → 10305-1, before any request)
+        │     │     ├─ cache hit? → answer, spend 0 requests, work offline
+        │     │     └─ miss → 1 GET on spawn_blocking → store permanently
+        │     │
+        │     └─ images::get              ← the picture, stored as bytes
         │
-        └─ ImportedKit { kit: KitIn, parts, from_cache }
+        └─ ImportedKit { kit, RRP, market value, image_url, from_cache }
 ```
 
-Four decisions that were not obvious:
+Five decisions that were not obvious:
 
 | Decision | Why |
 | --- | --- |
-| **OAuth 1.0a, HMAC-SHA1, hand-rolled** | BrickLink offers nothing else, and the signature is ~30 lines against `hmac`+`sha1`. Pinned by the published `photos.example.net` test vector, computed independently. |
-| **Blocking `ureq` on `spawn_blocking`** | A second async TLS stack is a real memory cost against a 2 GiB budget, and catalog lookups are rare. The reactor stays free; the call never runs on it. |
-| **Cache in SQLite, 30 days** | BrickLink rate-limits per day. Set facts do not change. `bricklink_cache` stores the raw `data` member under `set:10305` / `subsets:10305`. |
-| **Unconfigured is not an error** | `BrickLink::from_env()` always succeeds; it just reports `is_configured() == false`. A tracker must not fail to boot because an optional integration is unset. |
+| **Parse `<dt>`/`<dd>` pairs, not prose** | The details block is a definition list. That structure is a contract the site has kept for years; a regex over "RRP £344.99" would break on the next layout tweak. |
+| **Images as bytes in SQLite, not a URL** | A CDN can withdraw an image, and a collection maintained for years should not lose its pictures. It also means the browser never talks to a third party. |
+| **No cache expiry at all** | A set's name and pieces never change, and the price fields are explicitly a snapshot (`fetched_at`). A TTL would only add a way to lose data and spend a request. |
+| **Cache the misses too** | Most obscure parts have no picture. Re-asking three CDNs on every page load would be slow and rude. `missing = 1` means "we looked". |
+| **Unconfigured is not a state** | There is nothing to configure, so there is no "integration off" path, no 503, and no way for a fresh install to be missing the feature. |
 
-Importing is deliberately lossy in one direction only: it fills in what the
-catalog knows (name, theme, pieces, minifigs, year) and **preserves what it
-cannot** (your retail price, your notes). `catalog::to_import` reads the existing
-kit to keep those, which is why lookup takes a `kit_id` when editing.
+Money and catalog facts stay separate. A lookup fills in what the catalog knows
+and **never overwrites the retail price or notes you typed** — those are money you
+actually spent. The catalog's RRP is offered only into an empty price field.
+
+`bricklink.rs` is kept but is now optional: nothing in the app needs it.
 
 ## The totals
 

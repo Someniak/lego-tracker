@@ -1,50 +1,145 @@
-//! Applying catalog data from BrickLink onto a kit you are creating or editing.
+//! Applying catalog data onto a kit you are creating or editing.
 //!
-//! The lookup itself lives in `crate::bricklink`; this module owns the rule about
-//! what happens to *your* collection when you accept it. Keeping them apart means
-//! the client can be tested against a fixed signature and this against a fixed
-//! `SetInfo`, with no network in either.
+//! The parsing lives in `crate::catalog` (keyless Brickset page) and the
+//! pictures in `crate::images`; this module owns the two rules that are about
+//! *your* collection rather than about the catalog:
+//!
+//! * what happens to your data when you accept a lookup;
+//! * when it is acceptable to go back to the network.
+//!
+//! The cache is **permanent**. A set's name, piece count and minifigs never
+//! change, and the price fields are explicitly a snapshot — so there is no TTL.
+//! Re-reading a set you already own costs nothing and works offline. The only
+//! way to spend a request is the explicit "refresh" button.
 use sqlx::SqlitePool;
 
-use crate::bricklink::{BrickLink, SetInfo};
+use crate::catalog::{self, SetPage};
 use crate::error::ApiResult;
+use crate::images;
 use crate::models::{KitIn, KitOut};
 use crate::services::kits;
 
-/// What the app knows about the integration, for the UI to decide what to offer.
+/// Cache key prefix, so a second provider can coexist without collision.
+const CACHE_PREFIX: &str = "brickset:";
+
+/// What the app knows about the catalog, for the UI to decide what to offer.
 #[derive(Debug, serde::Serialize)]
 pub struct CatalogStatus {
+    /// Always true: this integration needs no credentials. Kept so the SPA's
+    /// existing shape does not change, and so a future keyed provider can
+    /// report honestly.
     pub configured: bool,
     /// Shown in the UI so a collector knows where the numbers come from.
     pub source: &'static str,
+    /// How many set pages are cached, and how many bytes of images.
+    pub cached_sets: i64,
+    pub cached_images: i64,
+    pub cached_image_bytes: i64,
 }
 
-pub fn status(client: &BrickLink) -> CatalogStatus {
-    CatalogStatus {
-        configured: client.is_configured(),
-        source: "BrickLink",
-    }
+pub async fn status(pool: &SqlitePool) -> ApiResult<CatalogStatus> {
+    let cached_sets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM catalog_cache")
+        .fetch_one(pool)
+        .await?;
+    let (cached_images, cached_image_bytes) = images::stats(pool).await?;
+    Ok(CatalogStatus {
+        configured: true,
+        source: "Brickset",
+        cached_sets,
+        cached_images,
+        cached_image_bytes,
+    })
 }
 
-/// Look a set up, preferring your stored pricing.
+/// Look a set up, preferring the cache.
 ///
 /// `kit_id` is the kit being edited, if any. When present, the result carries
-/// this kit's retail price and notes rather than BrickLink's (which has no such
-/// fields anyway) — so importing never silently wipes what you typed.
+/// this kit's retail price and notes rather than the catalog's — so applying a
+/// lookup never silently wipes what you typed.
 pub async fn lookup(
     pool: &SqlitePool,
-    client: &BrickLink,
+    source: &catalog::Source,
     owner_id: i64,
     set_number: &str,
     kit_id: Option<i64>,
-    force: bool,
+    refresh: bool,
 ) -> ApiResult<ImportedKit> {
-    let info = client.fetch_set(pool, set_number, force).await?;
+    // Validate before anything else: a malformed number must not reach a URL,
+    // and must not read as "not configured" or "not found".
+    let number = catalog::normalize_set_number(set_number).ok_or_else(|| {
+        crate::error::ServiceError::bad_request(
+            "invalid_set_number",
+            "A set number is letters and digits, like 10305.",
+        )
+    })?;
+
+    let (page, from_cache) = read_through(pool, source, &number, refresh).await?;
+
     let existing = match kit_id {
         Some(id) => Some(kits::get_kit(pool, owner_id, id).await?),
         None => None,
     };
-    Ok(to_import(info, existing))
+
+    let mut imported = to_import(page, existing);
+    imported.from_cache = from_cache;
+    Ok(imported)
+}
+
+/// Return the cached page, or fetch and store it once. `refresh` is the only
+/// path that spends a request on a set we already know.
+async fn read_through(
+    pool: &SqlitePool,
+    source: &catalog::Source,
+    number: &str,
+    refresh: bool,
+) -> ApiResult<(SetPage, bool)> {
+    let key = format!("{CACHE_PREFIX}{number}");
+
+    if !refresh {
+        let cached: Option<(String,)> =
+            sqlx::query_as("SELECT payload FROM catalog_cache WHERE cache_key = ?")
+                .bind(&key)
+                .fetch_optional(pool)
+                .await?;
+
+        if let Some((payload,)) = cached {
+            match serde_json::from_str::<SetPage>(&payload) {
+                Ok(page) => return Ok((page, true)),
+                // A cached row that no longer parses (the struct changed) is
+                // worse than no cache: drop it and refetch.
+                Err(err) => {
+                    tracing::warn!(%number, error = %err, "discarding unreadable catalog row");
+                }
+            }
+        }
+    }
+
+    let number_owned = number.to_string();
+    let source = source.clone();
+    let page = tokio::task::spawn_blocking(move || source.fetch_set_page(&number_owned))
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, "catalog task panicked");
+            crate::error::ServiceError::Internal("The catalog lookup failed.".into())
+        })??;
+
+    let payload = serde_json::to_string(&page).map_err(|err| {
+        tracing::error!(error = %err, "could not serialise the catalog page");
+        crate::error::ServiceError::Internal("The catalog lookup failed.".into())
+    })?;
+
+    sqlx::query(
+        "INSERT INTO catalog_cache (cache_key, payload, fetched_at) VALUES (?, ?, ?)
+         ON CONFLICT (cache_key) DO UPDATE SET payload = excluded.payload,
+                                               fetched_at = excluded.fetched_at",
+    )
+    .bind(&key)
+    .bind(&payload)
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(pool)
+    .await?;
+
+    Ok((page, false))
 }
 
 /// The catalog result shaped as a kit the form can populate.
@@ -52,16 +147,32 @@ pub async fn lookup(
 pub struct ImportedKit {
     /// Fields matching `KitIn`, ready to prefill the form.
     pub kit: KitIn,
-    /// BrickLink's own category, offered as the theme when you have none.
+    /// The catalog's own theme, offered when you have none.
     pub suggested_theme: String,
     pub piece_count: i64,
     pub minifig_count: i64,
+    /// Kept for the SPA's existing shape; a set page has no parts breakdown, so
+    /// this is the number of *facts* the catalog supplied rather than part lines.
     pub distinct_parts: i64,
     pub category_name: String,
-    /// The parts breakdown, biggest first — what the set is made of.
+    /// Always empty: the keyless page carries no parts inventory. The form
+    /// shows the parts panel only when this is non-empty.
     pub parts: Vec<PartLine>,
-    /// True when the numbers came from the cache rather than a live request.
+    /// True when the answer came from the cache rather than a live request.
     pub from_cache: bool,
+    /// The catalog's retail price, offered as a suggestion. Never written over
+    /// an existing kit's price — see `to_import`.
+    pub suggested_retail_cents: Option<i64>,
+    /// Current market value, new / used. A hint, not an appraisal.
+    pub market_value_new_cents: Option<i64>,
+    pub market_value_used_cents: Option<i64>,
+    /// True when the catalog's "RRP" is an aftermarket estimate, not a shelf
+    /// price. The UI says so rather than presenting it as what you paid.
+    pub retail_is_estimate: bool,
+    /// Set when the page advertised an image; the SPA can show it immediately.
+    pub image_url: Option<String>,
+    /// When the catalog was last read, so the UI can say "as of <date>".
+    pub fetched_at: String,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -73,97 +184,101 @@ pub struct PartLine {
     pub kind: String,
 }
 
-fn to_import(info: SetInfo, existing: Option<KitOut>) -> ImportedKit {
-    let mut parts: Vec<PartLine> = info
-        .subsets
-        .iter()
-        .map(|row| PartLine {
-            part_number: row.item_no.clone(),
-            name: row.item_name.clone(),
-            color: row.color_name.clone(),
-            quantity: row.quantity,
-            kind: row.item_type.clone(),
-        })
-        .collect();
-    // Biggest lines first: a set is mostly bricks, and the long tail of single
-    // 1x1 plates is not what anyone is scanning for.
-    parts.sort_by(|a, b| b.quantity.cmp(&a.quantity).then(a.name.cmp(&b.name)));
-
+fn to_import(page: SetPage, existing: Option<KitOut>) -> ImportedKit {
     // Editing an existing kit: keep the collector's own retail price and notes.
-    // They are the two fields BrickLink cannot know.
+    // They are the two fields the catalog cannot know — and the retail price is
+    // money you actually spent, not a market figure.
     let (retail_price_cents, notes) = match &existing {
         Some(kit) => (kit.kit.retail_price_cents, kit.kit.notes.clone()),
         None => (0, String::new()),
     };
-    // Read before `info` is partially moved into the fields below.
-    let from_cache = info.from_cache;
+
+    // A new kit is offered the catalog's RRP, since an empty price field would
+    // otherwise make the copy's value fall back to zero. It is still only a
+    // prefill: the collector can change it before saving.
+    let retail = if retail_price_cents > 0 {
+        retail_price_cents
+    } else {
+        page.retail_price_cents.unwrap_or(0)
+    };
+
+    let piece_count = page.piece_count.unwrap_or(0);
+    let minifig_count = page.minifig_count.unwrap_or(0);
+
+    // Theme preference: the specific theme ("Icons"), with the subtheme appended
+    // when it adds information ("Castle System"). A collector grouping by
+    // "Castle" is not served by a bare "Icons".
+    let theme = if page.subtheme.is_empty() {
+        page.theme.clone()
+    } else {
+        format!("{} · {}", page.theme, page.subtheme)
+    };
 
     ImportedKit {
         kit: KitIn {
-            set_number: info.set_number.clone(),
-            name: info.name.clone(),
-            theme: info.category_name.clone(),
-            release_year: info.year_released,
-            piece_count: info.piece_count,
-            minifig_count: info.minifig_count,
-            retail_price_cents,
+            set_number: page.set_number.clone(),
+            name: page.name.clone(),
+            theme: theme.clone(),
+            release_year: page.year_released,
+            piece_count,
+            minifig_count,
+            retail_price_cents: retail,
             notes,
         },
-        suggested_theme: info.category_name.clone(),
-        piece_count: info.piece_count,
-        minifig_count: info.minifig_count,
-        distinct_parts: info.distinct_parts,
-        category_name: info.category_name,
-        parts,
-        // The client reports whether a request was actually needed; the UI badges
-        // a cached answer rather than implying a live lookup.
-        from_cache,
+        suggested_theme: theme,
+        piece_count,
+        minifig_count,
+        distinct_parts: 0,
+        category_name: page.theme.clone(),
+        parts: Vec::new(),
+        from_cache: false,
+        suggested_retail_cents: page.retail_price_cents,
+        market_value_new_cents: page.value_new_cents,
+        market_value_used_cents: page.value_used_cents,
+        retail_is_estimate: page.retail_is_estimate,
+        image_url: page.image_url,
+        fetched_at: chrono::Utc::now().to_rfc3339(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bricklink::SubsetRow;
-    use crate::models::{KitOut, KitRow};
+    use crate::models::KitRow;
 
-    fn info() -> SetInfo {
-        SetInfo {
-            set_number: "10305".into(),
-            // Deliberately a *different* name from the stored kit, so the test
+    fn page() -> SetPage {
+        SetPage {
+            set_number: "10305-1".into(),
+            // Deliberately different from the stored kit's name, so the test
             // proves the catalog's value is the one that lands.
             name: "Lion Knights' Castle".into(),
-            category_id: 65,
-            category_name: "Castle".into(),
+            theme: "Icons".into(),
+            theme_group: "Model making".into(),
+            subtheme: "Castle System".into(),
             year_released: Some(2022),
-            piece_count: 4514,
-            minifig_count: 11,
-            distinct_parts: 1,
-            subsets: vec![SubsetRow {
-                item_type: "PART".into(),
-                item_no: "3001".into(),
-                item_name: "Brick 2 x 4".into(),
-                color_name: "Red".into(),
-                quantity: 320,
-                is_counterpart: false,
-            }],
-            from_cache: false,
+            piece_count: Some(4514),
+            minifig_count: Some(22),
+            retail_price_cents: Some(39_999),
+            retail_currency: "EUR".into(),
+            value_new_cents: Some(36_200),
+            value_used_cents: Some(38_700),
+            retail_is_estimate: false,
+            image_url: Some("https://images.brickset.com/sets/images/10305-1.jpg".into()),
         }
     }
 
-    fn stored() -> KitOut {
+    fn stored(retail: i64, notes: &str) -> KitOut {
         KitOut {
             kit: KitRow {
                 id: 7,
-                set_number: "10305".into(),
+                set_number: "10305-1".into(),
                 name: "my typo".into(),
                 theme: "Mine".into(),
                 release_year: None,
                 piece_count: 0,
                 minifig_count: 0,
-                // The two fields BrickLink cannot know.
-                retail_price_cents: 39_999,
-                notes: "Bought at LEGO House".into(),
+                retail_price_cents: retail,
+                notes: notes.into(),
                 created_at: String::new(),
                 updated_at: String::new(),
             },
@@ -175,43 +290,70 @@ mod tests {
         }
     }
 
-    /// The promise the UI makes: applying a lookup fills in the set's facts and
-    /// leaves your money and your notes alone.
+    /// The promise the UI makes: a lookup fills in the set's facts and leaves
+    /// your money and your notes alone.
     #[test]
     fn editing_keeps_the_collectors_price_and_notes() {
-        let imported = to_import(info(), Some(stored()));
+        let imported = to_import(page(), Some(stored(29_999, "Bought at LEGO House")));
         assert_eq!(
-            imported.kit.retail_price_cents, 39_999,
+            imported.kit.retail_price_cents, 29_999,
             "price must survive"
         );
         assert_eq!(
             imported.kit.notes, "Bought at LEGO House",
             "notes must survive"
         );
-        // Everything else comes from the catalog, including correcting a typo.
+        // Everything else comes from the catalog, including fixing a typo.
         assert_eq!(imported.kit.name, "Lion Knights' Castle");
         assert_eq!(imported.kit.piece_count, 4514);
-        assert_eq!(imported.kit.theme, "Castle");
         assert_eq!(imported.kit.release_year, Some(2022));
-        assert_eq!(imported.parts.len(), 1);
+        // The catalog's own figure is still offered separately.
+        assert_eq!(imported.suggested_retail_cents, Some(39_999));
     }
 
-    /// A brand-new kit has nothing to preserve, so both fields start empty rather
-    /// than inheriting a previous kit's values.
+    /// A new kit has nothing to preserve, so the catalog's RRP is offered as a
+    /// prefill — otherwise the copy's value would fall back to zero.
     #[test]
-    fn a_new_kit_starts_without_a_price_or_notes() {
-        let imported = to_import(info(), None);
-        assert_eq!(imported.kit.retail_price_cents, 0);
+    fn a_new_kit_is_offered_the_catalog_price() {
+        let imported = to_import(page(), None);
+        assert_eq!(imported.kit.retail_price_cents, 39_999);
         assert_eq!(imported.kit.notes, "");
-        assert_eq!(imported.kit.name, "Lion Knights' Castle");
     }
 
-    /// A cached lookup must say so, or the UI's badge never appears.
+    /// An existing kit with no price recorded may take the catalog's, since
+    /// there is nothing to overwrite.
     #[test]
-    fn cache_state_is_carried_to_the_ui() {
-        let mut source = info();
-        source.from_cache = true;
-        assert!(to_import(source, None).from_cache);
-        assert!(!to_import(info(), None).from_cache);
+    fn an_existing_kit_with_no_price_may_take_the_catalogs() {
+        let imported = to_import(page(), Some(stored(0, "")));
+        assert_eq!(imported.kit.retail_price_cents, 39_999);
+    }
+
+    #[test]
+    fn a_set_with_no_catalog_price_does_not_become_free() {
+        let mut source = page();
+        source.retail_price_cents = None;
+        let imported = to_import(source, None);
+        assert_eq!(imported.kit.retail_price_cents, 0);
+        assert_eq!(imported.suggested_retail_cents, None);
+    }
+
+    /// Theme should be specific enough to group by: "Icons · Castle System"
+    /// beats a bare "Icons" when you own several Icons sets.
+    #[test]
+    fn theme_combines_theme_and_subtheme() {
+        assert_eq!(to_import(page(), None).kit.theme, "Icons · Castle System");
+        let mut source = page();
+        source.subtheme = String::new();
+        assert_eq!(to_import(source, None).kit.theme, "Icons");
+    }
+
+    #[test]
+    fn market_value_and_estimate_flag_reach_the_ui() {
+        let mut source = page();
+        source.retail_is_estimate = true;
+        let imported = to_import(source, None);
+        assert_eq!(imported.market_value_new_cents, Some(36_200));
+        assert_eq!(imported.market_value_used_cents, Some(38_700));
+        assert!(imported.retail_is_estimate);
     }
 }

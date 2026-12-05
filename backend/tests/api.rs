@@ -31,8 +31,12 @@ impl TestApp {
         let state = state::AppState {
             db: db.clone(),
             config: std::sync::Arc::new(state::Config::from_env()),
-            // No credentials: the catalog routes answer "not configured", which
-            // is the state every CI run and most self-hosted installs are in.
+            // Keyless: the catalog needs no credentials, so these tests exercise
+            // the same code path a real install does.
+            catalog: lego_tracker::catalog::Source::from_env(),
+            images: lego_tracker::images::Sources::from_env(),
+            // BrickLink is optional and unconfigured here, which is also the
+            // default state of a real install.
             bricklink: lego_tracker::bricklink::BrickLink::from_env(),
         };
         Self {
@@ -627,29 +631,31 @@ async fn bootstrap_creates_the_first_account_once() {
 // --------------------------------------------------------------- BrickLink
 
 #[tokio::test]
-async fn catalog_reports_whether_bricklink_is_configured() {
+async fn catalog_is_available_with_no_credentials_at_all() {
     let mut app = TestApp::new().await;
 
-    // Unconfigured is a normal state, not an error: every self-hosted install
-    // and every CI run starts here.
+    // The whole point of the keyless source: a fresh install with no
+    // configuration can still look sets up. There is nothing to configure.
     let (status, body) = app.call("GET", "/api/catalog/status", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["configured"], false);
-    assert_eq!(body["source"], "BrickLink");
+    assert_eq!(body["configured"], true);
+    assert_eq!(body["source"], "Brickset");
+    assert_eq!(body["cached_sets"], 0);
+    assert_eq!(body["cached_images"], 0);
 }
 
+/// A malformed set number is a client error even though the integration is
+/// always available — input validation must not depend on configuration.
 #[tokio::test]
-async fn catalog_lookup_without_credentials_answers_503_not_500() {
+async fn catalog_rejects_a_bad_set_number_before_any_request() {
     let mut app = TestApp::new().await;
     app.register_and_login().await;
 
-    let (status, err) = app.call("GET", "/api/catalog/set/10305", None).await;
-    assert_eq!(
-        status,
-        StatusCode::SERVICE_UNAVAILABLE,
-        "an absent integration is 'unavailable', not an internal error"
-    );
-    assert_eq!(err["error"]["code"], "bricklink_not_configured");
+    let (status, err) = app
+        .call("GET", "/api/catalog/set/not%20a%20set", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert_eq!(err["error"]["code"], "invalid_set_number");
 }
 
 #[tokio::test]

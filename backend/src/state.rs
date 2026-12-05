@@ -12,13 +12,20 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
 use crate::bricklink::BrickLink;
+use crate::catalog;
 use crate::error::ServiceError;
+use crate::images;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
     pub config: Arc<Config>,
-    /// The catalog client. Carries credentials, so it never derives `Debug`.
+    /// The keyless catalog source. No credentials, always available.
+    pub catalog: catalog::Source,
+    /// Where set and part pictures come from. Also keyless.
+    pub images: images::Sources,
+    /// The optional BrickLink client. Carries credentials, so it never derives
+    /// `Debug`. Not needed for the default catalog path.
     pub bricklink: BrickLink,
 }
 

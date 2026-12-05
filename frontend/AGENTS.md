@@ -52,20 +52,23 @@ See `src/routes/KitDetail.svelte` for working examples.
 - HTTP goes through the `api` wrapper in `src/lib/api.ts`. On error show
   `err.message`; branch on `err.code`.
 
-## The BrickLink lookup
+## The catalog lookup
 
-`src/components/CatalogLookup.svelte` is the "Fetch from BrickLink" control inside
-the kit form. Three rules there are deliberate, not accidents:
+`src/components/CatalogLookup.svelte` is the "Fetch details" control inside the kit
+form. Four rules there are deliberate, not accidents:
 
-- **Manual trigger, never on-blur.** Each lookup spends a rate-limited BrickLink
-  request, and someone typing `1030` on the way to `10305` would fire several.
+- **Manual trigger, never on-blur.** The first lookup for a set spends a request
+  (after that it is cached forever), and someone typing `1030` on the way to
+  `10305` would fire four of them.
 - **The form decides what to overwrite**, not the lookup. `KitFormModal`'s
-  `applyCatalog()` fills name/theme/pieces/minifigs/year and never touches the
-  retail price or notes — those are the collector's, and BrickLink cannot know
-  them.
+  `applyCatalog()` fills name/theme/pieces/minifigs/year and only puts the
+  catalog's RRP into an **empty** price field — money you entered is never
+  replaced by a market figure.
+- **Images come from our own origin** (`/api/catalog/image/set/<number>`), never a
+  hotlinked CDN URL. The backend stores the bytes.
 - **A failure is recoverable in place.** The error box carries a Retry button
-  rather than closing the form: BrickLink being briefly down should not cost the
-  user the fields they already typed.
+  rather than closing the form: the catalog being down should not cost the user
+  the fields they already typed.
 
 ## Other patterns
 

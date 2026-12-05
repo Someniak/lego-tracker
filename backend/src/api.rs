@@ -16,6 +16,7 @@ use axum_extra::extract::cookie::CookieJar;
 use serde_json::json;
 
 use crate::error::ApiResult;
+use crate::images;
 use crate::models::{CopyIn, KitIn, LoginIn, PartAdjustIn, PartIn, RegisterIn, SellIn, UserOut};
 use crate::services::{accounts, catalog, copies, kits, parts, stats};
 use crate::session::{self, CurrentUser};
@@ -57,6 +58,9 @@ pub fn router(state: AppState) -> Router {
         // return data to prefill a form, and never write to your kits.
         .route("/catalog/status", get(catalog_status))
         .route("/catalog/set/{set_number}", get(catalog_set))
+        // Public and cacheable: an <img> tag cannot authenticate, and these are
+        // catalog pictures rather than collection data.
+        .route("/catalog/image/{kind}/{key}", get(catalog_image))
         // ------------------------------------------------------------- stats
         .route("/stats", get(collection_stats))
         // ------------------------------------------------------------- health
@@ -342,14 +346,15 @@ async fn delete_part(
 // --------------------------------------------------------------- catalog
 
 async fn catalog_status(State(state): State<AppState>) -> ApiResult<impl IntoResponse> {
-    Ok(Json(catalog::status(&state.bricklink)))
+    Ok(Json(catalog::status(&state.db).await?))
 }
 
 #[derive(serde::Deserialize)]
 struct CatalogQuery {
     /// Set the kit being edited, so its own retail price and notes survive.
     kit_id: Option<i64>,
-    /// Bypass the cache and ask BrickLink again.
+    /// Bypass the cache and read the catalog again. The only path that spends a
+    /// request on a set we already know.
     #[serde(default)]
     refresh: bool,
 }
@@ -362,7 +367,7 @@ async fn catalog_set(
 ) -> ApiResult<impl IntoResponse> {
     let imported = catalog::lookup(
         &state.db,
-        &state.bricklink,
+        &state.catalog,
         user.id,
         &set_number,
         q.kit_id,
@@ -370,6 +375,44 @@ async fn catalog_set(
     )
     .await?;
     Ok(Json(imported))
+}
+
+/// Serve a cached image. Public and keyless: an `<img src>` cannot usefully
+/// carry a session cookie, and these are catalog pictures, not your data.
+///
+/// `immutable` and long-lived on purpose — the bytes never change, so the
+/// browser should never ask twice.
+async fn catalog_image(
+    State(state): State<AppState>,
+    Path((kind, key)): Path<(String, String)>,
+) -> ApiResult<axum::response::Response> {
+    let kind = match kind.as_str() {
+        "set" => images::Kind::Set,
+        "part" => images::Kind::Part,
+        _ => {
+            return Err(crate::error::ServiceError::not_found(
+                "not_found",
+                "Not found.",
+            ))
+        }
+    };
+
+    match images::get(&state.db, &state.images, kind, &key).await? {
+        Some(image) => Ok((
+            StatusCode::OK,
+            [
+                (axum::http::header::CONTENT_TYPE, image.content_type),
+                (
+                    axum::http::header::CACHE_CONTROL,
+                    "public, max-age=31536000, immutable".to_string(),
+                ),
+            ],
+            image.bytes,
+        )
+            .into_response()),
+        // A set or part with no picture is a normal answer, not an error.
+        None => Ok(StatusCode::NOT_FOUND.into_response()),
+    }
 }
 
 // ----------------------------------------------------------------- stats

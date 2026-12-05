@@ -145,22 +145,17 @@ export type PartInput = {
 
 // ------------------------------------------------------------------ catalog
 
-/** Whether this instance has BrickLink credentials. Absent = manual entry. */
+/** The keyless catalog needs no configuration; the counts let the UI show the
+ * cache growing. */
 export type CatalogStatus = {
   configured: boolean;
   source: string;
+  cached_sets: number;
+  cached_images: number;
+  cached_image_bytes: number;
 };
 
-/** One line of a set's contents, from BrickLink. */
-export type CatalogPart = {
-  part_number: string;
-  name: string;
-  color: string;
-  quantity: number;
-  kind: string;
-};
-
-/** A set as BrickLink knows it, shaped to prefill the kit form. */
+/** A set as the catalog knows it, shaped to prefill the kit form. */
 export type CatalogSet = {
   /** Fields matching KitInput — assign straight into the form. */
   kit: KitInput;
@@ -169,6 +164,28 @@ export type CatalogSet = {
   minifig_count: number;
   distinct_parts: number;
   category_name: string;
+  /** Always empty for the keyless source: a set page carries no parts list. */
   parts: CatalogPart[];
+  /** True when the answer came from the permanent cache, not the network. */
   from_cache: boolean;
+  /** The catalog's launch RRP, offered as a suggestion. Never written over
+   * your own price. */
+  suggested_retail_cents: number | null;
+  /** Current market value. A hint, not an appraisal. */
+  market_value_new_cents: number | null;
+  market_value_used_cents: number | null;
+  /** True when the "RRP" is an aftermarket estimate, not a shelf price. */
+  retail_is_estimate: boolean;
+  image_url: string | null;
+  /** When the catalog was last read, for "as of <date>". */
+  fetched_at: string;
+};
+
+/** One line of a set's contents. Retained for the optional BrickLink source. */
+export type CatalogPart = {
+  part_number: string;
+  name: string;
+  color: string;
+  quantity: number;
+  kind: string;
 };
