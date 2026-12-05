@@ -191,7 +191,10 @@ fn validate_set_number(value: &str) -> ApiResult<String> {
 
 fn validate_kit(input: &KitIn) -> ApiResult<()> {
     if input.name.trim().is_empty() {
-        return Err(ServiceError::bad_request("invalid_name", "A name is required."));
+        return Err(ServiceError::bad_request(
+            "invalid_name",
+            "A name is required.",
+        ));
     }
     if input.piece_count < 0 || input.minifig_count < 0 || input.retail_price_cents < 0 {
         return Err(ServiceError::bad_request(

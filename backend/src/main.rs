@@ -37,7 +37,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let db = state::connect(&database_url).await.map_err(|e| e.message())?;
+    let db = state::connect(&database_url)
+        .await
+        .map_err(|e| e.message())?;
     services::accounts::bootstrap(&db)
         .await
         .map_err(|e| e.message())?;

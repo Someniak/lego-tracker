@@ -54,7 +54,12 @@ impl TestApp {
             None => builder.body(Body::empty()).unwrap(),
         };
 
-        let response = self.router.clone().oneshot(request).await.expect("response");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("response");
 
         // Remember the session cookie exactly as a browser would.
         if let Some(set_cookie) = response.headers().get("set-cookie") {
@@ -131,7 +136,9 @@ async fn registration_is_open_only_until_the_first_account() {
         .call(
             "POST",
             "/api/auth/register",
-            Some(json!({"email": "other@example.com", "name": "Other", "password": "bricks-bricks"})),
+            Some(
+                json!({"email": "other@example.com", "name": "Other", "password": "bricks-bricks"}),
+            ),
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -255,12 +262,19 @@ async fn an_appraised_value_overrides_retail_and_sold_copies_leave_the_total() {
 
     // Sell one; it leaves the live worth but stays in the ledger.
     let (status, _) = app
-        .call("POST", &format!("/api/copies/{copy_id}/sell"), Some(json!({"sold_price_cents": 95000})))
+        .call(
+            "POST",
+            &format!("/api/copies/{copy_id}/sell"),
+            Some(json!({"sold_price_cents": 95000})),
+        )
         .await;
     assert_eq!(status, StatusCode::OK);
 
     let (_, stats) = app.call("GET", "/api/stats", None).await;
-    assert_eq!(stats["copies"], 1, "the sold copy no longer counts as owned");
+    assert_eq!(
+        stats["copies"], 1,
+        "the sold copy no longer counts as owned"
+    );
     assert_eq!(stats["total_value_cents"], 50000);
     assert_eq!(stats["sold_count"], 1);
     assert_eq!(stats["sold_value_cents"], 95000);
@@ -268,7 +282,12 @@ async fn an_appraised_value_overrides_retail_and_sold_copies_leave_the_total() {
     // ...and it is still listed when the ledger is asked for.
     let (_, all) = app.call("GET", "/api/copies?include_sold=true", None).await;
     assert_eq!(all.as_array().unwrap().len(), 2);
-    let sold = all.as_array().unwrap().iter().find(|c| c["is_sold"] == true).unwrap();
+    let sold = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["is_sold"] == true)
+        .unwrap();
     assert_eq!(sold["sold_price_cents"], 95000);
 }
 
@@ -307,7 +326,11 @@ async fn loose_parts_add_to_pieces_and_worth() {
 
     // The +/- control: a delta adjusts and re-prices.
     let (status, part) = app
-        .call("PATCH", &format!("/api/parts/{part_id}/adjust"), Some(json!({"delta": -50})))
+        .call(
+            "PATCH",
+            &format!("/api/parts/{part_id}/adjust"),
+            Some(json!({"delta": -50})),
+        )
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(part["quantity"], 250);
@@ -315,7 +338,11 @@ async fn loose_parts_add_to_pieces_and_worth() {
 
     // Clamped at zero rather than going negative.
     let (_, part) = app
-        .call("PATCH", &format!("/api/parts/{part_id}/adjust"), Some(json!({"delta": -9999})))
+        .call(
+            "PATCH",
+            &format!("/api/parts/{part_id}/adjust"),
+            Some(json!({"delta": -9999})),
+        )
         .await;
     assert_eq!(part["quantity"], 0);
 }
@@ -381,10 +408,18 @@ async fn one_collector_cannot_read_anothers_kit() {
 
     // The other collection is empty, and the kit is not addressable by id.
     let (_, kits) = app.call("GET", "/api/kits", None).await;
-    assert_eq!(kits.as_array().unwrap().len(), 0, "no kit leaked across owners");
+    assert_eq!(
+        kits.as_array().unwrap().len(),
+        0,
+        "no kit leaked across owners"
+    );
 
     let (status, _) = app.call("GET", &format!("/api/kits/{kit}"), None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "someone else's kit reads as absent");
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "someone else's kit reads as absent"
+    );
 
     // ...and cannot be modified or deleted either.
     let (status, _) = app.call("DELETE", &format!("/api/kits/{kit}"), None).await;
@@ -421,18 +456,28 @@ async fn selling_twice_is_a_conflict_not_a_lost_update() {
     let copy_id = copy["id"].as_i64().unwrap();
 
     let (status, _) = app
-        .call("POST", &format!("/api/copies/{copy_id}/sell"), Some(json!({"sold_price_cents": 100})))
+        .call(
+            "POST",
+            &format!("/api/copies/{copy_id}/sell"),
+            Some(json!({"sold_price_cents": 100})),
+        )
         .await;
     assert_eq!(status, StatusCode::OK);
 
     let (status, err) = app
-        .call("POST", &format!("/api/copies/{copy_id}/sell"), Some(json!({"sold_price_cents": 200})))
+        .call(
+            "POST",
+            &format!("/api/copies/{copy_id}/sell"),
+            Some(json!({"sold_price_cents": 200})),
+        )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(err["error"]["code"], "already_sold");
 
     // Unsell puts it back, and it counts again.
-    let (status, _) = app.call("POST", &format!("/api/copies/{copy_id}/unsell"), None).await;
+    let (status, _) = app
+        .call("POST", &format!("/api/copies/{copy_id}/unsell"), None)
+        .await;
     assert_eq!(status, StatusCode::OK);
     let (_, stats) = app.call("GET", "/api/stats", None).await;
     assert_eq!(stats["copies"], 1);
@@ -491,13 +536,21 @@ async fn invalid_input_is_rejected_with_a_code() {
     app.register_and_login().await;
 
     let (status, err) = app
-        .call("POST", "/api/parts", Some(json!({"name": "  ", "quantity": 1})))
+        .call(
+            "POST",
+            "/api/parts",
+            Some(json!({"name": "  ", "quantity": 1})),
+        )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(err["error"]["code"], "invalid_name");
 
     let (status, err) = app
-        .call("POST", "/api/parts", Some(json!({"name": "Brick", "quantity": -5})))
+        .call(
+            "POST",
+            "/api/parts",
+            Some(json!({"name": "Brick", "quantity": -5})),
+        )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(err["error"]["code"], "invalid_quantity");

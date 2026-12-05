@@ -23,7 +23,10 @@ pub struct CurrentUser {
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ServiceError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
         let cookie_name = &state.config.cookie_name;
         let token = jar
@@ -45,9 +48,8 @@ impl FromRequestParts<AppState> for CurrentUser {
         .fetch_optional(&state.db)
         .await?;
 
-        let (id, email, name) = row.ok_or_else(|| {
-            ServiceError::Unauthorized("Please log in.".into())
-        })?;
+        let (id, email, name) =
+            row.ok_or_else(|| ServiceError::Unauthorized("Please log in.".into()))?;
 
         Ok(CurrentUser { id, email, name })
     }
@@ -106,7 +108,8 @@ pub async fn delete_session(state: &AppState, token: &str) -> Result<(), Service
 
 /// Read the raw token out of a cookie jar, for the logout handler.
 pub fn token_from_jar(state: &AppState, jar: &CookieJar) -> Option<String> {
-    jar.get(&state.config.cookie_name).map(|c| c.value().to_string())
+    jar.get(&state.config.cookie_name)
+        .map(|c| c.value().to_string())
 }
 
 /// Housekeeping: drop sessions that are past their expiry. Called on boot, so a

@@ -151,13 +151,12 @@ fn validate_copy(input: &CopyIn) -> ApiResult<()> {
 /// The kit must exist and belong to the caller — checked here rather than via a
 /// foreign key alone, so a copy can never be hung on someone else's kit.
 async fn assert_kit_owned(pool: &SqlitePool, owner_id: i64, kit_id: i64) -> ApiResult<()> {
-    let found: Option<(i64,)> = sqlx::query_as(
-        "SELECT id FROM kits WHERE id = ? AND owner_id = ? AND is_deleted = 0",
-    )
-    .bind(kit_id)
-    .bind(owner_id)
-    .fetch_optional(pool)
-    .await?;
+    let found: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM kits WHERE id = ? AND owner_id = ? AND is_deleted = 0")
+            .bind(kit_id)
+            .bind(owner_id)
+            .fetch_optional(pool)
+            .await?;
     if found.is_none() {
         return Err(ServiceError::not_found("kit_not_found", "No such kit."));
     }
@@ -269,12 +268,13 @@ pub async fn sell_copy(
     if affected == 0 {
         // Either it does not exist, or it is already sold. Distinguish so a double
         // tap does not read as "gone".
-        let exists: Option<(Option<String>,)> =
-            sqlx::query_as("SELECT sold_at FROM copies WHERE id = ? AND owner_id = ? AND is_deleted = 0")
-                .bind(copy_id)
-                .bind(owner_id)
-                .fetch_optional(pool)
-                .await?;
+        let exists: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT sold_at FROM copies WHERE id = ? AND owner_id = ? AND is_deleted = 0",
+        )
+        .bind(copy_id)
+        .bind(owner_id)
+        .fetch_optional(pool)
+        .await?;
         return Err(match exists {
             Some(_) => ServiceError::conflict("already_sold", "That copy is already sold."),
             None => ServiceError::not_found("copy_not_found", "No such copy."),

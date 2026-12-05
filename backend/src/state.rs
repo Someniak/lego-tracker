@@ -39,7 +39,8 @@ impl Config {
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
         Self {
-            cookie_name: std::env::var("SESSION_COOKIE_NAME").unwrap_or_else(|_| "lego_session".into()),
+            cookie_name: std::env::var("SESSION_COOKIE_NAME")
+                .unwrap_or_else(|_| "lego_session".into()),
             cookie_secure: secure,
             cookie_same_site: SameSite::Lax,
             // 30 days: a collection tracker is not a bank; being logged out

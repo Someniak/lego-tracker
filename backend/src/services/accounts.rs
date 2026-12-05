@@ -87,11 +87,7 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
     .fetch_one(pool)
     .await?;
 
-    Ok(UserOut {
-        id,
-        email,
-        name,
-    })
+    Ok(UserOut { id, email, name })
 }
 
 /// Verify credentials and hand back the user. The single error for both "no such

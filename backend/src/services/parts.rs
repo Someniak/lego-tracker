@@ -97,7 +97,10 @@ pub async fn get_part(pool: &SqlitePool, owner_id: i64, part_id: i64) -> ApiResu
 
 fn validate_part(input: &PartIn) -> ApiResult<()> {
     if input.name.trim().is_empty() {
-        return Err(ServiceError::bad_request("invalid_name", "A name is required."));
+        return Err(ServiceError::bad_request(
+            "invalid_name",
+            "A name is required.",
+        ));
     }
     if input.quantity < 0 {
         return Err(ServiceError::bad_request(

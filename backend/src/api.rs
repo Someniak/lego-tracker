@@ -16,9 +16,7 @@ use axum_extra::extract::cookie::CookieJar;
 use serde_json::json;
 
 use crate::error::ApiResult;
-use crate::models::{
-    CopyIn, KitIn, LoginIn, PartAdjustIn, PartIn, RegisterIn, SellIn, UserOut,
-};
+use crate::models::{CopyIn, KitIn, LoginIn, PartAdjustIn, PartIn, RegisterIn, SellIn, UserOut};
 use crate::services::{accounts, copies, kits, parts, stats};
 use crate::session::{self, CurrentUser};
 use crate::state::AppState;
@@ -60,7 +58,10 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .with_state(state.clone());
 
-    Router::new().nest("/api", api).fallback(spa).with_state(state)
+    Router::new()
+        .nest("/api", api)
+        .fallback(spa)
+        .with_state(state)
 }
 
 // ------------------------------------------------------------------ auth
@@ -94,10 +95,7 @@ async fn login(
     Ok((jar, Json(user)))
 }
 
-async fn logout(
-    State(state): State<AppState>,
-    jar: CookieJar,
-) -> ApiResult<impl IntoResponse> {
+async fn logout(State(state): State<AppState>, jar: CookieJar) -> ApiResult<impl IntoResponse> {
     if let Some(token) = session::token_from_jar(&state, &jar) {
         session::delete_session(&state, &token).await?;
     }
@@ -238,7 +236,9 @@ async fn update_copy(
     Path(id): Path<i64>,
     Json(input): Json<CopyIn>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(copies::update_copy(&state.db, user.id, id, input).await?))
+    Ok(Json(
+        copies::update_copy(&state.db, user.id, id, input).await?,
+    ))
 }
 
 async fn sell_copy(
@@ -247,7 +247,9 @@ async fn sell_copy(
     Path(id): Path<i64>,
     Json(input): Json<SellIn>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(copies::sell_copy(&state.db, user.id, id, input).await?))
+    Ok(Json(
+        copies::sell_copy(&state.db, user.id, id, input).await?,
+    ))
 }
 
 async fn unsell_copy(
@@ -307,7 +309,9 @@ async fn update_part(
     Path(id): Path<i64>,
     Json(input): Json<PartIn>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(parts::update_part(&state.db, user.id, id, input).await?))
+    Ok(Json(
+        parts::update_part(&state.db, user.id, id, input).await?,
+    ))
 }
 
 async fn adjust_part(
@@ -350,7 +354,10 @@ async fn healthz(State(state): State<AppState>) -> impl IntoResponse {
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    (status, Json(json!({ "status": if ok { "ok" } else { "degraded" } })))
+    (
+        status,
+        Json(json!({ "status": if ok { "ok" } else { "degraded" } })),
+    )
 }
 
 // --------------------------------------------------------------------- spa
