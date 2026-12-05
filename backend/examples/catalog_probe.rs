@@ -67,8 +67,14 @@ async fn main() {
             Err(err) => println!("set image {key}: ERR [{}] {}", err.code(), err.message()),
         }
     }
-    // Part images, colour 4 = BrickLink "Red".
-    for key in ["3001:4", "4073:4", "99999:4"] {
+    // Part images, by colour *name*: only the LDraw namespace is used, because
+    // BrickLink's colour ids are a different namespace (see `images::colour_id`).
+    for key in [
+        "3001:Red",
+        "4073:Red",
+        "99999:Red",
+        "3062b:Light Bluish Gray",
+    ] {
         match images::fetch_and_store(&pool, &sources, images::Kind::Part, key).await {
             Ok(Some(img)) => println!(
                 "part image {key}: {} bytes, {}",

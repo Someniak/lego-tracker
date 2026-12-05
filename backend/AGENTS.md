@@ -8,7 +8,7 @@ Rules for anything under `backend/`. Repo-wide context is in [`../AGENTS.md`](..
 - `src/api.rs` — the route table and the SPA fallback. Handlers only.
 - `src/services/` — one module per domain (`kits`, `copies`, `parts`, `stats`, `accounts`, `catalog`). All domain rules live here.
 - `src/catalog.rs` — the keyless set lookup: fetches and parses the public Brickset page. Knows the wire, not your collection.
-- `src/images.rs` — the permanent image cache. Fetches set and part pictures from keyless CDNs **once** and stores the bytes in SQLite.
+- `src/images.rs` — the permanent image cache. Fetches set and part pictures from keyless CDNs **once** and stores the bytes in SQLite. Part images are keyed by part number + colour **name**; see the namespace rule below.
 - `src/bricklink.rs` — the optional BrickLink API client (OAuth 1.0a). Nothing needs it; the keyless catalog covers the same ground.
 - `src/models.rs` — row types (`sqlx::FromRow`) and wire types (`serde`). When a field changes, both ends change in the same commit.
 - `src/session.rs` — the `CurrentUser` extractor (authentication as a type, not a guard) and cookie helpers.
@@ -27,6 +27,8 @@ Rules for anything under `backend/`. Repo-wide context is in [`../AGENTS.md`](..
 - **Migrations.** Append a new numbered file. Never edit one that has shipped — it is already applied in someone's database.
 - **Third-party clients never gate the app.** The catalog is keyless: there is no "not configured" path, no 503, and a fresh install has the feature. BrickLink credentials are optional and nothing requires them.
 - **Cache forever, and cache the misses.** Catalog answers and image bytes are stored permanently with no TTL — a set's facts do not change, and the price fields are explicitly a snapshot. A missing image is recorded as `missing = 1` so three CDNs are not re-asked on every page load. Validate input *before* spending a request.
+- **Colour ids are not interchangeable.** BrickLink's `ItemImage/PN/<id>/` and Rebrickable's `media/parts/ldraw/<id>/` count colours differently — `4` is Orange on one and Red on the other, `11` is Black and Light Turquoise. Because image bytes are cached forever, an id used in the wrong namespace caches a real photo of the wrong colour *permanently*. So part images are requested by colour **name** (`part:3001:red`) and resolved through the single table in `images::colour_id`; only the LDraw namespace is asked. An unknown colour falls back to the neutral `9999` render, never to a guessed id. Migration `0004` purged the rows the old id-based keys produced.
+- **Part numbers are normalised before they reach a URL.** `images::normalize_part_number` restricts them to LDraw-safe characters and lowercases them — the CDN is case-sensitive and `3062B` is a 404 where `3062b` is not. It is a path-traversal guard as well, the same way `catalog::normalize_set_number` is.
 - **Money and catalog facts stay separate.** A lookup fills in what the catalog knows. It must never overwrite the collector's retail price or notes — see `services/catalog.rs::to_import`. The catalog's RRP goes only into an empty price field.
 - **Parsing a page is a contract.** `catalog.rs` reads the details block as `<dt>`/`<dd>` pairs, not as prose, and recognises the site's 200-with-an-apology for an unknown set. If the markup changes, a test fixture and the live probe (`examples/catalog_probe.rs`) are how you find out.
 

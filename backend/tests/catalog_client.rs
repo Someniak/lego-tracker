@@ -296,13 +296,13 @@ async fn a_missing_image_is_remembered_so_it_is_not_retried() {
     let sources = images::Sources::fixed(&fake.base_url);
     let (pool, _dir) = temp_pool().await;
 
-    let first = images::fetch_and_store(&pool, &sources, images::Kind::Part, "9999:4")
+    let first = images::fetch_and_store(&pool, &sources, images::Kind::Part, "9999:Red")
         .await
         .expect("fetch");
     assert!(first.is_none(), "no source has this part");
 
     // The miss is recorded: "known to have no image", distinct from "unknown".
-    let second = images::read(&pool, images::Kind::Part, "9999:4")
+    let second = images::read(&pool, images::Kind::Part, "9999:Red")
         .await
         .expect("read")
         .expect("a row must exist");

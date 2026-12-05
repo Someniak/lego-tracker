@@ -75,6 +75,18 @@ export function encodeSetNumber(setNumber: string): string {
   return encodeURIComponent(setNumber.trim());
 }
 
+/**
+ * The URL for a part's picture.
+ *
+ * The key is `part_number:colour name` — a *name*, not an id, because BrickLink
+ * and Rebrickable number colours differently and the wrong namespace caches a
+ * wrong-coloured picture forever. The backend resolves the name. A space in a
+ * colour name is why this is encoded rather than concatenated.
+ */
+export function partImagePath(partNumber: string, color: string): string {
+  return `/api/catalog/image/part/${encodeURIComponent(`${partNumber.trim()}:${color.trim()}`)}`;
+}
+
 export const api = {
   get: <T>(p: string) => request<T>(p),
   post: <T>(p: string, body?: unknown) => request<T>(p, { method: "POST", body }),

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ApiError, api } from "../lib/api";
+  import { ApiError, api, partImagePath } from "../lib/api";
   import { flash, parts, refresh, stats } from "../lib/stores";
   import { count, euro } from "../lib/format";
   import PartFormModal from "../components/PartFormModal.svelte";
@@ -12,6 +12,10 @@
   let formOpen = $state(false);
   let editing = $state<null | (typeof $parts)[number]>(null);
   let busyId = $state<number | null>(null);
+  // Rows whose picture is known to be absent. Many parts have no render, and a
+  // broken-image icon on every one of them would be noise, so a miss is
+  // remembered per row and the placeholder is drawn instead.
+  let noImage = $state<Record<number, true>>({});
 
   let pending = $state<{
     title: string;
@@ -206,15 +210,39 @@
     <ul class="divide-y divide-plate">
       {#each visible as part (part.id)}
         <li class="grid gap-2 px-4 py-3 lg:grid-cols-[1fr_7rem_6rem_7rem_5.5rem] lg:items-center lg:gap-3">
-          <div class="min-w-0">
-            <p class="truncate text-sm font-semibold text-night" title={part.name}>{part.name}</p>
-            <p class="truncate text-xs text-steel">
-              {part.color || "No colour"}{part.category ? ` · ${part.category}` : ""}{part.part_number
-                ? ` · #${part.part_number}`
-                : ""}{part.storage_location
-                ? ` · in ${part.storage_location}`
-                : ""}
-            </p>
+          <div class="flex min-w-0 items-center gap-2.5">
+            <!-- The picture is the point: a collector recognises a piece by
+                 sight. Served from our own origin, from the bytes we stored. -->
+            {#if part.part_number && !noImage[part.id]}
+              <img
+                src={partImagePath(part.part_number, part.color)}
+                alt=""
+                class="h-10 w-10 shrink-0 rounded-stud border border-plate bg-white object-contain"
+                loading="lazy"
+                onerror={() => (noImage[part.id] = true)}
+              />
+            {:else}
+              <span
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-stud border border-plate bg-stud/60 text-plate"
+                aria-hidden="true"
+              >
+                <svg viewBox="0 0 24 24" class="h-5 w-5" fill="currentColor">
+                  <rect x="2" y="9" width="20" height="12" rx="1" />
+                  <rect x="5" y="4" width="5" height="5" rx="1" />
+                  <rect x="14" y="4" width="5" height="5" rx="1" />
+                </svg>
+              </span>
+            {/if}
+            <div class="min-w-0">
+              <p class="truncate text-sm font-semibold text-night" title={part.name}>{part.name}</p>
+              <p class="truncate text-xs text-steel">
+                {part.color || "No colour"}{part.category ? ` · ${part.category}` : ""}{part.part_number
+                  ? ` · #${part.part_number}`
+                  : ""}{part.storage_location
+                  ? ` · in ${part.storage_location}`
+                  : ""}
+              </p>
+            </div>
           </div>
 
           <!-- The stepper: the most-used control on this screen, so it gets the

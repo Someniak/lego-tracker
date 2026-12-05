@@ -87,18 +87,31 @@ impl Sources {
                     format!("https://img.bricklink.com/ItemImage/SN/0/{number}-1.png"),
                 ]
             }
-            // key is "3001:4" (part number : BrickLink colour id).
+            // key is "3001:Red" (part number : colour *name*).
+            //
+            // Only the LDraw CDN is asked, and only in the Rebrickable colour
+            // namespace — see `colour_id` for why mixing it with BrickLink's
+            // was a bug.
             Kind::Part => {
                 let mut parts = key.splitn(2, ':');
-                let number = parts.next().unwrap_or(key);
-                let colour = parts.next().unwrap_or("0");
-                vec![
-                    format!("https://img.bricklink.com/ItemImage/PN/{colour}/{number}.png"),
-                    // LDraw renders exist for almost every part; the fallback
-                    // when a colour has no rendered photo.
-                    format!("https://cdn.rebrickable.com/media/parts/ldraw/{colour}/{number}.png"),
-                    format!("https://cdn.rebrickable.com/media/parts/ldraw/0/{number}.png"),
-                ]
+                let number = match normalize_part_number(parts.next().unwrap_or(key)) {
+                    Some(n) => n,
+                    None => return Vec::new(),
+                };
+                let colour = parts.next().unwrap_or("");
+
+                let mut urls = Vec::with_capacity(2);
+                if let Some(id) = colour_id(colour) {
+                    urls.push(format!(
+                        "https://cdn.rebrickable.com/media/parts/ldraw/{id}/{number}.png"
+                    ));
+                }
+                // Neutral render, for a colour we have no id for. It is the
+                // shape without a colour claim, which is honest.
+                urls.push(format!(
+                    "https://cdn.rebrickable.com/media/parts/ldraw/{NO_COLOUR_ID}/{number}.png"
+                ));
+                urls
             }
         };
 
@@ -124,9 +137,132 @@ impl Sources {
 /// files instead of the network.
 const BASE_URL_ENV: &str = "IMAGE_BASE_URL";
 
+/// Rebrickable's "[No Color/Any Color]" id: the part's shape rendered without a
+/// colour claim. Used when the collector's colour is not one we can resolve.
+const NO_COLOUR_ID: &str = "9999";
+
+/// Resolve a colour **name** to a Rebrickable/LDraw colour id.
+///
+/// This exists because there are two colour-id namespaces and mixing them is a
+/// silent, permanent data bug. BrickLink's `ItemImage/PN/<id>/` counts
+/// `4 = Orange` and `11 = Black`; Rebrickable's LDraw CDN counts `4 = Red` and
+/// `11 = Light Turquoise`. Asking BrickLink with a Rebrickable id therefore
+/// returns a real image of the wrong colour — and since image bytes are cached
+/// forever, that wrong image would be wrong for good.
+///
+/// So a colour *name* is the input, and only the LDraw namespace is used.
+/// `None` means "we do not know this colour", which falls back to the neutral
+/// render rather than to a guess.
+///
+/// The table covers the colours that actually appear in bulk; a rare one is
+/// better served by a colourless render than by an invented id.
+fn colour_id(name: &str) -> Option<&'static str> {
+    // "grey" is the same colour as "gray", and collectors spell it both ways.
+    let normalised = name.trim().to_ascii_lowercase().replace("grey", "gray");
+    if normalised.is_empty() {
+        return None;
+    }
+    COLOURS
+        .iter()
+        .find(|(colour, _)| *colour == normalised)
+        .map(|(_, id)| *id)
+}
+
+/// `(lowercase name, Rebrickable colour id)`, most common first.
+const COLOURS: &[(&str, &str)] = &[
+    ("black", "0"),
+    ("blue", "1"),
+    ("green", "2"),
+    ("dark turquoise", "3"),
+    ("red", "4"),
+    ("dark pink", "5"),
+    ("brown", "6"),
+    ("light gray", "7"),
+    ("dark gray", "8"),
+    ("bright green", "10"),
+    ("yellow", "14"),
+    ("white", "15"),
+    ("tan", "19"),
+    ("orange", "25"),
+    ("magenta", "26"),
+    ("lime", "27"),
+    ("dark tan", "28"),
+    ("bright pink", "29"),
+    ("medium lavender", "30"),
+    ("lavender", "31"),
+    ("trans-dark blue", "33"),
+    ("trans-green", "34"),
+    ("trans-red", "36"),
+    ("trans-light blue", "41"),
+    ("trans-yellow", "46"),
+    ("trans-clear", "47"),
+    ("reddish brown", "70"),
+    ("light bluish gray", "71"),
+    ("dark bluish gray", "72"),
+    ("medium blue", "73"),
+    ("light nougat", "78"),
+    ("metallic silver", "80"),
+    ("metallic gold", "82"),
+    ("medium nougat", "84"),
+    ("dark purple", "85"),
+    ("nougat", "92"),
+    ("pearl light gray", "135"),
+    ("yellowish green", "158"),
+    ("flat silver", "179"),
+    ("trans-orange", "182"),
+    ("bright light orange", "191"),
+    ("bright light blue", "212"),
+    ("bright light yellow", "226"),
+    ("dark blue", "272"),
+    ("dark green", "288"),
+    ("pearl gold", "297"),
+    ("dark brown", "308"),
+    ("dark red", "320"),
+    ("dark azure", "321"),
+    ("medium azure", "322"),
+    ("light aqua", "323"),
+    ("olive green", "326"),
+    ("sand green", "378"),
+    ("sand blue", "379"),
+    ("dark orange", "484"),
+    ("coral", "1050"),
+];
+
+/// Validate a part number before it reaches a URL path.
+///
+/// The part number is user input and is interpolated into a CDN path, so it is
+/// restricted to the characters LDraw ids actually use. LDraw writes variants
+/// with a lowercase suffix (`3062b`), and the CDN is case-sensitive — `3062B`
+/// is a 404 — so the number is lowercased here rather than at every caller.
+pub fn normalize_part_number(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 {
+        return None;
+    }
+    let ok = trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !ok {
+        return None;
+    }
+    Some(trimmed.to_ascii_lowercase())
+}
+
 /// Build the cache key for an image.
+///
+/// The part key includes the colour *name*, not an id, so the key means the same
+/// thing regardless of which CDN answered — and so a part image cannot be
+/// confused with one fetched under a different colour namespace.
 pub fn image_key(kind: Kind, key: &str) -> String {
-    format!("{}:{key}", kind.as_str())
+    match kind {
+        Kind::Set => format!("{}:{key}", kind.as_str()),
+        Kind::Part => {
+            let mut parts = key.splitn(2, ':');
+            let number = normalize_part_number(parts.next().unwrap_or(key)).unwrap_or_default();
+            let colour = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+            format!("{}:{number}:{colour}", kind.as_str())
+        }
+    }
 }
 
 /// Read a stored image. `Ok(None)` means we have never looked.
@@ -287,4 +423,86 @@ pub async fn stats(pool: &SqlitePool) -> ApiResult<(i64, i64)> {
     .fetch_one(pool)
     .await?;
     Ok(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_name_resolves_in_the_ldraw_namespace_only() {
+        // The bug this pins: Rebrickable's 4 is Red, BrickLink's 4 is Orange.
+        assert_eq!(colour_id("Red"), Some("4"));
+        assert_eq!(colour_id("red"), Some("4"));
+        assert_eq!(colour_id("  Red  "), Some("4"));
+        assert_eq!(colour_id("Light Bluish Gray"), Some("71"));
+        assert_eq!(colour_id("Black"), Some("0"));
+        assert_eq!(colour_id("White"), Some("15"));
+    }
+
+    #[test]
+    fn grey_and_gray_are_the_same_colour() {
+        // Collectors spell it both ways, and a silent miss is worse than a hit.
+        assert_eq!(
+            colour_id("Light Bluish Grey"),
+            colour_id("Light Bluish Gray")
+        );
+        assert_eq!(colour_id("light bluish grey"), Some("71"));
+    }
+
+    #[test]
+    fn an_unknown_colour_resolves_to_nothing_rather_than_a_guess() {
+        assert_eq!(colour_id(""), None);
+        assert_eq!(colour_id("   "), None);
+        assert_eq!(colour_id("Not A Real Colour"), None);
+    }
+
+    #[test]
+    fn a_part_number_is_validated_before_it_reaches_a_url() {
+        assert_eq!(normalize_part_number("3001").as_deref(), Some("3001"));
+        // LDraw ids are lowercase; the CDN 404s the uppercase form.
+        assert_eq!(normalize_part_number("3062B").as_deref(), Some("3062b"));
+        assert!(normalize_part_number("").is_none());
+        assert!(normalize_part_number("../../etc/passwd").is_none());
+        assert!(normalize_part_number("3001/x").is_none());
+        assert!(normalize_part_number("3001?x=1").is_none());
+        assert!(normalize_part_number(&"9".repeat(40)).is_none());
+    }
+
+    #[test]
+    fn part_urls_use_the_colour_name_and_never_bricklink_ids() {
+        let urls = Sources::live().urls(Kind::Part, "3001:Red");
+        assert_eq!(
+            urls,
+            vec![
+                "https://cdn.rebrickable.com/media/parts/ldraw/4/3001.png",
+                "https://cdn.rebrickable.com/media/parts/ldraw/9999/3001.png",
+            ]
+        );
+        // No BrickLink URL: its colour ids are a different namespace, and a
+        // wrong image would be cached permanently.
+        assert!(urls.iter().all(|u| !u.contains("bricklink")));
+    }
+
+    #[test]
+    fn an_unresolvable_colour_still_gets_the_neutral_render() {
+        let urls = Sources::live().urls(Kind::Part, "3001:Sparkle");
+        assert_eq!(
+            urls,
+            vec!["https://cdn.rebrickable.com/media/parts/ldraw/9999/3001.png"]
+        );
+    }
+
+    #[test]
+    fn a_part_key_is_normalised_so_one_colour_is_one_cache_row() {
+        // Same part, same colour, three spellings: one row, not three.
+        let a = image_key(Kind::Part, "3062B:Red");
+        let b = image_key(Kind::Part, " 3062b :RED ");
+        assert_eq!(a, b);
+        assert_eq!(a, "part:3062b:red");
+        // A different colour is a different image, so a different row.
+        assert_ne!(a, image_key(Kind::Part, "3062b:blue"));
+        // And a set key is untouched by the part normalisation.
+        assert_eq!(image_key(Kind::Set, "10305-1"), "set:10305-1");
+    }
 }

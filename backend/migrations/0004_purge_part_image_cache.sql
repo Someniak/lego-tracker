@@ -1,0 +1,19 @@
+-- Drop every cached part image, because they were fetched with the wrong
+-- colour ids.
+--
+-- Part images used to be requested as `3001:4`, where `4` was treated as a
+-- BrickLink colour id. BrickLink's namespace and Rebrickable's LDraw namespace
+-- disagree: `4` is Orange on BrickLink and Red in LDraw, `11` is Black on
+-- BrickLink and Light Turquoise in LDraw. So a lookup asked BrickLink for one
+-- colour and got a real photo of a different one — and because these bytes are
+-- cached forever, the wrong picture would have been wrong permanently.
+--
+-- Keys are now built from the colour *name* (`part:3001:red`) and resolved
+-- through one table in `images::colour_id`, so nothing here can be addressed any
+-- more. Keeping the rows would leave dead weight in the database, and any row
+-- that is a wrong colour would still be sitting there. Deleting them is safe:
+-- an image is fetched on demand, so the next view of a part refetches it
+-- correctly, once.
+--
+-- Set images are untouched — their key never involved a colour.
+DELETE FROM images WHERE kind = 'part';

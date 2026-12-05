@@ -91,6 +91,7 @@ Five decisions that were not obvious:
 | --- | --- |
 | **Parse `<dt>`/`<dd>` pairs, not prose** | The details block is a definition list. That structure is a contract the site has kept for years; a regex over "RRP £344.99" would break on the next layout tweak. |
 | **Images as bytes in SQLite, not a URL** | A CDN can withdraw an image, and a collection maintained for years should not lose its pictures. It also means the browser never talks to a third party. |
+| **Part pictures are requested by colour name, not colour id** | BrickLink and Rebrickable number colours differently (`4` is Orange on one, Red on the other). Since image bytes are cached forever, using an id in the wrong namespace would cache a wrong-coloured picture permanently. The name is resolved through one table, and only the LDraw namespace is asked. |
 | **No cache expiry at all** | A set's name and pieces never change, and the price fields are explicitly a snapshot (`fetched_at`). A TTL would only add a way to lose data and spend a request. |
 | **Cache the misses too** | Most obscure parts have no picture. Re-asking three CDNs on every page load would be slow and rude. `missing = 1` means "we looked". |
 | **Unconfigured is not a state** | There is nothing to configure, so there is no "integration off" path, no 503, and no way for a fresh install to be missing the feature. |
