@@ -536,11 +536,7 @@ pub async fn fetch_and_store(
     let found = tokio::task::spawn_blocking(move || {
         for url in urls {
             match ureq::get(&url)
-                .set(
-                    "User-Agent",
-                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
-                     (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-                )
+                .set("User-Agent", crate::catalog::BROWSER_UA)
                 .timeout(std::time::Duration::from_secs(20))
                 .call()
             {

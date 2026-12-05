@@ -5,7 +5,9 @@
  */
 use std::net::SocketAddr;
 
-use lego_tracker::{api, bricklink::BrickLink, catalog, images, services, session, state};
+use lego_tracker::{
+    api, bricklink::BrickLink, catalog, images, partcatalog, services, session, state,
+};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 use crate::state::{AppState, Config};
@@ -65,6 +67,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         config: std::sync::Arc::new(config),
         catalog,
         images,
+        partcatalog: partcatalog::Source::from_env(),
         bricklink,
     };
 

@@ -18,7 +18,7 @@ use serde_json::json;
 use crate::error::ApiResult;
 use crate::images;
 use crate::models::{CopyIn, KitIn, LoginIn, PartAdjustIn, PartIn, RegisterIn, SellIn, UserOut};
-use crate::services::{accounts, catalog, copies, kits, parts, stats};
+use crate::services::{accounts, catalog, copies, kits, partcatalog, parts, stats};
 use crate::session::{self, CurrentUser};
 use crate::state::AppState;
 
@@ -58,6 +58,10 @@ pub fn router(state: AppState) -> Router {
         // return data to prefill a form, and never write to your kits.
         .route("/catalog/status", get(catalog_status))
         .route("/catalog/set/{set_number}", get(catalog_set))
+        // Part names, from the same keyless family. Cached permanently in the
+        // database, so the first lookup for a number downloads the list once and
+        // every later one is free.
+        .route("/catalog/part/{part_number}", get(catalog_part))
         // Public and cacheable: an <img> tag cannot authenticate, and these are
         // catalog pictures rather than collection data.
         .route("/catalog/image/{kind}/{key}", get(catalog_image))
@@ -347,6 +351,17 @@ async fn delete_part(
 
 async fn catalog_status(State(state): State<AppState>) -> ApiResult<impl IntoResponse> {
     Ok(Json(catalog::status(&state.db).await?))
+}
+
+/// Resolve a part number to its name. Authenticated: it spends a download on the
+/// first call, and there is no reason to offer that to anonymous callers.
+async fn catalog_part(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    Path(part_number): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let found = partcatalog::lookup(&state.db, &state.partcatalog, &part_number).await?;
+    Ok(Json(found))
 }
 
 #[derive(serde::Deserialize)]

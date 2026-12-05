@@ -9,6 +9,7 @@ Rules for anything under `backend/`. Repo-wide context is in [`../AGENTS.md`](..
 - `src/services/` — one module per domain (`kits`, `copies`, `parts`, `stats`, `accounts`, `catalog`). All domain rules live here.
 - `src/catalog.rs` — the keyless set lookup: fetches and parses the public Brickset page. Knows the wire, not your collection.
 - `src/images.rs` — the permanent image cache. Fetches set and part pictures from keyless CDNs **once** and stores the bytes in SQLite. Part images are keyed by part number + colour **name**; see the namespace rule below.
+- `src/partcatalog.rs` — keyless part names: downloads Rebrickable's public parts list, parses it as CSV, and decompresses it explicitly. The wire only; `services/partcatalog.rs` owns the caching.
 - `src/bricklink.rs` — the optional BrickLink API client (OAuth 1.0a). Nothing needs it; the keyless catalog covers the same ground.
 - `src/models.rs` — row types (`sqlx::FromRow`) and wire types (`serde`). When a field changes, both ends change in the same commit.
 - `src/session.rs` — the `CurrentUser` extractor (authentication as a type, not a guard) and cookie helpers.
@@ -31,6 +32,8 @@ Rules for anything under `backend/`. Repo-wide context is in [`../AGENTS.md`](..
 - **Part numbers are normalised before they reach a URL.** `images::normalize_part_number` restricts them to LDraw-safe characters and lowercases them — the CDN is case-sensitive and `3062B` is a 404 where `3062b` is not. It is a path-traversal guard as well, the same way `catalog::normalize_set_number` is.
 - **Money and catalog facts stay separate.** A lookup fills in what the catalog knows. It must never overwrite the collector's retail price or notes — see `services/catalog.rs::to_import`. The catalog's RRP goes only into an empty price field.
 - **Parsing a page is a contract.** `catalog.rs` reads the details block as `<dt>`/`<dd>` pairs, not as prose, and recognises the site's 200-with-an-apology for an unknown set. If the markup changes, a test fixture and the live probe (`examples/catalog_probe.rs`) are how you find out.
+- **Bulk data is fetched, not vendored.** The parts list is a 1 MB CSV that Rebrickable publishes, but their docs say to review the Terms for "restrictions/allowed use of the API and the data it provides", and that page is not machine-readable. Reading it over HTTP when a collector needs a row is ordinary use; copying 65,057 rows into this repository is redistribution, which is a different claim. So `partcatalog.rs` fetches, and `services/partcatalog.rs` caches the body **and** each resolved row permanently — misses included, so an unknown number is not re-scanned.
+- **A `.csv.gz` may not be decompressed for you.** The CDN serves it as `application/octet-stream` with no `Content-Encoding`, so `into_string()` returns 1 MB of gzip bytes as if they were UTF-8 and every lookup silently answers "not found". `partcatalog::inflate` checks the `1f 8b` magic and inflates explicitly, passing a plain body through unchanged. Any new bulk source needs the same treatment.
 
 ## Tests
 

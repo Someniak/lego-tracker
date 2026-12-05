@@ -35,6 +35,9 @@ impl TestApp {
             // the same code path a real install does.
             catalog: lego_tracker::catalog::Source::from_env(),
             images: lego_tracker::images::Sources::from_env(),
+            // Keyless, and the source is only read when a lookup misses the
+            // cache — so these tests never touch the network.
+            partcatalog: lego_tracker::partcatalog::Source::from_env(),
             // BrickLink is optional and unconfigured here, which is also the
             // default state of a real install.
             bricklink: lego_tracker::bricklink::BrickLink::from_env(),

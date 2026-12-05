@@ -102,6 +102,32 @@ actually spent. The catalog's RRP is offered only into an empty price field.
 
 `bricklink.rs` is kept but is now optional: nothing in the app needs it.
 
+### Part names
+
+The parts screen asks for a name and a category, and the part number is the one
+thing a collector reliably knows. `GET /api/catalog/part/3001` fills the rest
+from Rebrickable's public parts list.
+
+That list is a 1 MB CSV (65,057 rows) and it is **fetched, never vendored**:
+Rebrickable's docs say to review the Terms for "restrictions/allowed use of the
+API and the data it provides", and reading a row over HTTP when someone needs it
+is ordinary use, where copying the whole table into this repository would be
+redistribution. Two caches make that cheap, both permanent:
+
+| Cache | Holds | Why no TTL |
+| --- | --- | --- |
+| `part_catalog_source` | the CSV body, once | a part's name does not change, and re-downloading a megabyte to answer one question is rude |
+| `part_catalog` | one row per number, misses included (`found = 0`) | the second lookup is free and works offline; a miss must not be re-scanned per keystroke |
+
+One trap worth recording: the CDN serves the `.csv.gz` as
+`application/octet-stream` with **no** `Content-Encoding`, so nothing decompresses
+it. Reading it as text yields 1 MB of gzip bytes and every lookup answers "not
+found" — which is exactly what happened the first time. `partcatalog::inflate`
+now checks the `1f 8b` magic explicitly.
+
+Coverage is not total: Rebrickable's list has no row for some numbers that do
+exist (e.g. `4073`), so a miss is reported as a miss rather than guessed at.
+
 ## The totals
 
 Four rules, implemented in `src/services/stats.rs` and repeated in the kit

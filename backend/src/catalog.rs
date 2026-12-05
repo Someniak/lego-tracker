@@ -25,6 +25,15 @@ use crate::error::{ApiResult, ServiceError};
 /// Brickset's public set page. No key, no auth, no query parameters.
 const BASE_URL: &str = "https://brickset.com/sets";
 
+/// The `User-Agent` every outbound fetch uses.
+///
+/// A browser-ish UA is not deception: these sites serve 429 to the default
+/// library UA far more readily than to a browser one, and every fetch here is
+/// one GET per thing, ever (the result is cached permanently). One constant so
+/// the three callers cannot drift apart.
+pub const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
+                             (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+
 /// Overridable so tests can serve a fixture instead of hitting the network.
 const BASE_URL_ENV: &str = "CATALOG_BASE_URL";
 
@@ -65,15 +74,8 @@ impl Source {
         })?;
 
         let url = format!("{}/{number}", self.base_url);
-        // A browser-ish UA is not deception: the site serves 429 to the default
-        // library UA far more readily than to a browser one, and this is one GET
-        // per set, ever (the result is cached permanently).
         let body = ureq::get(&url)
-            .set(
-                "User-Agent",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
-                 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-            )
+            .set("User-Agent", BROWSER_UA)
             .set("Accept", "text/html,application/xhtml+xml")
             .set("Accept-Language", "en-GB,en;q=0.9")
             .timeout(std::time::Duration::from_secs(20))

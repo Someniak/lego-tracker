@@ -11,6 +11,7 @@
  *   * `bricklink` — the optional BrickLink API client (OAuth 1.0a + cache)
  *   * `catalog`  — keyless set lookup: parses the public Brickset page
  *   * `images`   — permanent image cache (set and part pictures, stored as bytes)
+ *   * `partcatalog` — keyless part names: reads Rebrickable's public parts list
  *   * `models`   — row + wire types
  *   * `services` — domain logic (kits, copies, parts, stats, accounts)
  *   * `state`    — the pool + configuration
@@ -29,6 +30,7 @@ pub mod catalog;
 pub mod error;
 pub mod images;
 pub mod models;
+pub mod partcatalog;
 pub mod services;
 pub mod session;
 pub mod state;

@@ -189,3 +189,14 @@ export type CatalogPart = {
   quantity: number;
   kind: string;
 };
+
+/** A part number resolved to its name, from the keyless parts list. */
+export type PartLookup = {
+  part_number: string;
+  name: string;
+  material: string;
+  /** False when the catalog has no such number. */
+  found: boolean;
+  /** True when the answer came from the local cache rather than the network. */
+  from_cache: boolean;
+};

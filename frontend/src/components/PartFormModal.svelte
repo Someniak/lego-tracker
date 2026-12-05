@@ -3,7 +3,7 @@
   import { ApiError, api } from "../lib/api";
   import { flash, parts, refresh } from "../lib/stores";
   import { centsToInput, parseEuroToCents } from "../lib/format";
-  import type { Part, PartInput } from "../lib/types";
+  import type { Part, PartInput, PartLookup } from "../lib/types";
 
   // Add or edit a loose-part row. The unit value is what makes the worth
   // meaningful, so it gets a real field rather than being derived from anything.
@@ -27,6 +27,13 @@
   let notes = $state("");
   let error = $state("");
   let busy = $state(false);
+
+  // Part-name lookup. Manual trigger, like the set catalog: the first lookup for
+  // a number downloads the parts list once, and typing "300" on the way to
+  // "3001" should not fire three of them.
+  let lookupBusy = $state(false);
+  let lookupError = $state("");
+  let lookupResult = $state<PartLookup | null>(null);
 
   const editing = $derived(!!part);
 
@@ -57,6 +64,41 @@
   function intOf(raw: string): number {
     const n = Number.parseInt(raw, 10);
     return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  const canLookup = $derived(partNumber.trim().length > 0 && !lookupBusy);
+
+  /** Ask the catalog what this part number is called. */
+  async function lookupPart() {
+    if (!canLookup) return;
+    lookupBusy = true;
+    lookupError = "";
+    lookupResult = null;
+    try {
+      const found = await api.get<PartLookup>(
+        `/catalog/part/${encodeURIComponent(partNumber.trim())}`,
+      );
+      lookupResult = found;
+    } catch (err) {
+      lookupError = err instanceof ApiError ? err.message : "The part lookup failed.";
+    } finally {
+      lookupBusy = false;
+    }
+  }
+
+  /**
+   * Take the catalog's facts, keep the collector's own.
+   *
+   * The name is only filled when the field is empty: a collector who wrote
+   * "big grey 2x4" means it, and the catalog's "Brick 2 x 4" is not an
+   * improvement. The material is appended to notes for the same reason a
+   * category is not overwritten — it is extra information, not a correction.
+   */
+  function applyLookup() {
+    if (!lookupResult?.found) return;
+    if (!name.trim()) name = lookupResult.name;
+    if (!category.trim() && lookupResult.material) category = lookupResult.material;
+    lookupResult = null;
   }
 
   async function submit(event: SubmitEvent) {
@@ -151,6 +193,78 @@
               <label class="label" for="part-number">Part number</label>
               <input id="part-number" class="field font-mono" bind:value={partNumber} placeholder="3001" />
             </div>
+          </div>
+
+          <!-- Part-name lookup. The number is the only thing a collector reliably
+               knows, and the catalog knows the rest. -->
+          <div class="rounded-stud border-2 border-dashed border-plate bg-stud/60 p-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="btn-ghost min-h-[38px] px-3 py-1.5 text-xs"
+                disabled={!canLookup || busy}
+                onclick={lookupPart}
+              >
+                {#if lookupBusy}
+                  Looking up…
+                {:else}
+                  <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m16 16 4.5 4.5" stroke-linecap="round" />
+                  </svg>
+                  Look up name
+                {/if}
+              </button>
+              <p class="text-xs text-steel">
+                {#if !partNumber.trim()}
+                  Enter a part number first.
+                {:else}
+                  Fills the piece name from the catalog.
+                {/if}
+              </p>
+            </div>
+
+            {#if lookupError}
+              <div class="mt-2 flex items-start gap-2 rounded-stud border-2 border-brick/30 bg-brick/8 px-3 py-2">
+                <p class="text-xs font-semibold text-brick" role="alert">{lookupError}</p>
+                <button
+                  type="button"
+                  class="ml-auto shrink-0 text-xs font-semibold text-brick underline"
+                  onclick={lookupPart}
+                >
+                  Retry
+                </button>
+              </div>
+            {/if}
+
+            {#if lookupResult}
+              {#if lookupResult.found}
+                <div class="mt-3 rounded-stud border-2 border-condSealed/35 bg-white p-3">
+                  <p class="text-xs font-bold tracking-wide text-condSealed uppercase">
+                    Found
+                    {#if lookupResult.from_cache}
+                      <span class="ml-1 font-semibold normal-case text-steel">(saved)</span>
+                    {/if}
+                  </p>
+                  <p class="mt-0.5 text-sm font-semibold text-night">
+                    {lookupResult.part_number} · {lookupResult.name}
+                  </p>
+                  {#if lookupResult.material}
+                    <p class="text-xs text-steel">{lookupResult.material}</p>
+                  {/if}
+                  <button type="button" class="btn-primary mt-2 min-h-[36px] px-3 py-1 text-xs" onclick={applyLookup}>
+                    Use this name
+                  </button>
+                </div>
+              {:else}
+                <!-- A miss is a real answer: say so, and do not pretend the
+                     number was wrong. -->
+                <p class="mt-2 rounded-stud border-2 border-plate bg-white px-3 py-2 text-xs text-steel">
+                  The catalog has no part <span class="font-mono font-semibold text-night">{lookupResult.part_number}</span>.
+                  Type the name yourself — the row works fine without it.
+                </p>
+              {/if}
+            {/if}
           </div>
 
           <div class="grid grid-cols-2 gap-3">

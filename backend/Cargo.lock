@@ -875,6 +875,7 @@ dependencies = [
  "axum-extra",
  "base64",
  "chrono",
+ "flate2",
  "hex",
  "hmac",
  "http-body-util",

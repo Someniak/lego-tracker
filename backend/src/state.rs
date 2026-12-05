@@ -15,6 +15,7 @@ use crate::bricklink::BrickLink;
 use crate::catalog;
 use crate::error::ServiceError;
 use crate::images;
+use crate::partcatalog;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -24,6 +25,8 @@ pub struct AppState {
     pub catalog: catalog::Source,
     /// Where set and part pictures come from. Also keyless.
     pub images: images::Sources,
+    /// Where part names come from. Also keyless, and cached in the database.
+    pub partcatalog: partcatalog::Source,
     /// The optional BrickLink client. Carries credentials, so it never derives
     /// `Debug`. Not needed for the default catalog path.
     pub bricklink: BrickLink,
