@@ -8,6 +8,7 @@
  *   * `api`      — the route table and the SPA fallback
  *   * `auth`     — password hashing + session tokens
  *   * `session`  — the `CurrentUser` extractor and cookie helpers
+ *   * `bricklink` — the BrickLink API client (OAuth 1.0a + SQLite cache)
  *   * `models`   — row + wire types
  *   * `services` — domain logic (kits, copies, parts, stats, accounts)
  *   * `state`    — the pool + configuration
@@ -21,6 +22,7 @@
  */
 pub mod api;
 pub mod auth;
+pub mod bricklink;
 pub mod error;
 pub mod models;
 pub mod services;

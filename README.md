@@ -12,6 +12,10 @@ rows, so the collection stays consistent with itself.
 
 Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
 
+Piece counts and set names can come from the [BrickLink](https://www.bricklink.com)
+catalog instead of being typed — optional, and unset by default. See
+[set details from BrickLink](#set-details-from-bricklink).
+
 ## Run in dev
 
 Everything runs in Docker — no host Rust/Node. Ports are published and source
@@ -63,6 +67,37 @@ These four rules are the whole app. They are implemented once, in
 Selling a copy removes it from the worth but keeps its row, so the ledger of
 what changed hands survives. Deleting a kit hides it and everything under it
 without destroying the history.
+
+## Set details from BrickLink
+
+Adding a set means typing its piece count, minifig count, year and theme. If you
+have a BrickLink API key, the app looks those up instead:
+
+```bash
+# dev.env or prd.env — all four, or none
+BRICKLINK_CONSUMER_KEY=...
+BRICKLINK_CONSUMER_SECRET=...
+BRICKLINK_TOKEN_VALUE=...
+BRICKLINK_TOKEN_SECRET=...
+```
+
+With them set, the kit form shows **Fetch from BrickLink**: enter `10305`, and it
+fills the name, theme, pieces, minifigs, year and a parts breakdown you can
+review before applying. Get the keys from
+[BrickLink's API registration](https://www.bricklink.com/v2/api/register_consumer.page).
+
+What it does not do:
+
+- **It never touches money.** Retail price and notes stay yours, and importing
+  never overwrites them.
+- **It never blocks you.** Without credentials the button is hidden and every
+  field is manual; if BrickLink is down, you get an error and keep typing.
+- **It spends requests carefully.** Answers are cached for 30 days, so a repeat
+  lookup costs nothing — BrickLink rate-limits per day, and the UI says
+  `(from cache)` when it did not call out.
+
+Credential setup, rate limits and error codes: [`docs/OPS.MD`](docs/OPS.MD).
+Design: [`docs/ARCH.MD`](docs/ARCH.MD).
 
 ## Documentation
 

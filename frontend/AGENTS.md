@@ -52,6 +52,21 @@ See `src/routes/KitDetail.svelte` for working examples.
 - HTTP goes through the `api` wrapper in `src/lib/api.ts`. On error show
   `err.message`; branch on `err.code`.
 
+## The BrickLink lookup
+
+`src/components/CatalogLookup.svelte` is the "Fetch from BrickLink" control inside
+the kit form. Three rules there are deliberate, not accidents:
+
+- **Manual trigger, never on-blur.** Each lookup spends a rate-limited BrickLink
+  request, and someone typing `1030` on the way to `10305` would fire several.
+- **The form decides what to overwrite**, not the lookup. `KitFormModal`'s
+  `applyCatalog()` fills name/theme/pieces/minifigs/year and never touches the
+  retail price or notes — those are the collector's, and BrickLink cannot know
+  them.
+- **A failure is recoverable in place.** The error box carries a Retry button
+  rather than closing the form: BrickLink being briefly down should not cost the
+  user the fields they already typed.
+
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).

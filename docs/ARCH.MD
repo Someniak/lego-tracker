@@ -13,7 +13,10 @@ surface to get wrong.
                        │                        │                 │
                        │                        ▼                 │
                        │                  SQLite (WAL)            │
-                       └──────────────────────────────────────────┘
+                       └───────────────────────┬──────────────────┘
+                                               │ optional
+                                               ▼
+                              BrickLink Store API (OAuth 1.0a)
 ```
 
 ## The data model, and why it is split this way
@@ -51,6 +54,44 @@ Loose parts are a third table, deliberately flat:
 
 Per-unit value rather than a total, because that is what stays true when you dig
 out twenty of them.
+
+## The BrickLink catalog
+
+Typing `4514` for Lion Knights' Castle by hand is the most tedious part of using a
+tracker, and it is the one part a catalog can answer. BrickLink is optional and
+strictly a **source of set facts** — never of money, and never a dependency.
+
+The split mirrors the rest of the app: `src/bricklink.rs` knows the wire (OAuth
+signing, routes, envelope) and `src/services/catalog.rs` knows what accepting a
+lookup does to your collection. Either can be tested without the other, and
+neither needs a network.
+
+```text
+  GET /api/catalog/set/10305?refresh=false
+        │
+        ├─ services::catalog::lookup      ← what happens to YOUR data
+        │     │
+        │     └─ bricklink::fetch_set    ← the wire
+        │           ├─ validate_set_number   (before any request: junk costs nothing)
+        │           ├─ cache hit? → answer, spend 0 requests
+        │           └─ miss → 2 signed GETs on spawn_blocking → write cache
+        │
+        └─ ImportedKit { kit: KitIn, parts, from_cache }
+```
+
+Four decisions that were not obvious:
+
+| Decision | Why |
+| --- | --- |
+| **OAuth 1.0a, HMAC-SHA1, hand-rolled** | BrickLink offers nothing else, and the signature is ~30 lines against `hmac`+`sha1`. Pinned by the published `photos.example.net` test vector, computed independently. |
+| **Blocking `ureq` on `spawn_blocking`** | A second async TLS stack is a real memory cost against a 2 GiB budget, and catalog lookups are rare. The reactor stays free; the call never runs on it. |
+| **Cache in SQLite, 30 days** | BrickLink rate-limits per day. Set facts do not change. `bricklink_cache` stores the raw `data` member under `set:10305` / `subsets:10305`. |
+| **Unconfigured is not an error** | `BrickLink::from_env()` always succeeds; it just reports `is_configured() == false`. A tracker must not fail to boot because an optional integration is unset. |
+
+Importing is deliberately lossy in one direction only: it fills in what the
+catalog knows (name, theme, pieces, minifigs, year) and **preserves what it
+cannot** (your retail price, your notes). `catalog::to_import` reads the existing
+kit to keep those, which is why lookup takes a `kit_id` when editing.
 
 ## The totals
 

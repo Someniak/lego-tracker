@@ -69,6 +69,12 @@ async function request<T>(path: string, opts: Options = {}): Promise<T> {
   return payload as T;
 }
 
+/** Set numbers travel in a URL path, so they must be encoded — a collector can
+ * type anything into that field. */
+export function encodeSetNumber(setNumber: string): string {
+  return encodeURIComponent(setNumber.trim());
+}
+
 export const api = {
   get: <T>(p: string) => request<T>(p),
   post: <T>(p: string, body?: unknown) => request<T>(p, { method: "POST", body }),

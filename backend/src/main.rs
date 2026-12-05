@@ -5,7 +5,7 @@
  */
 use std::net::SocketAddr;
 
-use lego_tracker::{api, services, session, state};
+use lego_tracker::{api, bricklink::BrickLink, services, session, state};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 use crate::state::{AppState, Config};
@@ -48,9 +48,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|_| "0.0.0.0:8000".to_string())
         .parse()?;
 
+    // Optional integration: an unconfigured client is a working app that cannot
+    // look sets up, not a startup failure.
+    let bricklink = BrickLink::from_env();
+    if bricklink.is_configured() {
+        tracing::info!("BrickLink catalog lookups enabled");
+    } else {
+        tracing::info!("BrickLink credentials absent; kit entry stays manual");
+    }
+
     let app_state = AppState {
         db,
         config: std::sync::Arc::new(config),
+        bricklink,
     };
 
     // Expired sessions are dead weight no query will ever match again; clearing

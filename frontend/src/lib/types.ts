@@ -142,3 +142,33 @@ export type PartInput = {
   storage_location: string;
   notes: string;
 };
+
+// ------------------------------------------------------------------ catalog
+
+/** Whether this instance has BrickLink credentials. Absent = manual entry. */
+export type CatalogStatus = {
+  configured: boolean;
+  source: string;
+};
+
+/** One line of a set's contents, from BrickLink. */
+export type CatalogPart = {
+  part_number: string;
+  name: string;
+  color: string;
+  quantity: number;
+  kind: string;
+};
+
+/** A set as BrickLink knows it, shaped to prefill the kit form. */
+export type CatalogSet = {
+  /** Fields matching KitInput — assign straight into the form. */
+  kit: KitInput;
+  suggested_theme: string;
+  piece_count: number;
+  minifig_count: number;
+  distinct_parts: number;
+  category_name: string;
+  parts: CatalogPart[];
+  from_cache: boolean;
+};

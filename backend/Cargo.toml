@@ -30,6 +30,16 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"
 
+# BrickLink API (OAuth 1.0a: HMAC-SHA1 signature over a canonical request)
+# ureq 2 is blocking + tiny, which matters here: the release build runs inside a
+# 2 GiB pod, so a heavyweight HTTP stack is a real cost. Calls happen on
+# `spawn_blocking`, never on the async reactor.
+ureq = { version = "2.12", features = ["json"] }
+hmac = "0.12"
+sha1 = "0.10"
+percent-encoding = "2"
+base64 = "0.22"
+
 # Auth (argon2 for passwords, sha2 for session-token hashes)
 argon2 = "0.5"
 rand = "0.8"

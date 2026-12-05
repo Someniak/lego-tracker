@@ -31,6 +31,9 @@ impl TestApp {
         let state = state::AppState {
             db: db.clone(),
             config: std::sync::Arc::new(state::Config::from_env()),
+            // No credentials: the catalog routes answer "not configured", which
+            // is the state every CI run and most self-hosted installs are in.
+            bricklink: lego_tracker::bricklink::BrickLink::from_env(),
         };
         Self {
             router: api::router(state),
@@ -619,4 +622,63 @@ async fn bootstrap_creates_the_first_account_once() {
     std::env::remove_var("BOOTSTRAP_EMAIL");
     std::env::remove_var("BOOTSTRAP_PASSWORD");
     std::env::remove_var("BOOTSTRAP_NAME");
+}
+
+// --------------------------------------------------------------- BrickLink
+
+#[tokio::test]
+async fn catalog_reports_whether_bricklink_is_configured() {
+    let mut app = TestApp::new().await;
+
+    // Unconfigured is a normal state, not an error: every self-hosted install
+    // and every CI run starts here.
+    let (status, body) = app.call("GET", "/api/catalog/status", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["configured"], false);
+    assert_eq!(body["source"], "BrickLink");
+}
+
+#[tokio::test]
+async fn catalog_lookup_without_credentials_answers_503_not_500() {
+    let mut app = TestApp::new().await;
+    app.register_and_login().await;
+
+    let (status, err) = app.call("GET", "/api/catalog/set/10305", None).await;
+    assert_eq!(
+        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "an absent integration is 'unavailable', not an internal error"
+    );
+    assert_eq!(err["error"]["code"], "bricklink_not_configured");
+}
+
+#[tokio::test]
+async fn catalog_routes_require_a_session() {
+    let mut app = TestApp::new().await;
+
+    // The status probe is deliberately public (the UI asks before login), but a
+    // lookup is not: it can spend a rate-limited request.
+    let (status, _) = app.call("GET", "/api/catalog/status", None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, err) = app.call("GET", "/api/catalog/set/10305", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(err["error"]["code"], "not_authenticated");
+}
+
+#[tokio::test]
+async fn catalog_rejects_a_set_number_that_cannot_be_one() {
+    let mut app = TestApp::new().await;
+    app.register_and_login().await;
+
+    // Path traversal in the set number must never reach the upstream URL builder.
+    let (status, err) = app
+        .call("GET", "/api/catalog/set/..%2F..%2Fetc", None)
+        .await;
+    // Either the router rejects it (404) or the validator does (400) — both are
+    // acceptable, a request to BrickLink is not.
+    assert!(
+        status == StatusCode::BAD_REQUEST || status == StatusCode::NOT_FOUND,
+        "unexpected status {status}: {err}"
+    );
 }

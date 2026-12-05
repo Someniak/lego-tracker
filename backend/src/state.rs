@@ -11,12 +11,15 @@ use axum_extra::extract::cookie::SameSite;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
+use crate::bricklink::BrickLink;
 use crate::error::ServiceError;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
     pub config: Arc<Config>,
+    /// The catalog client. Carries credentials, so it never derives `Debug`.
+    pub bricklink: BrickLink,
 }
 
 pub struct Config {

@@ -67,7 +67,7 @@ pub struct KitOut {
     pub condition: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct KitIn {
     pub set_number: String,
     pub name: String,

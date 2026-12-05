@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::error::ApiResult;
 use crate::models::{CopyIn, KitIn, LoginIn, PartAdjustIn, PartIn, RegisterIn, SellIn, UserOut};
-use crate::services::{accounts, copies, kits, parts, stats};
+use crate::services::{accounts, catalog, copies, kits, parts, stats};
 use crate::session::{self, CurrentUser};
 use crate::state::AppState;
 
@@ -52,6 +52,11 @@ pub fn router(state: AppState) -> Router {
             get(get_part).put(update_part).delete(delete_part),
         )
         .route("/parts/{id}/adjust", patch(adjust_part))
+        // ----------------------------------------------------------- catalog
+        // Lookups against BrickLink. Read-only against the collection: they
+        // return data to prefill a form, and never write to your kits.
+        .route("/catalog/status", get(catalog_status))
+        .route("/catalog/set/{set_number}", get(catalog_set))
         // ------------------------------------------------------------- stats
         .route("/stats", get(collection_stats))
         // ------------------------------------------------------------- health
@@ -332,6 +337,39 @@ async fn delete_part(
 ) -> ApiResult<impl IntoResponse> {
     parts::delete_part(&state.db, user.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// --------------------------------------------------------------- catalog
+
+async fn catalog_status(State(state): State<AppState>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(catalog::status(&state.bricklink)))
+}
+
+#[derive(serde::Deserialize)]
+struct CatalogQuery {
+    /// Set the kit being edited, so its own retail price and notes survive.
+    kit_id: Option<i64>,
+    /// Bypass the cache and ask BrickLink again.
+    #[serde(default)]
+    refresh: bool,
+}
+
+async fn catalog_set(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(set_number): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<CatalogQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let imported = catalog::lookup(
+        &state.db,
+        &state.bricklink,
+        user.id,
+        &set_number,
+        q.kit_id,
+        q.refresh,
+    )
+    .await?;
+    Ok(Json(imported))
 }
 
 // ----------------------------------------------------------------- stats

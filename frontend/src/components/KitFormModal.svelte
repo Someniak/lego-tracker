@@ -3,7 +3,8 @@
   import { ApiError, api } from "../lib/api";
   import { flash, refresh } from "../lib/stores";
   import { centsToInput, parseEuroToCents } from "../lib/format";
-  import type { Kit, KitInput } from "../lib/types";
+  import type { CatalogSet, Kit, KitInput } from "../lib/types";
+  import CatalogLookup from "./CatalogLookup.svelte";
 
   // Add or edit a catalog entry. One component for both: the fields are identical
   // and the only difference is whether a row is created or replaced.
@@ -28,6 +29,10 @@
   let notes = $state("");
   let error = $state("");
   let busy = $state(false);
+  // Whether this instance has BrickLink credentials. Null until asked; until
+  // then the lookup panel is not shown, so an instance without the integration
+  // never renders a button that cannot work.
+  let catalogReady = $state<boolean | null>(null);
 
   const editing = $derived(!!kit);
 
@@ -36,6 +41,12 @@
   $effect(() => {
     if (!open) return;
     error = "";
+    if (catalogReady === null) {
+      api
+        .get<{ configured: boolean }>("/catalog/status")
+        .then((s) => (catalogReady = s.configured))
+        .catch(() => (catalogReady = false));
+    }
     if (kit) {
       setNumber = kit.set_number;
       name = kit.name;
@@ -56,6 +67,24 @@
       notes = "";
     }
   });
+
+  /**
+   * Take the catalog's facts, keep the collector's own choices.
+   *
+   * BrickLink knows the piece count, the name, the year and its category. It
+   * does not know what you paid, what you think it is worth, or how you group
+   * your themes — so retail price and notes are never overwritten here, and the
+   * theme only fills in when the field is still empty.
+   */
+  function applyCatalog(result: CatalogSet) {
+    setNumber = result.kit.set_number;
+    name = result.kit.name;
+    pieceCount = String(result.kit.piece_count);
+    minifigCount = String(result.kit.minifig_count);
+    releaseYear = result.kit.release_year ? String(result.kit.release_year) : "";
+    if (!theme.trim()) theme = result.suggested_theme;
+    error = "";
+  }
 
   function intOf(value: string): number {
     const n = Number.parseInt(value, 10);
@@ -148,6 +177,15 @@
               <input id="kit-name" class="field" bind:value={name} placeholder="Lion Knights' Castle" required />
             </div>
           </div>
+
+          {#if catalogReady}
+            <CatalogLookup {setNumber} disabled={busy} onapply={applyCatalog} />
+          {:else if catalogReady === false}
+            <p class="text-xs text-steel">
+              Type the details in by hand — BrickLink is not configured on this
+              instance.
+            </p>
+          {/if}
 
           <div class="grid grid-cols-2 gap-3">
             <div>
