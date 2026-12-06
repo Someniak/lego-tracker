@@ -9,6 +9,7 @@
   import ConfirmModal from "../components/ConfirmModal.svelte";
   import CopyFormModal from "../components/CopyFormModal.svelte";
   import KitFormModal from "../components/KitFormModal.svelte";
+  import SetThumb from "../components/SetThumb.svelte";
 
   let { id }: { id: number } = $props();
 
@@ -174,15 +175,19 @@
   </a>
 
   <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
-    <div class="min-w-0">
-      <p class="font-mono text-sm font-bold text-brick">{kit.set_number}</p>
-      <h1 class="text-3xl leading-tight text-night">{kit.name}</h1>
-      <p class="mt-1 text-sm text-steel">
-        {kit.theme || "No theme"}{kit.release_year ? ` · ${kit.release_year}` : ""} ·
-        {count(kit.piece_count)} pieces{kit.minifig_count > 0
-          ? ` · ${count(kit.minifig_count)} minifigs`
-          : ""}
-      </p>
+    <div class="flex min-w-0 items-start gap-3">
+      <!-- The box, at the size it is recognised by. -->
+      <SetThumb setNumber={kit.set_number} name={kit.name} size="thumb" />
+      <div class="min-w-0">
+        <p class="font-mono text-sm font-bold text-brick">{kit.set_number}</p>
+        <h1 class="text-3xl leading-tight text-night">{kit.name}</h1>
+        <p class="mt-1 text-sm text-steel">
+          {kit.theme || "No theme"}{kit.release_year ? ` · ${kit.release_year}` : ""} ·
+          {count(kit.piece_count)} pieces{kit.minifig_count > 0
+            ? ` · ${count(kit.minifig_count)} minifigs`
+            : ""}
+        </p>
+      </div>
     </div>
     <div class="flex gap-2">
       <button class="btn-ghost" onclick={() => (showKitForm = true)}>Edit kit</button>

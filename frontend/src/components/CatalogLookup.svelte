@@ -87,7 +87,7 @@
       {#if !canFetch}
         Enter a set number first.
       {:else}
-        Fills the name, pieces, minifigs, year and price — and saves the picture.
+        Fills the name, pieces, minifigs, year and price, and saves the box picture.
       {/if}
     </p>
   </div>

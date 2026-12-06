@@ -4,6 +4,7 @@
   import { count, euro, euroCompact } from "../lib/format";
   import { conditionClasses, conditionLabel, filterKits } from "../lib/collection";
   import KitFormModal from "../components/KitFormModal.svelte";
+  import SetThumb from "../components/SetThumb.svelte";
 
   // The home screen: every kit you own, searchable and sortable. Filtering runs
   // in the client over the full list, so typing is instant and there is no
@@ -145,6 +146,12 @@
         class="group block rounded-stud border-2 border-plate bg-white p-4 shadow-crisp transition
                hover:border-brick/50 hover:shadow-crisp-sm"
       >
+        <!-- The box picture leads: a collector recognises a set by sight, and
+             this is the one view where every set is side by side. -->
+        <div class="mb-3">
+          <SetThumb setNumber={kit.set_number} name={kit.name} />
+        </div>
+
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <p class="font-mono text-xs font-bold text-brick">{kit.set_number}</p>

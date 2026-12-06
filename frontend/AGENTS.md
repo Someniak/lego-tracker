@@ -70,6 +70,20 @@ form. Four rules there are deliberate, not accidents:
   rather than closing the form: the catalog being down should not cost the user
   the fields they already typed.
 
+## Pictures
+
+`SetThumb.svelte` is the one place a set picture is rendered, used by the
+collection grid and the kit page. Two rules:
+
+- **Always build the URL with `setImagePath` / `partImagePath`** from `lib/api.ts`,
+  never by concatenating. `setImagePath` normalises `10305` to `10305-1`; every
+  CDN keys on the variant form, and the bare number 404s on two of the three — so
+  skipping it costs two wasted requests *and* stores a second, permanently-missed
+  cache row for the same box.
+- **A missing picture is normal.** Many sets and most parts have no render, so a
+  miss falls back to a brick glyph and is remembered, rather than showing a
+  broken-image icon or re-requesting on every render.
+
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).

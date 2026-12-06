@@ -76,6 +76,20 @@ export function encodeSetNumber(setNumber: string): string {
 }
 
 /**
+ * The URL for a set's picture.
+ *
+ * The number is normalised to the `-1` variant first. Every set image CDN keys
+ * on the variant form (`10305-1`), and the bare number 404s on two of the three —
+ * so normalising here saves two wasted requests per set and, more importantly,
+ * keeps ONE cache row per set instead of two for the same box.
+ */
+export function setImagePath(setNumber: string): string {
+  const trimmed = setNumber.trim();
+  const normalised = trimmed.includes("-") ? trimmed : `${trimmed}-1`;
+  return `/api/catalog/image/set/${encodeURIComponent(normalised)}`;
+}
+
+/**
  * The URL for a part's picture.
  *
  * The key is `part_number:colour name` — a *name*, not an id, because BrickLink

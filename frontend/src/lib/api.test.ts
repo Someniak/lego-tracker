@@ -1,13 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { encodeSetNumber, partImagePath } from "./api";
+import { encodeSetNumber, partImagePath, setImagePath } from "./api";
 
-// These two helpers build URL *paths*, so their output is a contract with the
+// These helpers build URL *paths*, so their output is a contract with the
 // backend router: a stray "/" or ":" in the wrong place is a 404 rather than an
 // error the user can act on.
 describe("encodeSetNumber", () => {
   it("trims and encodes", () => {
     expect(encodeSetNumber(" 10305 ")).toBe("10305");
     expect(encodeSetNumber("10305/../x")).toBe("10305%2F..%2Fx");
+  });
+});
+
+describe("setImagePath", () => {
+  it("normalises a bare number to the -1 variant", () => {
+    // Every set image CDN keys on 10305-1; the bare form 404s on two of three.
+    expect(setImagePath("10305")).toBe("/api/catalog/image/set/10305-1");
+  });
+
+  it("leaves an explicit variant alone", () => {
+    expect(setImagePath("375-2")).toBe("/api/catalog/image/set/375-2");
+  });
+
+  it("trims", () => {
+    expect(setImagePath(" 10305 ")).toBe("/api/catalog/image/set/10305-1");
   });
 });
 
