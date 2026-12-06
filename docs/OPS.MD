@@ -26,6 +26,7 @@ the host (default 5001).
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
 | `CATALOG_BASE_URL` | `https://brickset.com/sets` | Only for local development against a saved page. The catalog needs no other configuration |
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
+| `PARTS_CSV_BASE_URL` | Rebrickable's `parts.csv.gz` | Only for local development against a saved file. Part names need no configuration |
 | `BRICKLINK_*` (4 vars) | unset | Entirely optional. Not needed for the catalog — see below |
 | `RUST_LOG` | `info` | |
 
@@ -43,6 +44,19 @@ picture. No account, no API key, no seller registration.
 curl -s http://localhost:5001/api/catalog/status
 # {"configured":true,"source":"Brickset","cached_sets":2,"cached_images":3,"cached_image_bytes":240707}
 ```
+
+Part names work the same way and also need no keys:
+
+```bash
+curl -s -b cookies.txt http://localhost:5001/api/catalog/part/3001
+# {"part_number":"3001","name":"Brick 2 x 4","material":"Plastic","found":true,"from_cache":false}
+```
+
+The **first** part lookup downloads Rebrickable's parts list (1.0 MB gzipped,
+5.5 MB of CSV) and stores it in the database; after that every lookup is local.
+Measured: the database grows from ~4 KB to ~5.7 MB on the first lookup, and the
+parts screen then works with no network. If you would rather not fetch it at all,
+do not press the button — nothing else in the app depends on it.
 
 ### Where the data comes from
 
