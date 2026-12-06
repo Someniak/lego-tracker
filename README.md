@@ -113,6 +113,6 @@ as the dashboard.
 ## Documentation
 
 - [Architecture](docs/ARCH.MD) — the data model and why it is split this way
-- [Operations](docs/OPS.MD) — deploy, backups, environment
+- [Operations](docs/OPS.MD) — deploy, backups, environment, dependency updates
 - [Security](docs/SECURITY.MD) — sessions, single-account instances, cookies
 - [Agent guide](AGENTS.md) — layout and conventions

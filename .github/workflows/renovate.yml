@@ -1,0 +1,59 @@
+name: Renovate
+
+# Renovate runs here rather than as the hosted app, because this repository is
+# private and hosted Renovate only covers public repos. Running it as a workflow
+# also means the token, the schedule and the diff are all visible in the repo
+# instead of in someone else's dashboard.
+on:
+  schedule:
+    # Renovate's own `schedule` option decides what it actually opens; this cron
+    # only decides when it is allowed to think. Running it daily lets the config's
+    # "before 6am on monday" win without a weekly job that silently skips a week
+    # whenever GitHub is late starting the runner.
+    - cron: "0 3 * * *"
+  # Manual runs are for the first run and for re-running after a config change.
+  workflow_dispatch:
+    inputs:
+      logLevel:
+        description: Renovate log level
+        type: choice
+        options: [info, debug]
+        default: info
+      force:
+        description: Force a run even if the config says it is not time yet
+        type: boolean
+        default: false
+
+# Never run two Renovate jobs at once: they race to create the same branch and
+# one of them pushes a stale commit over the other.
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # `configurationFile` is passed as a file rather than inlined so the repo's
+      # renovate.json stays the single source of truth and can be validated by
+      # `renovate-config-validator` locally.
+      - name: Self-hosted Renovate
+        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
+        with:
+          configurationFile: renovate.json
+          token: ${{ secrets.RENOVATE_TOKEN }}
+        env:
+          # Keeps the pin of the action itself current. Without this, Renovate pins
+          # actions to digests and then stops being able to read its own version.
+          RENOVATE_X_IGNORE_NODE_WARN: "true"
+          LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
+          # A manual run is usually a human saying "do it now", which should not be
+          # silently ignored because it is Tuesday.
+          RENOVATE_FORCE: ${{ inputs.force && '{"schedule":["at any time"]}' || '' }}

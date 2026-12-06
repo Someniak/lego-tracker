@@ -1,0 +1,142 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "security:minimumReleaseAgeNpm",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "description": "Dependency updates. Nothing is automerged: there is no CI here yet, so Renovate cannot know that `cargo test`, clippy and `svelte-check` still pass, and a merge without that evidence is a guess. Every PR is a labelled proposal merged by hand. Rules group whatever moves together (the Svelte+Vite pipeline, the Rust toolchain, sqlx and its bundled SQLite) and hold back the two things that change what the code is built with: the Rust and Node minor versions need a dashboard approval.",
+  "timezone": "Europe/Brussels",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "dependencyDashboard": {
+    "enabled": true,
+    "osvVulnerabilitySummary": "unresolved"
+  },
+  "osvVulnerabilityAlerts": true,
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "labels": [
+    "dependencies"
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on the first day of the month"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "Toolchain minor and major bumps change what compiles the code and what ships in the image. They get a human click on the dashboard, never a Monday surprise.",
+      "matchManagers": [
+        "dockerfile",
+        "nvm"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The build and runtime images are separate concerns. Patch and digest updates on the runtime image (docker/Dockerfile's DEBIAN_IMAGE) are how security fixes reach a deployed container, so they are grouped and left on the normal schedule rather than the monthly one.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "digest"
+      ],
+      "groupName": "container image patches"
+    },
+    {
+      "description": "sqlx owns the bundled SQLite C library through libsqlite3-sys, which is the one dependency here whose CVEs are actually reachable (sqlx enables the `bundled` feature). Renovate reads only the direct Cargo.toml dependencies, so libsqlite3-sys is not named here: it moves when sqlx does, and the group name says so. A major bump moves the bundled SQLite and the compile-time query cache together.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "sqlx",
+        "sqlx-core",
+        "sqlx-sqlite",
+        "sqlx-macros",
+        "sqlx-macros-core"
+      ],
+      "groupName": "sqlx + bundled SQLite"
+    },
+    {
+      "description": "The build image, the runtime image and the compiler move as one thing.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "rust"
+      ],
+      "groupName": "Rust toolchain"
+    },
+    {
+      "description": "Node runs in the build image, the backend image and CI. Its major and minor bumps are already gated above; this keeps them in a single PR.",
+      "matchManagers": [
+        "dockerfile",
+        "nvm"
+      ],
+      "matchPackageNames": [
+        "node"
+      ],
+      "groupName": "Node.js"
+    },
+    {
+      "description": "A Vite bump and a Svelte plugin bump that disagree produce a broken build rather than two successful merges. The whole compiler pipeline moves together.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "svelte",
+        "svelte-check",
+        "@sveltejs/vite-plugin-svelte",
+        "vite",
+        "vitest",
+        "typescript",
+        "tslib",
+        "@tsconfig/svelte"
+      ],
+      "groupName": "Svelte + Vite toolchain"
+    },
+    {
+      "description": "Tailwind v4 moved its PostCSS plugin into a separate package; the two versions must match.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "tailwindcss",
+        "@tailwindcss/postcss",
+        "autoprefixer",
+        "postcss"
+      ],
+      "groupName": "Tailwind + PostCSS"
+    },
+    {
+      "description": "A GitHub Actions major (v3 to v4) is a runner-runtime change. One that lags while others move fails the whole pipeline at once.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "GitHub Actions (major)"
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "description": "A security fix does not wait for Monday, and does not sit behind a dashboard approval. The release-age guard is waived for these on purpose: the fix is already public by the time an advisory exists, so waiting adds exposure rather than reducing it.",
+    "enabled": true,
+    "labels": [
+      "dependencies",
+      "security"
+    ],
+    "dependencyDashboardApproval": false,
+    "schedule": [
+      "at any time"
+    ],
+    "minimumReleaseAge": null
+  }
+}

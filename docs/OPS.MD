@@ -123,6 +123,63 @@ RRP, market value and pictures. The client is kept in `backend/src/bricklink.rs`
 for the price and inventory detail its Store API alone provides. If you set the
 four `BRICKLINK_*` variables it still works; if you do not, nothing is missing.
 
+## Dependency updates (Renovate)
+
+Renovate opens a PR for every outdated dependency, and a **Dependency Dashboard**
+issue tracks what is pending. The config is [`renovate.json`](../renovate.json).
+
+```bash
+# validate a config change before pushing it
+docker run --rm -v "$PWD:/repo" -w /repo \
+  ghcr.io/renovatebot/renovate:45 renovate-config-validator
+```
+
+### It runs as a workflow, not the hosted app
+
+Hosted Renovate (the GitHub App) only covers **public** repositories and this one
+is private, so it runs from [`.github/workflows/renovate.yml`](../.github/workflows/renovate.yml):
+daily at 03:00 UTC, plus a manual run from the Actions tab.
+
+**One manual setup step is required, and Renovate will fail without it:**
+
+1. Create a fine-grained personal access token (or a bot account's classic token)
+   with `contents: write`, `pull_requests: write`, `issues: write` and
+   `workflows: write` on this repository. The `workflows` scope is not optional:
+   without it Renovate cannot push a branch that touches `.github/workflows/`,
+   which is exactly the case when it updates an action.
+2. Save it as the repository secret **`RENOVATE_TOKEN`**
+   (Settings → Secrets and variables → Actions).
+3. Run the workflow once by hand (Actions → Renovate → Run workflow). The first
+   run creates the Dependency Dashboard issue; nothing else happens until then.
+
+### What it will and will not do
+
+- **Nothing is automerged.** There is no CI in this repo, so Renovate has no
+  evidence that `cargo test`, clippy or `svelte-check` still pass. Every PR is a
+  proposal. If CI is added later, set `automerge` per group deliberately.
+- **Toolchain minor and major bumps need a click** on the dashboard first
+  (`dependencyDashboardApproval`): the Rust and Node minor versions change what
+  the code is compiled by and what ships in the image.
+- **Grouped**: Svelte + Vite, Tailwind + PostCSS, the Rust toolchain, Node, and
+  sqlx with its bundled SQLite. Dependencies that break each other when they
+  disagree should be reviewed together.
+- **Security fixes** ignore the schedule and skip the approval gate, and the npm
+  release-age guard is waived for them on purpose.
+- Actions are pinned to full commit SHAs (`helpers:pinGitHubActionDigests`), which
+  is why the `uses:` lines carry a `# vX.Y.Z` comment.
+
+### The two known advisories
+
+`cargo audit` reports two, both predating Renovate:
+
+| Crate | Issue | Reachable? |
+| --- | --- | --- |
+| `libsqlite3-sys` 0.30.1 | CVE-2026-119375, uninitialised page-cache memory with a mismatched `-wal` | **Yes** — sqlx enables the `bundled` feature. Needs sqlx 0.9 |
+| `rsa` 0.9.10 | Marvin attack (timing) | No — `sqlx-mysql` is in the lockfile but never compiled |
+
+The first is the one worth taking: `sqlx` and `libsqlite3-sys` are grouped so the
+major bump arrives as a single reviewable PR.
+
 ## Export to Excel
 
 `GET /api/export.xlsx` returns the whole collection as one `.xlsx` workbook,
