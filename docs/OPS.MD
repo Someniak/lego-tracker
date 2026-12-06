@@ -65,8 +65,15 @@ The public Brickset set page (`brickset.com/sets/10305-1`), parsed as a `<dl>` o
 over "RRP £344.99" would break on the next layout tweak.
 
 Pictures come from whichever keyless CDN answers first, in this order:
-Brickset, Rebrickable, BrickLink. Part pictures are colour-aware (BrickLink's
-`PN/{colour}/{part}.png`, with Rebrickable's LDraw render as the fallback).
+Brickset, Rebrickable, BrickLink.
+
+Part pictures are colour-aware, and deliberately use **only** Rebrickable's LDraw
+render (`media/parts/ldraw/{colour}/{part}.png`), keyed by colour *name* resolved
+through the table in `images::colour_id`. BrickLink's `ItemImage/PN/` is not asked
+at all: the two sites number colours differently (`4` is Orange on one and Red on
+the other), and because the bytes are kept forever, an id used in the wrong
+namespace would cache a real photo of the wrong colour *permanently*. An unknown
+colour falls back to the neutral `9999` render rather than a guess.
 
 ### Caching, and why there is no expiry
 
