@@ -13,6 +13,64 @@ make prod-up
 The container runs as uid 10001 and listens on 8000. `WEB_PORT` publishes it on
 the host (default 5001).
 
+## Memory
+
+Measured on the release binary, not estimated. A realistic collection (14 sets,
+15 copies, 10 loose-part rows, 24 cached images):
+
+| Stage | RSS | Peak RSS |
+| --- | --- | --- |
+| Boot, before any request | 8.4 MB | 8.4 MB |
+| After login | 8.6 MB | 27.2 MB |
+| Every read endpoint | 8.8 MB | 27.2 MB |
+| Serving cached images | 9.4 MB | 27.2 MB |
+| Building an .xlsx | 11.6 MB | 27.2 MB |
+
+**The 27 MB peak is Argon2id, and it is not a leak.** The `argon2` crate's default
+is `m_cost = 19456` KiB: the first password verification maps a 19 MiB buffer and
+allocator policy keeps it. It is flat after that — six more logins, five failed
+ones, and eight simultaneous logins all sit at ~28 MB, so concurrency does not
+multiply it. Peak RSS returns to 8.4 MB only on restart.
+
+**The collection size is almost irrelevant.** 1,000 kits + 1,000 copies + 500
+parts (a 341 KB `/api/kits` payload) sat at 9.4 MB, against 8.8 MB for the small
+one. Memory tracks the *request*, not the row count: nothing is cached in RAM, and
+both permanent caches are bytes in SQLite.
+
+**One real spike, once, ever.** The first part lookup downloads a 5.8 MB CSV,
+gunzips it, and stores it whole:
+
+| | RSS |
+| --- | --- |
+| Before the first part lookup | 27.7 MB |
+| After it | **51.6 MB** |
+| A second, different part afterwards | 51.6 MB — flat |
+
+Worst case observed: **68 MB** under 64 concurrent mixed requests with all 8 pool
+connections open and 23 threads. Virtual size reaches ~1.9 GB, but that is thread
+stacks and glibc arenas, not resident.
+
+So: **budget 128 MB, expect 9 MB**, and 52 MB after the parts catalog is used. A
+`mem_limit` of 128 MB on the `web` service would be generous and safe.
+
+### What was tried, and what did not work
+
+- **`MALLOC_ARENA_MAX=1` + `MALLOC_TRIM_THRESHOLD_`** — no measurable RSS change
+  (only virtual size dropped). Do not bother.
+- **Shrinking the pool to 4 connections** — worst case went 63.7 MB to 63.6 MB,
+  i.e. nothing. The pool size is a concurrency knob, not a memory one. Reverted.
+- **`panic = "abort"`** — saves ~1 MB of binary but breaks the design: the export
+  and catalog paths run work in `spawn_blocking` and turn a `JoinError` into a 500.
+  That needs unwinding; under `abort` one panic kills the whole server. Not used.
+
+What *did* work is `[profile.release]` in `backend/Cargo.toml`:
+
+| Build | Binary | RSS |
+| --- | --- | --- |
+| defaults | 13.37 MB | 8.9 MB |
+| `strip = true` | 10.37 MB | 8.7 MB |
+| `strip` + `lto = "thin"` + `codegen-units = 1` | 9.20 MB | 7.9 MB |
+
 ## Environment
 
 | Variable | Default | Notes |
