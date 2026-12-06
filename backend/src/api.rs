@@ -18,7 +18,7 @@ use serde_json::json;
 use crate::error::ApiResult;
 use crate::images;
 use crate::models::{CopyIn, KitIn, LoginIn, PartAdjustIn, PartIn, RegisterIn, SellIn, UserOut};
-use crate::services::{accounts, catalog, copies, kits, partcatalog, parts, stats};
+use crate::services::{accounts, catalog, copies, export, kits, partcatalog, parts, stats};
 use crate::session::{self, CurrentUser};
 use crate::state::AppState;
 
@@ -67,6 +67,8 @@ pub fn router(state: AppState) -> Router {
         .route("/catalog/image/{kind}/{key}", get(catalog_image))
         // ------------------------------------------------------------- stats
         .route("/stats", get(collection_stats))
+        // ------------------------------------------------------------ export
+        .route("/export.xlsx", get(export_xlsx))
         // ------------------------------------------------------------- health
         .route("/healthz", get(healthz))
         .with_state(state.clone());
@@ -437,6 +439,37 @@ async fn collection_stats(
     user: CurrentUser,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(stats::collection_stats(&state.db, user.id).await?))
+}
+
+// ----------------------------------------------------------------- export
+
+/// Download the whole collection as an Excel workbook.
+///
+/// Authenticated like every other collection read: it contains everything you
+/// own, including what you paid. `Content-Disposition` makes a browser save the
+/// file instead of trying to render it, and `no-store` keeps a copy out of any
+/// shared cache.
+async fn export_xlsx(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<axum::response::Response> {
+    let export = export::build(&state.db, user.id).await?;
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", export.filename),
+            ),
+            (axum::http::header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        export.bytes,
+    )
+        .into_response())
 }
 
 async fn healthz(State(state): State<AppState>) -> impl IntoResponse {

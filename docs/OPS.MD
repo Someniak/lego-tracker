@@ -116,6 +116,33 @@ RRP, market value and pictures. The client is kept in `backend/src/bricklink.rs`
 for the price and inventory detail its Store API alone provides. If you set the
 four `BRICKLINK_*` variables it still works; if you do not, nothing is missing.
 
+## Export to Excel
+
+`GET /api/export.xlsx` returns the whole collection as one `.xlsx` workbook,
+behind the same session cookie as every other read:
+
+```bash
+curl -s -b cookies.txt -OJ http://localhost:5001/api/export.xlsx
+# saved as lego-collection-2026-12-06.xlsx
+```
+
+Four sheets: **Summary** (the dashboard totals), **Sets** (every set you have
+listed, including ones with no copy), **Copies** (every box, sold ones included
+and flagged), **Loose parts**.
+
+Three things worth knowing before you open it:
+
+- The Summary totals are **values, not formulas**, and cover live (unsold) copies
+  only — the same rule as the dashboard. Sorting or editing the other sheets does
+  not change them, and they cannot drift from the app.
+- Sold copies are exported rather than hidden, dimmed and marked `Sold`, so the
+  Copies sheet is a complete ledger. They are excluded from the worth.
+- Money arrives as real numbers with a € currency format, so you can sum a column
+  in Excel. It is not text.
+
+Nothing is cached: each request rebuilds the workbook from the database, so the
+file always matches what the app shows at that moment.
+
 ## Migrations
 
 Plain SQL in `backend/migrations/`, embedded in the binary, applied on boot

@@ -16,15 +16,35 @@
   const topTheme = $derived(s && s.themes.length > 0 ? s.themes[0] : null);
 </script>
 
-<div>
-  <h1 class="text-3xl text-brick">Dashboard</h1>
-  <p class="mt-0.5 text-sm text-steel">
-    {#if !s || s.total_pieces === 0}
-      Nothing to total yet.
-    {:else}
-      {count(s.total_pieces)} pieces across {count(s.kits)} sets and {count(s.parts_rows)} loose-part rows.
-    {/if}
-  </p>
+<div class="flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="text-3xl text-brick">Dashboard</h1>
+    <p class="mt-0.5 text-sm text-steel">
+      {#if !s || s.total_pieces === 0}
+        Nothing to total yet.
+      {:else}
+        {count(s.total_pieces)} pieces across {count(s.kits)} sets and {count(s.parts_rows)} loose-part rows.
+      {/if}
+    </p>
+  </div>
+
+  <!-- A plain link, not `api.get`: the endpoint answers with a file, and the
+       browser's own download handling is the shortest path to the user's
+       Downloads folder. No `download` attribute on purpose — it would name the
+       file `export.xlsx` and throw away the date-stamped name the backend sends
+       in Content-Disposition. No `use:link` either, which would SPA-route it.
+       Hidden until there is something to export, so the button never hands back
+       an empty workbook on a fresh account. -->
+  {#if s && s.total_pieces > 0}
+    <a href="/api/export.xlsx" class="btn-ghost shrink-0">
+      <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M12 3v12" stroke-linecap="round" />
+        <path d="m7 11 5 5 5-5" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M4 20h16" stroke-linecap="round" />
+      </svg>
+      Export to Excel
+    </a>
+  {/if}
 </div>
 
 {#if !s}

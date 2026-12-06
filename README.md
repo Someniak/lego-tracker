@@ -93,6 +93,23 @@ What it deliberately does not do:
 Where the numbers come from, how the cache works and the failure codes:
 [`docs/OPS.MD`](docs/OPS.MD). Design: [`docs/ARCH.MD`](docs/ARCH.MD).
 
+## Export to Excel
+
+The **Export to Excel** button on the dashboard downloads your whole collection as
+one `.xlsx` workbook — no plugin needed, it is built by the backend. Four sheets:
+
+| Sheet | What is in it |
+| --- | --- |
+| **Summary** | The dashboard totals: pieces, worth, spent, sold |
+| **Sets** | Every set you listed, with pieces, RRP, boxes owned and worth |
+| **Copies** | Every box: condition, what you paid, value, storage, sold rows flagged |
+| **Loose parts** | Part number, colour, category, quantity and value |
+
+Money arrives as real numbers, so you can sum a column. The totals are values
+rather than formulas, which is why they cannot drift from the app. Sold copies are
+included (dimmed and marked `Sold`) but excluded from the worth — the same rule
+as the dashboard.
+
 ## Documentation
 
 - [Architecture](docs/ARCH.MD) — the data model and why it is split this way

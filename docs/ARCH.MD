@@ -143,6 +143,33 @@ aggregate query so the dashboard and the list can never disagree:
 `sold_at IS NOT NULL` is what removes a copy from the worth without deleting its
 row. That is the whole reason selling is a column and not a delete.
 
+## Export
+
+`GET /api/export.xlsx` → `services/export.rs` → one workbook, four sheets. It
+calls `stats::collection_stats`, `kits::list_kits`, `copies::list_copies`, and
+`parts::list_parts` — the identical functions the four screens call — so the file
+is a *view* of the collection, not a parallel calculation that can drift.
+
+```text
+  stats.rs      ─┐
+  kits.rs        │
+  copies.rs      ├─→ export::build → spawn_blocking(render) → Vec<u8> → .xlsx
+  parts.rs      ─┘        │
+                          └─ money(): cents → f64, exactly once
+```
+
+Two decisions are worth keeping:
+
+- **Values, not formulas.** A `=SUM(Sets!J:J)` would be recomputed by Excel
+  against whatever the reader did to the rows, and its answer would not be ours.
+  The Summary sheet states that its totals are values covering live copies only.
+- **Sold copies are in the file.** They are dimmed and marked `Sold` rather than
+  omitted, because a ledger that quietly drops rows is not a ledger. The totals
+  exclude them, exactly as the dashboard does.
+
+Rendering runs on a blocking thread: `rust_xlsxwriter` is synchronous and a large
+collection would otherwise hold a runtime worker.
+
 ## Request lifecycle
 
 ```text
