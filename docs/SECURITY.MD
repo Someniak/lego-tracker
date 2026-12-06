@@ -46,6 +46,31 @@ runs a dummy Argon2 verification when the account is missing so the two paths ta
 comparable time. An unauthenticated caller learns nothing about which addresses
 exist.
 
+Both verifications are **offloaded with `spawn_blocking`**, and so is the hash on
+registration. This matters twice over: an inline Argon2 call parks a tokio worker
+for the whole verification, and if only the real branch were offloaded the dummy
+branch would become the cheap one — reintroducing exactly the timing difference it
+exists to remove. `services/accounts.rs::offload` is the single place that
+boundary is defined, so there is no path left that can forget it.
+
+Measured on the release build with 8 concurrent logins and a health check running
+alongside:
+
+| | health-check p50 | checks served during the burst |
+| --- | --- | --- |
+| Hash inline (before) | 131.5 ms — **219× the 0.6 ms baseline** | 4 |
+| Hash offloaded (after) | 1.3 ms — 2× baseline | 34 |
+
+The remaining 2× is honest: the verifies still compete for CPU on a small host,
+but requests are no longer *queued behind* them. The worst single check in the
+fixed build was 90 ms, one scheduler slice during a verify, against a burst that
+otherwise stayed at 1.3 ms.
+
+`tests/api.rs::login_does_not_stall_the_runtime_while_it_hashes` guards this by
+running the burst on a single-worker runtime and requiring health checks to keep
+flowing. It calibrates against one verify rather than a fixed threshold, because
+the KDF costs ~100 ms in a release build and several seconds in debug.
+
 ## SQL
 
 Every value is bound. The single interpolated fragment in the codebase is the

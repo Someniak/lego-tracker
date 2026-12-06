@@ -14,6 +14,34 @@ use crate::models::{LoginIn, RegisterIn, UserOut};
 
 pub const MIN_PASSWORD_LEN: usize = 8;
 
+/// Run a password KDF off the async runtime.
+///
+/// Argon2id is deliberately slow and memory-hard: at the crate's default
+/// (`m_cost = 19456` KiB, `t_cost = 2`) one verify burns ~100 ms of CPU. Calling
+/// it straight from a handler parks a tokio worker thread for that whole time, so
+/// a login burst stalls every other request on that worker — a stalled health
+/// check included. `spawn_blocking` moves it to the blocking pool, which is what
+/// it is for.
+///
+/// Every KDF call in this module goes through here, including the dummy hash on
+/// the unknown-email path. That one is easy to miss: if it stayed inline it would
+/// still block a worker, and it would also be the cheaper branch — which would
+/// reintroduce the account-enumeration timing difference the dummy hash exists to
+/// remove.
+async fn offload<T, F>(work: F) -> ApiResult<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(work).await.map_err(|err| {
+        // A `JoinError` here means the closure panicked. Log it and answer
+        // generically rather than letting the request hang or the error detail
+        // reach the client.
+        tracing::error!(error = %err, "password hashing task panicked");
+        ServiceError::Internal("Could not process the password.".into())
+    })
+}
+
 fn normalise_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
@@ -73,7 +101,8 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
         name.to_string()
     };
 
-    let hash = hash_password(&input.password)?;
+    let password = input.password;
+    let hash = offload(move || hash_password(&password)).await??;
     let now = Utc::now().to_rfc3339();
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO users (email, name, password_hash, created_at)
@@ -103,14 +132,18 @@ pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOu
 
     let Some((id, email, name, hash)) = row else {
         // Still run a verification against a dummy hash so a missing account and
-        // a wrong password take comparable time.
-        verify_password(&input.password, dummy_hash());
+        // a wrong password take comparable time. Offloaded like the real one, or
+        // this branch would be the fast one and leak which addresses exist.
+        let password = input.password;
+        offload(move || verify_password(&password, dummy_hash())).await?;
         return Err(ServiceError::Unauthorized(
             "That email and password do not match.".into(),
         ));
     };
 
-    if !verify_password(&input.password, &hash) {
+    let password = input.password;
+    let verified = offload(move || verify_password(&password, &hash)).await?;
+    if !verified {
         return Err(ServiceError::Unauthorized(
             "That email and password do not match.".into(),
         ));

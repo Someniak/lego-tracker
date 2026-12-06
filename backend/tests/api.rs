@@ -691,3 +691,111 @@ async fn catalog_rejects_a_set_number_that_cannot_be_one() {
         "unexpected status {status}: {err}"
     );
 }
+
+/// The password KDF must not run on the async runtime.
+///
+/// Argon2id is deliberately slow and memory-hard. Called inline from a handler it
+/// parks a tokio worker for the whole verification, so a login stalls every other
+/// request on that worker — health checks included.
+///
+/// Why this measures overlap rather than checking the future is `Pending`: the DB
+/// lookup yields before the KDF runs, so the inline and offloaded versions look
+/// identical on their first poll. The only observable difference is that an inline
+/// hash cannot overlap with anything else.
+///
+/// Why it calibrates instead of using a fixed threshold: one verify costs ~100 ms
+/// in a release build but several *seconds* in a debug build, and the assertions
+/// here run in debug. A hard-coded number would be either meaningless or flaky
+/// depending on the profile, so the test first measures a single verify on this
+/// machine and derives its budget from that.
+///
+/// With the hash offloaded, N concurrent logins take ~1×T (they run in parallel on
+/// the blocking pool) and health checks stay fast throughout. Inline, they take
+/// ~N×T and every health check queues behind whichever verify holds the worker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn login_does_not_stall_the_runtime_while_it_hashes() {
+    use std::time::{Duration, Instant};
+
+    let mut app = TestApp::new().await;
+    app.register_and_login().await;
+    let router = app.router.clone();
+
+    let login_request = || {
+        Request::builder()
+            .method("POST")
+            .uri("/api/auth/login")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({"email": "collector@example.com", "password": "bricks-bricks"}).to_string(),
+            ))
+            .unwrap()
+    };
+    let health_request = || {
+        Request::builder()
+            .method("GET")
+            .uri("/api/healthz")
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    // Calibrate: one login, one verify, measured on this machine and this profile.
+    let t = Instant::now();
+    let res = router
+        .clone()
+        .oneshot(login_request())
+        .await
+        .expect("login response");
+    assert_eq!(res.status(), StatusCode::OK);
+    let one_verify = t.elapsed();
+
+    const LOGINS: usize = 6;
+
+    // Start the burst, then keep health checks flowing while it runs.
+    let burst = async {
+        let mut handles = Vec::new();
+        for _ in 0..LOGINS {
+            let r = router.clone();
+            handles.push(tokio::spawn(
+                async move { r.oneshot(login_request()).await },
+            ));
+        }
+        for h in handles {
+            let res = h.await.expect("login task").expect("login response");
+            assert_eq!(res.status(), StatusCode::OK, "login should still succeed");
+        }
+    };
+
+    let checks = async {
+        let mut worst = Duration::ZERO;
+        let mut served = 0usize;
+        let deadline = Instant::now() + one_verify * 2;
+        // Sample until the burst has had time to finish at least once.
+        while Instant::now() < deadline {
+            let t = Instant::now();
+            let res = router
+                .clone()
+                .oneshot(health_request())
+                .await
+                .expect("health response");
+            assert_eq!(res.status(), StatusCode::OK);
+            worst = worst.max(t.elapsed());
+            served += 1;
+        }
+        (served, worst)
+    };
+
+    let ((), (served, worst)) = tokio::join!(burst, checks);
+
+    // The meaningful assertion: health checks were actually served *while* the
+    // hashes ran. Inline, the single worker is inside argon2 and this loop barely
+    // advances — it cannot complete even a handful of iterations in 2×T.
+    assert!(
+        served >= 20,
+        "only {served} health checks were served while {LOGINS} logins ran \
+         (one verify = {one_verify:?}); the hash is blocking the async worker"
+    );
+    assert!(
+        worst < one_verify,
+        "a health check waited {worst:?}, longer than a whole verify ({one_verify:?})"
+    );
+}
