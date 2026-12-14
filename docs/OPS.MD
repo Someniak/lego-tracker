@@ -448,9 +448,10 @@ make db-backup          # dev stack → ./backups/lego-<timestamp>.db
 For production, from the deploy host:
 
 ```bash
-docker compose --env-file prd.env -f docker/docker-compose.prod.yml \
+docker compose --project-directory . --env-file prd.env \
+  -f docker/docker-compose.prod.yml \
   exec -T web sh -c 'sqlite3 /data/lego.db ".backup /data/snapshot.db"'
-docker cp "$(docker compose ps -q web)":/data/snapshot.db \
+docker cp "$(docker compose --project-directory . -f docker/docker-compose.prod.yml ps -q web)":/data/snapshot.db \
   "./backups/lego-$(date +%Y%m%d).db"
 ```
 

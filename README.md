@@ -26,10 +26,10 @@ changes hot-reload.
 make dev          # build + start, then watch source for changes
 ```
 
-| Service | URL |
-| --- | --- |
+| Service                                     | URL                   |
+| ------------------------------------------- | --------------------- |
 | App (Vite, proxies `/api` to the backend) | http://localhost:8000 |
-| API | http://localhost:8080 |
+| API                                         | http://localhost:8080 |
 
 The database auto-creates and auto-migrates on boot, and seeds one account:
 `collector@lego.local` / `bricks-bricks`.
@@ -58,12 +58,12 @@ setup: [`docs/OPS.MD`](docs/OPS.MD).
 These four rules are the whole app. They are implemented once, in
 `backend/src/services/`, and every screen reads the same answer.
 
-| Rule | Meaning |
-| --- | --- |
-| **Live copy** | Not deleted and not sold. Only live copies count. |
-| **Pieces** | `Σ (copy quantity × set piece count)` + `Σ loose part quantity` |
-| **A copy's value** | The value you appraised it at, or the set's retail price if you never did — times quantity |
-| **Collection worth** | Live kit copies + loose parts |
+| Rule                       | Meaning                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| **Live copy**        | Not deleted and not sold. Only live copies count.                                           |
+| **Pieces**           | `Σ (copy quantity × set piece count)` + `Σ loose part quantity`                      |
+| **A copy's value**   | The value you appraised it at, or the set's retail price if you never did — times quantity |
+| **Collection worth** | Live kit copies + loose parts                                                               |
 
 Selling a copy removes it from the worth but keeps its row, so the ledger of
 what changed hands survives. Deleting a kit hides it and everything under it
@@ -147,12 +147,12 @@ codes.
 The **Export to Excel** button on the dashboard downloads your whole collection as
 one `.xlsx` workbook — no plugin needed, it is built by the backend. Four sheets:
 
-| Sheet | What is in it |
-| --- | --- |
-| **Summary** | The dashboard totals: pieces, worth, spent, sold |
-| **Sets** | Every set you listed, with pieces, RRP, boxes owned and worth |
-| **Copies** | Every box: condition, what you paid, value, storage, sold rows flagged |
-| **Loose parts** | Part number, colour, category, quantity and value |
+| Sheet                 | What is in it                                                          |
+| --------------------- | ---------------------------------------------------------------------- |
+| **Summary**     | The dashboard totals: pieces, worth, spent, sold                       |
+| **Sets**        | Every set you listed, with pieces, RRP, boxes owned and worth          |
+| **Copies**      | Every box: condition, what you paid, value, storage, sold rows flagged |
+| **Loose parts** | Part number, colour, category, quantity and value                      |
 
 Money arrives as real numbers, so you can sum a column. The totals are values
 rather than formulas, which is why they cannot drift from the app. Sold copies are
