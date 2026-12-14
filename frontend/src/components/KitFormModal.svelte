@@ -3,7 +3,15 @@
   import { ApiError, api } from "../lib/api";
   import { flash, refresh } from "../lib/stores";
   import { centsToInput, parseEuroToCents } from "../lib/format";
-  import type { CatalogSet, Kit, KitInput } from "../lib/types";
+  import {
+    CONDITIONS,
+    type CatalogSet,
+    type Condition,
+    type Copy,
+    type CopyInput,
+    type Kit,
+    type KitInput,
+  } from "../lib/types";
   import CatalogLookup from "./CatalogLookup.svelte";
 
   // Add or edit a catalog entry. One component for both: the fields are identical
@@ -34,7 +42,27 @@
   // never renders a button that cannot work.
   let catalogReady = $state<boolean | null>(null);
 
+  // Optional first copy. Registering a set you own should not stop at the
+  // catalog facts and send you to the kit page for the box; but a kit without a
+  // copy is still a real state (the set is catalogued, not owned), so the
+  // section can be switched off. Only shown while adding: copies are managed on
+  // the kit page when editing.
+  let withCopy = $state(false);
+  let copyDetails = $state(false);
+  let copyCondition = $state<Condition>("complete");
+  let copyQuantity = $state("1");
+  let copyPaid = $state("");
+  let copyWorth = $state("");
+  let copyPurchased = $state("");
+  let copyLocation = $state("");
+  let copyNotes = $state("");
+
   const editing = $derived(!!kit);
+  // Say what the button will do: a kit plus its first copy is one action here,
+  // even though it is two requests.
+  const submitLabel = $derived(
+    editing ? "Save changes" : !withCopy ? "Add kit" : copyQty() > 1 ? "Add kit + copies" : "Add kit + copy",
+  );
 
   // Reset the fields whenever the dialog opens, so reopening it for a different
   // kit (or the same one twice) never shows stale values.
@@ -65,6 +93,15 @@
       minifigCount = "";
       retail = "";
       notes = "";
+      withCopy = false;
+      copyDetails = false;
+      copyCondition = "complete";
+      copyQuantity = "1";
+      copyPaid = "";
+      copyWorth = "";
+      copyPurchased = "";
+      copyLocation = "";
+      copyNotes = "";
     }
   });
 
@@ -120,14 +157,57 @@
       notes: notes.trim(),
     };
 
+    // Validate the optional copy before creating the kit. A bad amount must not
+    // leave a kit behind whose copy the user then has to clean up.
+    let copyPayload: CopyInput | null = null;
+    if (!kit && withCopy) {
+      const paidCents = parseEuroToCents(copyPaid);
+      if (paidCents === null) {
+        error = "The copy's purchase price is not a valid amount.";
+        return;
+      }
+      const worthCents = copyWorth.trim() === "" ? null : parseEuroToCents(copyWorth);
+      if (copyWorth.trim() !== "" && worthCents === null) {
+        error = "The copy's current value is not a valid amount.";
+        return;
+      }
+      copyPayload = {
+        condition: copyCondition,
+        quantity: copyQty(),
+        purchase_price_cents: paidCents,
+        purchase_date: copyPurchased.trim() === "" ? null : copyPurchased,
+        value_cents: worthCents,
+        storage_location: copyLocation.trim(),
+        notes: copyNotes.trim(),
+      };
+    }
+
     busy = true;
     try {
       if (kit) {
         await api.put<Kit>(`/kits/${kit.id}`, payload);
         flash(`Updated ${payload.set_number}.`);
       } else {
-        await api.post<Kit>("/kits", payload);
-        flash(`Added ${payload.set_number} to your collection.`);
+        const created = await api.post<Kit>("/kits", payload);
+        if (copyPayload) {
+          try {
+            await api.post<Copy>(`/kits/${created.id}/copies`, copyPayload);
+            flash(
+              `Added ${payload.set_number} and ${copyPayload.quantity === 1 ? "a copy" : `${copyPayload.quantity} copies`}.`,
+            );
+          } catch (err) {
+            // The kit is already saved, so do not imply the whole submit failed:
+            // resubmitting would now collide with its set number.
+            flash(
+              `${payload.set_number} was added, but its copy was not: ${
+                err instanceof ApiError ? err.message : "unknown error"
+              } — add it from the kit page.`,
+              "err",
+            );
+          }
+        } else {
+          flash(`Added ${payload.set_number} to your collection.`);
+        }
       }
       await refresh();
       onclose();
@@ -136,6 +216,12 @@
     } finally {
       busy = false;
     }
+  }
+
+  /** Quantity is a count, so a cleared or invalid field means one, not zero. */
+  function copyQty(): number {
+    const n = Number.parseInt(copyQuantity, 10);
+    return Number.isFinite(n) && n > 0 ? n : 1;
   }
 </script>
 
@@ -227,6 +313,111 @@
             <textarea id="kit-notes" class="field resize-none" rows="2" bind:value={notes}></textarea>
           </div>
 
+          <!-- Optional, and only on create: editing stops at the kit's facts and
+               the kit page owns the copies. The three fields that matter at
+               registration are visible; the rest stay behind a disclosure so
+               the form does not double in length. -->
+          {#if !editing}
+            <div class="rounded-stud border-2 border-plate bg-stud/60 p-3">
+              <label class="flex cursor-pointer items-start gap-3">
+                <input type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-brick" bind:checked={withCopy} />
+                <span class="min-w-0">
+                  <span class="block text-sm font-semibold text-night">Add a copy now</span>
+                  <span class="block text-xs text-steel">
+                    Optional. Record the box you own — you can add more copies later from the kit page.
+                  </span>
+                </span>
+              </label>
+
+              {#if withCopy}
+                <div class="mt-3 space-y-3 border-t border-plate pt-3">
+                  <div>
+                    <span id="kit-copy-condition" class="label">Condition</span>
+                    <div class="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-labelledby="kit-copy-condition">
+                      {#each CONDITIONS as option (option)}
+                        <button
+                          type="button"
+                          aria-pressed={copyCondition === option}
+                          class="rounded-stud border-2 px-2 py-2 text-xs font-semibold transition
+                                 {copyCondition === option
+                            ? 'border-brick bg-brick/10 text-brick'
+                            : 'border-plate bg-white text-steel hover:border-steel/40'}"
+                          onclick={() => (copyCondition = option)}
+                        >
+                          {option.charAt(0).toUpperCase() + option.slice(1)}
+                        </button>
+                      {/each}
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="label" for="kit-copy-qty">How many</label>
+                      <input id="kit-copy-qty" class="field" type="number" min="1" bind:value={copyQuantity} />
+                    </div>
+                    <div>
+                      <label class="label" for="kit-copy-paid">Paid each (€)</label>
+                      <input
+                        id="kit-copy-paid"
+                        class="field"
+                        inputmode="decimal"
+                        bind:value={copyPaid}
+                        placeholder="299.99"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    class="py-1 text-xs font-semibold text-steel hover:text-brick"
+                    aria-expanded={copyDetails}
+                    onclick={() => (copyDetails = !copyDetails)}
+                  >
+                    {copyDetails ? "Fewer details" : "More copy details"}
+                  </button>
+
+                  {#if copyDetails}
+                    <div class="grid grid-cols-2 gap-3">
+                      <div>
+                        <label class="label" for="kit-copy-worth">Worth now (€)</label>
+                        <input
+                          id="kit-copy-worth"
+                          class="field"
+                          inputmode="decimal"
+                          bind:value={copyWorth}
+                          placeholder={retail || "Retail"}
+                        />
+                      </div>
+                      <div>
+                        <label class="label" for="kit-copy-date">Purchased on</label>
+                        <input id="kit-copy-date" class="field" type="date" bind:value={copyPurchased} />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="label" for="kit-copy-location">Stored in</label>
+                      <input
+                        id="kit-copy-location"
+                        class="field"
+                        bind:value={copyLocation}
+                        placeholder="Attic shelf B"
+                        list="storage-suggestions"
+                        autocomplete="off"
+                      />
+                    </div>
+                    <div>
+                      <label class="label" for="kit-copy-notes">Copy notes</label>
+                      <textarea id="kit-copy-notes" class="field resize-none" rows="2" bind:value={copyNotes}></textarea>
+                    </div>
+                  {/if}
+
+                  <p class="text-xs text-steel">
+                    Leave “worth now” blank to value the copy at the set's retail price.
+                  </p>
+                </div>
+              {/if}
+            </div>
+          {/if}
+
           {#if error}
             <p class="rounded-stud border-2 border-brick/30 bg-brick/8 px-3 py-2 text-sm font-semibold text-brick" role="alert">
               {error}
@@ -236,7 +427,7 @@
           <div class="flex justify-end gap-2 pt-1">
             <button type="button" class="btn-ghost" disabled={busy} onclick={onclose}>Cancel</button>
             <button type="submit" class="btn-primary" disabled={busy}>
-              {busy ? "Saving…" : editing ? "Save changes" : "Add kit"}
+              {busy ? "Saving…" : submitLabel}
             </button>
           </div>
         </form>
