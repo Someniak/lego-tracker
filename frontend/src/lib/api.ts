@@ -108,3 +108,46 @@ export const api = {
   put: <T>(p: string, body?: unknown) => request<T>(p, { method: "PUT", body }),
   del: <T>(p: string) => request<T>(p, { method: "DELETE" }),
 };
+
+/**
+ * A request that runs to completion on the server and answers once.
+ *
+ * `request` aborts at 30 s, which is right for a page read and wrong for a price
+ * rescan: that is one catalog fetch per set, deliberately spaced out, so sixty
+ * sets legitimately take a minute. This variant gives the caller its own budget
+ * and leaves the shared timeout alone.
+ */
+export async function requestWithTimeout<T>(
+  path: string,
+  method: "POST",
+  timeoutMs: number,
+): Promise<T> {
+  const signal =
+    typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method, credentials: "same-origin", signal });
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError") {
+      throw new ApiError("timeout", "The rescan took too long to answer.", 0);
+    }
+    throw new ApiError("network", "Can't reach the server.", 0);
+  }
+
+  const isJson = res.headers.get("content-type")?.includes("application/json");
+  const payload = isJson ? await res.json().catch(() => null) : null;
+
+  if (!res.ok) {
+    const env = payload?.error;
+    const code = env?.code ?? "error";
+    if (res.status === 401 && code === "not_authenticated") {
+      sessionExpired.set(true);
+    }
+    throw new ApiError(code, env?.message ?? `Request failed (${res.status}).`, res.status);
+  }
+
+  return payload as T;
+}

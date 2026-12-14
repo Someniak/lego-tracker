@@ -200,3 +200,147 @@ export type PartLookup = {
   /** True when the answer came from the local cache rather than the network. */
   from_cache: boolean;
 };
+
+// ------------------------------------------------------------------ pricing
+
+/** Where a row's introduction price came from. */
+export type IntroSource = "catalog" | "recorded" | "none";
+
+/**
+ * The public page a market figure came from. A stable lowercase string the UI
+ * switches on.
+ */
+export type MarketSource = "brickset" | "brickowl" | "bricklink";
+
+/** One source's own figure for one condition, so a mean can show its workings. */
+export type SourceValue = {
+  source: MarketSource;
+  cents: number;
+};
+
+/** One set costed at today's market price. */
+export type PriceRow = {
+  kit_id: number;
+  set_number: string;
+  name: string;
+  theme: string;
+  /** Live boxes you own, summed over quantities. 0 means the set is a wish-list row. */
+  owned_count: number;
+  /** LEGO's launch price in cents, when known. */
+  intro_cents: number | null;
+  /** `catalog` (the RRP), `recorded` (your kit's retail price) or `none`. */
+  intro_source: IntroSource;
+  /** True when the "RRP" is an aftermarket estimate, not a shelf price. */
+  intro_is_estimate: boolean;
+  /** What a sealed box fetches today: the mean of every sealed figure found. */
+  unopened_cents: number | null;
+  /** What an opened, complete copy fetches today: the mean of every figure found. */
+  opened_cents: number | null;
+  /** The individual sealed figures behind `unopened_cents`, one per source. */
+  sealed_sources: SourceValue[];
+  /** The individual opened figures behind `opened_cents`. */
+  opened_sources: SourceValue[];
+  /** Every source that contributed a figure, in chain order. Empty if none. */
+  market_sources: MarketSource[];
+  /**
+   * How many live listings the figure was drawn from, when any source says.
+   * `null` is "not stated", which is not the same as zero.
+   */
+  market_listings: number | null;
+  /** When the market figures were read; null means never looked up. */
+  fetched_at: string | null;
+  /** True when the quote is older than the server's stale window. */
+  is_stale: boolean;
+  /** False when this set has no cached catalog page at all. */
+  has_price: boolean;
+};
+
+/** What the collection would fetch at today's prices, in cents. */
+export type PriceTotals = {
+  copies: number;
+  /**
+   * The same boxes split by condition. Every box is exactly one of these, so
+   * they sum to `copies` — which is why the sealed total and the opened total
+   * each cover only their own boxes instead of both counting every box.
+   */
+  sealed_boxes: number;
+  opened_boxes: number;
+  /**
+   * How many of those boxes the corresponding figure actually covers. A sealed
+   * box whose set has no sealed price is not in `unopened_cents`, so the cards
+   * print these instead of the raw counts.
+   */
+  sealed_boxes_priced: number;
+  opened_boxes_priced: number;
+  sets: number;
+  sets_priced: number;
+  intro_cents: number;
+  /** Each sealed mean × the sealed boxes owned. */
+  unopened_cents: number;
+  /** Each opened mean × the opened boxes owned. */
+  opened_cents: number;
+  /** Sealed + opened: the whole collection sold both ways. */
+  combined_cents: number;
+  /** The same boxes valued at introduction, once — not counted both ways. */
+  combined_intro_cents: number;
+  /** Sets carrying both an introduction and a market price. */
+  compared_sets: number;
+  /** Signed: a set that lost value is negative. */
+  unopened_gain_cents: number;
+  opened_gain_cents: number;
+  /** Signed whole percentages; `null` when there is nothing to divide by. */
+  unopened_gain_pct: number | null;
+  opened_gain_pct: number | null;
+  combined_gain_cents: number;
+  combined_gain_pct: number | null;
+  /** Which sources priced each condition, and over how many sets. */
+  sealed_sources: TotalSource[];
+  opened_sources: TotalSource[];
+};
+
+/** One source's share of a condition's total: which source, over how many sets. */
+export type TotalSource = {
+  id: MarketSource;
+  label: string;
+  sets: number;
+};
+
+/** One entry in the source chain the rescan asks, in order. */
+export type SourceInfo = {
+  id: MarketSource;
+  label: string;
+  /** True for the source that priced the most rows, so the UI can lead with it. */
+  primary: boolean;
+  /** How many sets this source contributed a figure for. */
+  priced_sets: number;
+};
+
+/** The whole pricing screen, in one response. */
+export type PriceList = {
+  rows: PriceRow[];
+  source: string;
+  /** Every source the rescan asks, in the order it asks them. */
+  sources: SourceInfo[];
+  stale_after_days: number;
+  totals: PriceTotals;
+};
+
+/** A source that refused requests during a rescan, and for how many sets. */
+export type RefusedSource = {
+  id: string;
+  label: string;
+  sets: number;
+};
+
+/** What a full rescan did. */
+export type RescanReport = {
+  /** Sets that now carry a market figure — at least one source answered. */
+  refreshed: number;
+  /** Sets read without error where no source had a price. */
+  unpriced: number;
+  failed: { set_number: string; code: string; message: string }[];
+  /** Every listed set, whether or not it needed a request. */
+  total: number;
+  /** Sources that refused at least one request, so a thin mean is explained. */
+  refused: RefusedSource[];
+};
