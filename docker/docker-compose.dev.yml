@@ -13,12 +13,14 @@
 # Run it with `make dev` (foreground) or `make dev-up` (background + file sync);
 # `make dev-down` stops it.
 #
-# Lives in docker/ alongside the Dockerfile. Invoke with a repo-root project
-# directory so the build contexts resolve — the Makefile's targets do this.
+# Lives in docker/ alongside the Dockerfile. Compose resolves every relative path
+# below (build contexts, watch paths) against the project directory, so run it
+# from the repo root with `--project-directory .` — the Makefile's targets do
+# this. Without that flag Compose would look for the contexts under docker/.
 services:
   backend:
     build:
-      context: ..
+      context: .
       dockerfile: docker/Dockerfile
       target: backend        # the compiled release binary's build stage
     image: lego-backend-dev
@@ -45,14 +47,14 @@ services:
         # change restarts the service (rebuild below) — Cargo's incremental
         # cache in the image makes that a few seconds, not a full build.
         - action: rebuild
-          path: ../backend
+          path: backend
           ignore:
             - target/
             - data/
 
   frontend:
     build:
-      context: ..
+      context: .
       dockerfile: docker/Dockerfile
       target: frontend-src    # node_modules + source, no prod build
     image: lego-frontend-dev
@@ -67,12 +69,12 @@ services:
     develop:
       watch:
         - action: sync
-          path: ../frontend
+          path: frontend
           target: /app/frontend
           ignore:
             - node_modules/
         - action: rebuild
-          path: ../frontend/package.json
+          path: frontend/package.json
 
 volumes:
   lego-data-dev:

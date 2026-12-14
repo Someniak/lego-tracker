@@ -1,7 +1,7 @@
 services:
   web:
     build:
-      context: ..
+      context: .
       dockerfile: docker/Dockerfile
       target: runtime
     image: ghcr.io/someniak/lego-tracker:${IMAGE_TAG:-dev}

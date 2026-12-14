@@ -5,7 +5,7 @@ services:
     image: ghcr.io/someniak/lego-tracker:${IMAGE_TAG:-latest}
     restart: unless-stopped
     env_file:
-      - ../prd.env
+      - prd.env
     ports:
       - "${WEB_PORT:-5001}:8000"
     volumes:
