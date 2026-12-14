@@ -94,6 +94,24 @@ What it deliberately does not do:
 Where the numbers come from, how the cache works and the failure codes:
 [`docs/OPS.MD`](docs/OPS.MD). Design: [`docs/ARCH.MD`](docs/ARCH.MD).
 
+## Importing a list
+
+A haul, a wish list, or a column copied out of a spreadsheet is one paste.
+**Import sets** on the Collection screen takes a list of set numbers — commas,
+semicolons, spaces or newlines, whatever the list arrives in:
+
+1. Paste `10305, 75192, 10276`.
+2. Press **Import 3 sets**.
+3. Each number is looked up once, then becomes a kit with **one copy** in the
+   condition you pick. No purchase price is recorded, so the copy's worth falls
+   back to the set's retail price until you appraise it.
+
+Every row says what happened to it — **Added**, **Already yours**, **Not in the
+catalog**, or a failure with its own **Retry**. Repeats, numbers you already own
+and anything that cannot be a set number are listed before you start and skipped
+without spending a lookup. Fifty sets per paste; the catalog is asked once per
+set, one after another.
+
 ## Current prices
 
 The **Prices** screen answers "what would this collection fetch today?". Every set

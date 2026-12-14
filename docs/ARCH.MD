@@ -339,3 +339,22 @@ No router library — `src/lib/router.ts` is 40 lines over `history` +
 mutations call `refresh()` rather than patching in place, because the totals are
 the backend's answer and recomputing them client-side is how the two views drift
 apart.
+
+### Bulk import
+
+`components/BulkImportModal.svelte` turns a pasted list of set numbers into kits.
+The work runs in the client, one set at a time, over the endpoints the single form
+already uses: `GET /catalog/set/<number>`, `POST /kits`, `POST /kits/<id>/copies`.
+That is a deliberate trade. A batch endpoint would answer once, at the end, and the
+useful property here is a row that finishes as it finishes — plus a retry that
+repeats only the step that failed (a kit that saved but whose copy did not is
+retried as a copy, never as a second kit).
+
+The rules worth knowing live in `lib/bulkImport.ts` and are unit-tested there:
+what can be a set number, when two pasted numbers are the same set (`10305` and
+`10305-1` are), which entries are skipped because you already own them, and the
+50-set ceiling that keeps a cold cache under a minute of requests. The plan is
+**frozen** when a run starts: the `refresh()` at the end puts the new kits into
+`$kits`, which would otherwise re-classify them as already owned and empty the
+results list as it filled.
+
