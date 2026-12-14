@@ -163,5 +163,6 @@ as the dashboard.
 
 - [Architecture](docs/ARCH.MD) — the data model and why it is split this way
 - [Operations](docs/OPS.MD) — deploy, backups, environment, dependency updates
+- [Prices in pictures](docs/PRICES.md) — screenshots of the price estimator, with what each figure is made of
 - [Security](docs/SECURITY.MD) — sessions, single-account instances, cookies
 - [Agent guide](AGENTS.md) — layout and conventions
