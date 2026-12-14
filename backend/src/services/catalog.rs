@@ -22,6 +22,12 @@ use crate::services::kits;
 /// Cache key prefix, so a second provider can coexist without collision.
 const CACHE_PREFIX: &str = "brickset:";
 
+/// The cache key for one normalised set number. The only place the prefix is
+/// written, so a second copy of it cannot drift into a silent cache miss.
+fn cache_key(normalized_set_number: &str) -> String {
+    format!("{CACHE_PREFIX}{normalized_set_number}")
+}
+
 /// What the app knows about the catalog, for the UI to decide what to offer.
 #[derive(Debug, serde::Serialize)]
 pub struct CatalogStatus {
@@ -87,13 +93,17 @@ pub async fn lookup(
 
 /// Return the cached page, or fetch and store it once. `refresh` is the only
 /// path that spends a request on a set we already know.
-async fn read_through(
+///
+/// Public because `tests/` builds the real router against a temp database and
+/// asserts that a price rescan leaves this cache untouched — the isolation the
+/// two-cache split exists to provide is exactly what a test has to prove.
+pub async fn read_through(
     pool: &SqlitePool,
     source: &catalog::Source,
     number: &str,
     refresh: bool,
 ) -> ApiResult<(SetPage, bool)> {
-    let key = format!("{CACHE_PREFIX}{number}");
+    let key = cache_key(number);
 
     if !refresh {
         let cached: Option<(String,)> =

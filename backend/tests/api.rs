@@ -34,6 +34,9 @@ impl TestApp {
             // Keyless: the catalog needs no credentials, so these tests exercise
             // the same code path a real install does.
             catalog: lego_tracker::catalog::Source::from_env(),
+            // Keyless too, and only read by an explicit price rescan — these
+            // tests never call one, so the network is never touched.
+            prices: lego_tracker::prices::Sources::from_env(),
             images: lego_tracker::images::Sources::from_env(),
             // Keyless, and the source is only read when a lookup misses the
             // cache — so these tests never touch the network.
