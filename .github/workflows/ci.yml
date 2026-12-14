@@ -1,0 +1,94 @@
+name: CI
+
+# The local gate is `make lint && make test`. This runs the same two commands on
+# every pull request, so the branch that goes green locally is the branch that
+# travels — a red check here means the same thing as a red `make` in the shell.
+#
+# Deliberately not split into a matrix of jobs: the suites are small (seconds for
+# the frontend, about a minute for Rust), and one job that stops on the first
+# failure mirrors how you would run it by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# A new push supersedes the previous run on the same branch. The check is about
+# the head commit, so a cancelled run for an old commit is noise.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Pinned to the same minor as the Dockerfile's `rust:1.90-slim`, so CI and
+      # the shipped image compile with the same compiler. `--locked` fails on a
+      # stale Cargo.lock instead of silently resolving different versions.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.90"
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('backend/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # `npm ci` rather than `npm install`: it installs the exact lockfile and
+      # fails if package.json disagrees with it, which is the check that keeps a
+      # dependency change from reaching main untested.
+      - name: Install frontend deps
+        working-directory: frontend
+        run: npm ci
+
+      # --- the same commands `make lint` and `make test` run -------------------
+
+      - name: Format check
+        working-directory: backend
+        run: cargo fmt --check
+
+      - name: Lint
+        working-directory: backend
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # Tests include the `pricing` suite, which drives the real router against a
+      # temp database and a fake source server — no network, so it is safe here.
+      - name: Test
+        working-directory: backend
+        run: cargo test --locked
+
+      - name: Type check and unit tests
+        working-directory: frontend
+        run: |
+          npm run check
+          npm run test:unit
+
+      # Not part of `make test`, but a broken production bundle is worth catching
+      # before merge rather than at deploy.
+      - name: Build
+        working-directory: frontend
+        run: npm run build
