@@ -10,6 +10,7 @@
  *   * `session`  — the `CurrentUser` extractor and cookie helpers
  *   * `bricklink` — the optional BrickLink API client (OAuth 1.0a + cache)
  *   * `catalog`  — keyless set lookup: parses the public Brickset page
+ *   * `prices`   — the public price sources, and the order they are asked in
  *   * `images`   — permanent image cache (set and part pictures, stored as bytes)
  *   * `partcatalog` — keyless part names: reads Rebrickable's public parts list
  *   * `models`   — row + wire types
@@ -31,6 +32,7 @@ pub mod error;
 pub mod images;
 pub mod models;
 pub mod partcatalog;
+pub mod prices;
 pub mod services;
 pub mod session;
 pub mod state;
