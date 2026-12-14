@@ -1,29 +1,52 @@
 # --- Rust ---
-backend/target/
+# Build output is enormous and fully reproducible; never commit it.
+/backend/target/
 **/*.rs.bk
 
 # --- databases: never commit a collection ---
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
 backend/data/
 
 # --- Node ---
-frontend/node_modules/
+# Any install tree, not just the top-level one: a stray `npm install` in a
+# subdirectory should stay out of the repo too.
+node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/coverage/
+frontend/.svelte-kit/
+*.tsbuildinfo
+vite.config.*.timestamp-*
 
 # --- local config and secrets ---
-prd.env
+# The *.example files are the templates and stay tracked.
 dev.env
+prd.env
+.env
+.env.*
+!.env.example
 .dev-watch.pid
 
+# --- local tooling state ---
+.opencode/
+
+# --- logs ---
+*.log
+npm-debug.log*
+
 # --- backups ---
+# Full snapshots of the collection database live here.
 backups/*
 !backups/.gitignore
 
 # --- editors / OS ---
 .DS_Store
+Thumbs.db
 .idea/
 .vscode/
 *.swp
+*.swo
+*~
