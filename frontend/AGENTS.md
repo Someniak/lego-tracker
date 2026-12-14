@@ -84,6 +84,27 @@ collection grid and the kit page. Two rules:
   miss falls back to a brick glyph and is remembered, rather than showing a
   broken-image icon or re-requesting on every render.
 
+## The price tool
+
+`src/routes/Prices.svelte` is the **Prices** screen and `src/lib/pricing.ts` holds
+the rules it uses. Six things there are deliberate:
+
+- **Opening it must never spend a request.** `GET /api/pricing` answers from the
+  price cache; the screen only calls the two POSTs when the user presses a
+  button. Do not add an on-mount rescan.
+- **A full rescan gets its own timeout.** `api.post` aborts at 30 s, which is right
+  for a page read and wrong for one fetch per set. Use `requestWithTimeout`
+  (2 minutes) for `/pricing/refresh`, or the button strands mid-run.
+- **A missing price is `null`, never 0.** Render `—` and let `estimateCaption` say
+  how many sets the estimate covers. A zero would read as "worthless".
+- **Every price names its source, per condition.** Use `sourceList(row.sealed_sources)` / `sourceList(row.opened_sources)`; never hard-code a source name. Sealed and opened are averaged over different sets of sources, so a single label for both would be wrong. `meanWorkings` produces the per-source figures for a title attribute.
+- **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` / `gainLine`; `0%` beside a real euro movement would read as "unchanged".
+- **A stale quote is shown, not hidden.** Label it. The last number a source gave
+  is better than a blank, and the label is what makes it honest.
+- **Never build a Tailwind class by concatenation.** `DELTA_CLASSES` exists because
+  the source scan cannot see a runtime string; a composed class silently renders
+  unstyled.
+
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).
