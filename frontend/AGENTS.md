@@ -108,6 +108,12 @@ the rules it uses. Six things there are deliberate:
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).
+- A component test (there is one, `components/BulkImportModal.test.ts`) needs
+  two things the unit tests never did: `svelte` resolved to its browser build —
+  `vitest.config.ts` sets `resolve.conditions: ["browser"]`, without which
+  `mount()` reports "not available on the server" — and a `window.matchMedia`
+  stub, because jsdom has none and any dialog reading `prefers-reduced-motion`
+  throws without it.
 - Money is integer cents. Format with `euro` / `euroCompact` and parse input with
   `parseEuroToCents` (both in `src/lib/format.ts`) — never `parseFloat` on a
   display string.

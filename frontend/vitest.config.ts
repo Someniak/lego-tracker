@@ -6,6 +6,9 @@ import viteConfig from "./vite.config";
 export default mergeConfig(
   viteConfig({ mode: "test", command: "serve" }),
   defineConfig({
+    // Component tests mount a real component, so `svelte` must resolve to its
+    // browser build rather than the server one (which has no `mount`).
+    resolve: { conditions: ["browser"] },
     test: {
       environment: "jsdom",
       include: ["src/**/*.test.ts"],
