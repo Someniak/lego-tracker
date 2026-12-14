@@ -10,6 +10,7 @@
   const links = [
     { href: "/", label: "Collection" },
     { href: "/dashboard", label: "Dashboard" },
+    { href: "/prices", label: "Prices" },
     { href: "/parts", label: "Loose parts" },
   ] as const;
 
@@ -18,9 +19,11 @@
   const activeHref = $derived(
     $path === "/dashboard" || $path.startsWith("/dashboard")
       ? "/dashboard"
-      : $path === "/parts" || $path.startsWith("/parts")
-        ? "/parts"
-        : "/",
+      : $path === "/prices" || $path.startsWith("/prices")
+        ? "/prices"
+        : $path === "/parts" || $path.startsWith("/parts")
+          ? "/parts"
+          : "/",
   );
 </script>
 

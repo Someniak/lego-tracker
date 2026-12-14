@@ -83,6 +83,8 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 | `SESSION_TTL_SECS` | `2592000` (30 days) | |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
 | `CATALOG_BASE_URL` | `https://brickset.com/sets` | Only for local development against a saved page. The catalog needs no other configuration |
+| `BRICKOWL_BASE_URL` | `https://www.brickowl.com/catalog` | Only for local development. The second price source |
+| `BRICKLINK_BASE_URL` | BrickLink's catalog page | Only for local development. The third price source |
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
 | `PARTS_CSV_BASE_URL` | Rebrickable's `parts.csv.gz` | Only for local development against a saved file. Part names need no configuration |
 | `BRICKLINK_*` (4 vars) | unset | Entirely optional. Not needed for the catalog — see below |
@@ -172,6 +174,164 @@ is honoured as typed.
 | `invalid_set_number` | 400 | Junk input. Rejected before any request is spent |
 
 A failure never blocks the form: every field stays editable by hand.
+
+### The price table
+
+`GET /api/pricing` costs nothing to open: it is answered entirely from
+`price_cache`, which only an explicit rescan writes. A set you have never rescanned
+reads as "no price" rather than €0 — a zero would be a claim that it is worthless.
+
+```bash
+curl -s -b cookies.txt http://localhost:5001/api/pricing
+# {"rows":[{"set_number":"10305","intro_cents":39999,"unopened_cents":36200,
+#            "opened_cents":38700,
+#            "sealed_sources":[{"source":"brickset","cents":36200}],
+#            "opened_sources":[{"source":"brickset","cents":38700}],
+#            "market_sources":["brickset"],"market_listings":null,...}],
+#  "sources":[{"id":"brickset","label":"Brickset","primary":true,
+#              "priced_sets":1},...],
+#  "totals":{...},"stale_after_days":30}
+```
+
+Only two calls spend requests:
+
+```bash
+# one set — must be in your collection, and is normalised to 10305-1
+curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/10305/refresh
+
+# every set — sequential, 400 ms between sets, 250 ms between sources
+curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/refresh
+# {"refreshed":57,"unpriced":3,"total":61,
+#  "failed":[{"set_number":"75192","code":"price_not_found",
+#             "message":"That set is not on this price source."}],
+#  "refused":[{"id":"brickowl","label":"BrickOwl","sets":61}]}
+```
+
+The counts mean different things and are reported separately, because collapsing
+them is how a screen claims a total its rows do not support:
+
+| Field | Meaning |
+| --- | --- |
+| `refreshed` | now carries a market figure — at least one source answered |
+| `unpriced` | read without error, but **no** source had a price |
+| `failed[]` | the page could not be read |
+| `refused[]` | a source answered with an error for `sets` of them, so the mean covers fewer figures than usual |
+
+`refused[]` is the one worth watching: a blocked source is otherwise invisible,
+because it contributes nothing to the mean and the row simply names one source
+fewer. In this workspace it normally lists BrickOwl, which 403s the app's client.
+
+**Budget the time, not just the requests.** A full rescan is at least one fetch per
+set with a deliberate pause between them: 60 sets takes roughly 40–60 seconds. The
+SPA gives it a two-minute budget instead of the shared 30 s request timeout, which
+is why `requestWithTimeout` exists in `frontend/src/lib/api.ts`. A very large
+collection is better served by rescanning the stale rows individually.
+
+Failure codes are the price sources' own (`price_not_found`, `price_rate_limited`,
+`price_unreachable`, `price_bad_response`, `price_no_slug`), plus `kit_not_found`
+when the set is not in your collection. In a full rescan they arrive in `failed[]`
+with the run still finishing, rather than aborting it.
+
+### Where the prices come from
+
+The sources are **all asked**, and the figure shown is the **mean** of what they
+say. Every source is a public web page: no account, no API key.
+
+| Order | Source | Sealed | Opened | Introduction |
+| --- | --- | --- | --- | --- |
+| 1 | Brickset | `Current value` → `New` | `Current value` → `Used` | `RRP`, else the retail price on your kit |
+| 2 | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
+| 3 | BrickLink | — | — | — |
+
+Measured on the live sites, which is why the order is what it is:
+
+| Source | Result |
+| --- | --- |
+| Brickset `/sets/10305-1` | 200, RRP + New + Used. **In practice the source that answers** |
+| BrickOwl `/catalog/lego-<slug>-set-10305` | `curl` gets 200 with real euro prices per lot (needs the **bare** set number — `…-set-10305-1` is a 404), but the app's own client gets **403** every time |
+| BrickLink `/v2/catalog/catalogitem.page?S=…` | 200 but **zero price characters**: the prices arrive by authenticated AJAX. Its price guide answers `202` with a zero-byte body to a non-browser client |
+
+BrickOwl's 403 is TLS-fingerprint / WAF bot filtering, not rate limiting: the
+same URL from `curl` succeeds seconds later, with the same headers and the same
+load. The client is deliberately **not** tuned to mimic a browser fingerprint —
+defeating a bot wall is evasion, and this app reads public pages politely instead.
+The consequence is honest and visible: BrickOwl contributes nothing, so the mean
+is Brickset's figure alone, and `refused` in the rescan report names BrickOwl and
+how many sets it refused.
+
+So a source with no figure contributes nothing to the mean, and the row names only
+the sources that did. The **introduction price is never averaged** — it is a fact,
+so the first source that publishes one wins. When either blocked source changes,
+`price_probe` is how you find out:
+
+```bash
+cd backend
+cargo run --release --example price_probe -- 10305 "Lion Knights' Castle"
+# mean: sealed=Some(35900) opened=Some(38800) intro=Some(39999)
+#   sealed figures: Brickset=35900
+#   opened figures: Brickset=38800
+# Brickset:  sealed=Some(35900) opened=Some(38800) intro=Some(39999) market=true
+# BrickOwl:  sealed=None     opened=None     market=false   (refused: 403)
+# BrickLink: sealed=None     opened=None     market=false
+```
+
+When BrickOwl does answer — running the probe from a machine whose TLS stack it
+accepts — the same command shows both figures and the mean between them:
+
+```
+# mean: sealed=Some(40542) opened=Some(38980) intro=Some(39999)
+#   sealed figures: Brickset=35900 BrickOwl=45183
+#   opened figures: Brickset=38800 BrickOwl=39159
+```
+
+That is what the app would show if the source were reachable: the mean, not a
+preference. The failure mode is a narrower mean, never a wrong one.
+
+Because the sources differ, **every figure carries its provenance per condition**:
+`sealed_sources` and `opened_sources` hold each source's own number, and the
+response carries the whole chain in `sources` with `priced_sets` per source. The
+figures are a snapshot taken when the pages were read — `fetched_at` on each row,
+flagged `is_stale` after 30 days — so treat them as "the last quote", not a live
+feed.
+
+### The headline figures
+
+The totals give sealed, opened and **sealed + opened**, each with a signed signal
+and a signed whole percentage against the same boxes at introduction. Each
+condition multiplies by its **own** box count, so a set held both ways is one box
+in each figure rather than two in both:
+
+```json
+"totals": {
+  "copies": 16, "sealed_boxes": 8, "opened_boxes": 8,
+  "sealed_boxes_priced": 7, "opened_boxes_priced": 7,
+  "unopened_cents": 280100, "unopened_gain_cents": 12107,  "unopened_gain_pct": 5,
+  "opened_cents":   179400, "opened_gain_cents": -88593, "opened_gain_pct": -33,
+  "combined_cents": 459500, "combined_gain_cents": -76486, "combined_gain_pct": -14,
+  "combined_intro_cents": 535986,
+  "sealed_sources": [{"id":"brickset","label":"Brickset","sets":7}],
+  "opened_sources": [...]
+}
+```
+
+Those figures reconcile: `sealed_boxes + opened_boxes == copies`,
+`combined_cents == unopened_cents + opened_cents`, and
+`combined_gain_cents == unopened_gain_cents + opened_gain_cents`. Each percentage
+divides its gain by the introduction price of the same boxes — 12,107 / 267,993 =
+5%, −88,593 / 267,993 = −33%, −76,486 / 535,986 = −14%.
+
+`combined_intro_cents` is the introduction price of the boxes the two market
+figures cover — the same denominator the combined percentage divides by — so the
+base printed on the card and the percentage beside it describe one set of boxes.
+`sealed_boxes_priced` / `opened_boxes_priced` say how many of the owned boxes the
+figure actually covers, which is what the cards caption: a figure covering four of
+eight boxes must not be captioned as if it covered all eight.
+A percentage is `null` when there is no introduction price to divide by, and the
+euro amount is always reported beside it: `0%` never stands alone as the only
+claim about a set that moved.
+
+If the sealed and opened totals are both an exact multiple of the collection's box
+count, a per-condition count is being ignored and every figure is inflated.
 
 ### BrickLink is now optional
 

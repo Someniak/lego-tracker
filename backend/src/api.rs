@@ -18,7 +18,9 @@ use serde_json::json;
 use crate::error::ApiResult;
 use crate::images;
 use crate::models::{CopyIn, KitIn, LoginIn, PartAdjustIn, PartIn, RegisterIn, SellIn, UserOut};
-use crate::services::{accounts, catalog, copies, export, kits, partcatalog, parts, stats};
+use crate::services::{
+    accounts, catalog, copies, export, kits, partcatalog, parts, pricing, stats,
+};
 use crate::session::{self, CurrentUser};
 use crate::state::AppState;
 
@@ -65,6 +67,13 @@ pub fn router(state: AppState) -> Router {
         // Public and cacheable: an <img> tag cannot authenticate, and these are
         // catalog pictures rather than collection data.
         .route("/catalog/image/{kind}/{key}", get(catalog_image))
+        // ----------------------------------------------------------- pricing
+        // What the collection would fetch on the market today. `GET /pricing`
+        // is a pure database read — it never spends a catalog request. The two
+        // POSTs are the only writes into the price cache.
+        .route("/pricing", get(price_list))
+        .route("/pricing/{set_number}/refresh", post(refresh_price))
+        .route("/pricing/refresh", post(refresh_all_prices))
         // ------------------------------------------------------------- stats
         .route("/stats", get(collection_stats))
         // ------------------------------------------------------------ export
@@ -430,6 +439,45 @@ async fn catalog_image(
         // A set or part with no picture is a normal answer, not an error.
         None => Ok(StatusCode::NOT_FOUND.into_response()),
     }
+}
+
+// --------------------------------------------------------------- pricing
+
+async fn price_list(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(pricing::list(&state.db, user.id).await?))
+}
+
+/// Re-read one set's catalog page and answer the row it now produces.
+/// Authenticated, and scoped to a set you own: this is the one path that spends
+/// a request on a set we already know.
+async fn refresh_price(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(set_number): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let row = pricing::refresh(&state.db, &state.prices, user.id, &set_number).await?;
+    Ok(Json(row))
+}
+
+/// Rescan every set in the collection — the "rescan all" toggle.
+///
+/// Deliberately sequential, with a small pause between requests: the catalog is
+/// a free public page, and a burst of parallel GETs is how a scraper gets
+/// rate-limited. A set that fails does not abort the run; it is reported with
+/// its code so the UI can name what did not update.
+///
+/// Answers `200` even when some sets failed, because the run itself succeeded:
+/// the failures are data in the body, not an error of the request.
+async fn refresh_all_prices(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        pricing::refresh_all(&state.db, &state.prices, user.id).await?,
+    ))
 }
 
 // ----------------------------------------------------------------- stats

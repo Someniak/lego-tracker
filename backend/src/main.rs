@@ -6,7 +6,7 @@
 use std::net::SocketAddr;
 
 use lego_tracker::{
-    api, bricklink::BrickLink, catalog, images, partcatalog, services, session, state,
+    api, bricklink::BrickLink, catalog, images, partcatalog, prices, services, session, state,
 };
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
@@ -55,6 +55,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let images = images::Sources::from_env();
     tracing::info!(source = catalog.base_url(), "catalog lookups enabled");
 
+    // The price sources are keyless too, and asked in a fixed order. Logged at
+    // boot so an operator can see where prices will come from.
+    let prices = prices::Sources::from_env();
+    tracing::info!(first = prices.brickset_base(), "price sources enabled");
+
     // BrickLink is optional and now redundant for catalog data; kept for the
     // price and inventory detail its API alone provides.
     let bricklink = BrickLink::from_env();
@@ -66,6 +71,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         db,
         config: std::sync::Arc::new(config),
         catalog,
+        prices,
         images,
         partcatalog: partcatalog::Source::from_env(),
         bricklink,

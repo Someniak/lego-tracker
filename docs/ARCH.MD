@@ -14,11 +14,12 @@ surface to get wrong.
                        │                        ▼                 │
                        │                  SQLite (WAL)            │
                        │            kits · copies · parts         │
-                       │            catalog_cache · images (BLOB) │
+                       │   catalog_cache · price_cache · images   │
                        └───────────────────────┬──────────────────┘
                                                │ keyless, one-off
                                                ▼
-                              Brickset public set page
+                              public price sources, in order:
+                              Brickset → BrickOwl → BrickLink
                               + image CDNs (bytes stored locally)
 ```
 
@@ -127,6 +128,127 @@ now checks the `1f 8b` magic explicitly.
 
 Coverage is not total: Rebrickable's list has no row for some numbers that do
 exist (e.g. `4073`), so a miss is reported as a miss rather than guessed at.
+
+## Prices
+
+`/api/pricing` answers one question: what would this collection fetch **today**,
+sealed and opened, against what LEGO asked for it at launch?
+
+```text
+  GET /api/pricing                      ← pure database read, 0 requests
+        │
+        ├─ services::pricing::list
+        │     ├─ kits + live-copy counts      (the same "live" rule as `stats.rs`)
+        │     └─ price_cache, one chunked IN query
+        │           └─ per row: intro / unopened / opened + source + fetched_at
+        │
+        └─ PriceList { rows, sources, totals, stale_after_days }
+
+  POST /api/pricing/{set}/refresh       ← 1 request per source tried, set must be owned
+  POST /api/pricing/refresh             ← 1 per owned set, sequential, 400 ms apart
+```
+
+| Column | Where it comes from |
+| --- | --- |
+| **Introduction** | the answering source's RRP, else the retail price recorded on the kit |
+| **Sealed** | `New` from the source that answered |
+| **Opened** | `Used` / `New (Complete)` from the source that answered |
+
+The sources are asked **in a fixed order** and **every one of them is asked**:
+the shown figure is the **mean** of the values discovered, not one source's quote.
+Two marketplaces disagreeing about what a box is worth is information, so the
+aggregate keeps every figure and reports both their mean and its workings. Every
+source is a **public web page**: no account, no API key, no OAuth — the app must
+work on a fresh install with nothing configured.
+
+| Order | Source | Sealed | Opened | RRP |
+| --- | --- | --- | --- | --- |
+| 1 | Brickset | `Current value → New` | `Current value → Used` | yes |
+| 2 | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | no |
+| 3 | BrickLink | — | — | no |
+
+Two of the three cannot answer from the app today, and both facts were measured
+rather than assumed:
+
+- **BrickLink** returns 200 with **zero price characters** — the prices arrive by
+authenticated AJAX — and its price guide answers `202` with a zero-byte body to
+anything that is not a browser session.
+- **BrickOwl** serves its catalog page to `curl` (200, ~70 KB, real euro lot
+prices) but answers **403 to the Rust client** consistently, seconds apart from a
+successful `curl`. That is TLS-fingerprint / WAF bot filtering, not rate limiting,
+and the load was identical. The client is left as it is: impersonating a browser
+fingerprint to defeat a bot wall is evasion, and this app asks public pages
+politely rather than pretending to be Chrome.
+
+So the honest position is that **Brickset normally carries the mean on its own**,
+and the other two are asked and reported as silent. A source that returns no
+figure contributes nothing to the mean, and the row names only the sources that
+did. `examples/price_probe.rs` is how you find out either has changed.
+
+A refusal is not hidden: `POST /pricing/refresh` returns `refused`, naming each
+source that answered with an error and how many sets it refused. Without it a
+blocked source would be invisible — the mean would quietly cover fewer figures
+than the screen's source list suggests, and nobody could tell a one-source mean
+from a three-source one.
+
+The **introduction price is never averaged**: it is a fact (LEGO's shelf price),
+so the first source that publishes one wins and a later source cannot overwrite
+it. That is the one place the aggregate does not take a mean.
+
+Because the sources differ, **the figure carries its provenance per condition**:
+`sealed_sources` and `opened_sources` hold each source's own number, so the screen
+can show "mean of Brickset and BrickOwl" and back it with the workings on hover.
+A table that said "from Brickset" over a BrickOwl number would be a lie, so
+`price_cache` stores the quote with each value's source attached.
+
+Five decisions are deliberate:
+
+| Decision | Why |
+| --- | --- |
+| **Reading spends no request** | The table is answered entirely from `price_cache`. A screen that cost sixty requests per visit would be a scraper with a UI, and it would stop working offline. |
+| **The price cache is separate from the catalog cache** | `catalog_cache` holds a `SetPage` — what a set *is*. A quote is a different fact with different provenance and a different lifetime. One table would let a rescan overwrite the RRP the kit form relies on, and let one source's figure masquerade as another's. |
+| **A rescan is scoped to a set you own** | Otherwise `POST /pricing/{anything}/refresh` is an open proxy for hammering the sources, and the cache is keyed by set number rather than by owner — so serving another collector's row would leak a write path, not just a read. |
+| **A full rescan is sequential and gap-padded** | 400 ms between sets and 250 ms between sources is roughly a person clicking. A parallel burst is how a free public page starts answering 429 to everybody. |
+| **A failed set does not abort the run** | Three named failures out of sixty is a complete answer; an aborted run at set 3 leaves no record of where it stopped. The report carries the set number, the stable code and the message. |
+| **A set with no figure is not a refreshed set** | `refreshed` counts sets that now carry a market figure; a page that was read but had no price is counted in `unpriced`. Reporting the second as the first is how a screen claims a total the rows below it do not support. |
+
+The market figure is a **snapshot**, not a live quote, which is why `fetched_at`
+travels with every row and `is_stale` is computed at `stale_after_days = 30`. A
+stale quote is still shown — it is the last thing a source said, and hiding it
+would be worse than labelling it.
+
+A missing number is `null`, never `0`: a set nobody has looked up reads as "no
+price" and is reported in `totals.sets_priced` rather than counted as worthless.
+That is what lets the UI say "prices known for 8 of 11 sets" instead of quietly
+understating the collection.
+
+### The headline
+
+The totals carry three figures, each with a signal and a percentage:
+
+| Figure | What it is |
+| --- | --- |
+| `unopened_cents` | every sealed mean × the **sealed** boxes owned |
+| `opened_cents` | every opened mean × the **opened** boxes owned |
+| `combined_cents` | sealed + opened: the whole collection sold both ways |
+
+Each condition multiplies by its **own** box count, never by the set's total. A
+set held as one sealed and one opened box contributes one box to each figure; a
+sealed-only set contributes nothing to the opened one. `sealed_boxes` and
+`opened_boxes` are reported so the screen can print the count each card covers,
+and they sum to `copies` because every box is exactly one of the two.
+`sealed_boxes_priced` / `opened_boxes_priced` narrow that to the boxes the figure
+actually covers — a set with no market price is owned but uncounted — so a card
+cannot caption four priced boxes as if it covered the eight you own.
+
+Each has `*_gain_cents` (signed) and `*_gain_pct` (signed whole percent, `null`
+when there is nothing to divide by). The percentage is computed against the
+introduction price of the **same boxes** the market figure covers, never the whole
+collection's — comparing different boxes would make the percentage a fiction.
+`combined_intro_cents` is that same base for the combined card, so the euro amount
+printed on the card and the percentage beside it always describe one set of boxes.
+A small loss rounds to `0%` only when it really is flat to the percent; the euro
+amount is always shown beside it, so the percentage can never be the only claim.
 
 ## The totals
 

@@ -16,6 +16,7 @@ use crate::catalog;
 use crate::error::ServiceError;
 use crate::images;
 use crate::partcatalog;
+use crate::prices;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -23,6 +24,9 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// The keyless catalog source. No credentials, always available.
     pub catalog: catalog::Source,
+    /// The public price sources, in the order they are asked. Also keyless:
+    /// Brickset, BrickOwl and (listed, not asked) BrickLink.
+    pub prices: prices::Sources,
     /// Where set and part pictures come from. Also keyless.
     pub images: images::Sources,
     /// Where part names come from. Also keyless, and cached in the database.
