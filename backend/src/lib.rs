@@ -8,11 +8,9 @@
  *   * `api`      — the route table and the SPA fallback
  *   * `auth`     — password hashing + session tokens
  *   * `session`  — the `CurrentUser` extractor and cookie helpers
- *   * `bricklink` — the optional BrickLink API client (OAuth 1.0a + cache)
- *   * `catalog`  — keyless set lookup: parses the public Brickset page
- *   * `prices`   — the public price sources, and the order they are asked in
+ *   * `integrations` — external APIs, public scrapers and wire parsers
  *   * `images`   — permanent image cache (set and part pictures, stored as bytes)
- *   * `partcatalog` — keyless part names: reads Rebrickable's public parts list
+ *   * `repositories` — persistence: every SQL query and row mapping
  *   * `models`   — row + wire types
  *   * `services` — domain logic (kits, copies, parts, stats, accounts)
  *   * `state`    — the pool + configuration
@@ -26,13 +24,19 @@
  */
 pub mod api;
 pub mod auth;
-pub mod bricklink;
-pub mod catalog;
 pub mod error;
 pub mod images;
+pub mod integrations;
 pub mod models;
-pub mod partcatalog;
-pub mod prices;
+pub mod repositories;
 pub mod services;
 pub mod session;
 pub mod state;
+
+// Compatibility aliases for the old top-level module paths. New code should use
+// `lego_tracker::integrations::{brickset_page, price_pages, part_csv, bricklink_api}`.
+pub use integrations as providers;
+pub use integrations::bricklink_api as bricklink;
+pub use integrations::brickset_page as catalog;
+pub use integrations::part_csv as partcatalog;
+pub use integrations::price_pages as prices;

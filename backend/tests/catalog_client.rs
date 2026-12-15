@@ -291,6 +291,31 @@ async fn an_image_is_stored_once_and_served_from_sqlite_afterwards() {
 }
 
 #[tokio::test]
+async fn a_rate_limited_image_is_not_remembered_as_permanently_missing() {
+    let fake = start_fake(vec![(
+        "/sets/images/10305-1.jpg",
+        429,
+        "text/html",
+        b"slow down".to_vec(),
+    )]);
+    let sources = images::Sources::fixed(&fake.base_url);
+    let (pool, _dir) = temp_pool().await;
+
+    let err = match images::fetch_and_store(&pool, &sources, images::Kind::Set, "10305-1").await {
+        Ok(_) => panic!("a rate-limited CDN is a transient failure"),
+        Err(err) => err,
+    };
+    assert_eq!(err.code(), "image_rate_limited");
+
+    // It must stay unknown, not become a permanent negative cache entry: the
+    // next request should be allowed to try again.
+    let cached = images::read(&pool, images::Kind::Set, "10305-1")
+        .await
+        .expect("read");
+    assert!(cached.is_none(), "no missing row may be written for a 429");
+}
+
+#[tokio::test]
 async fn a_missing_image_is_remembered_so_it_is_not_retried() {
     let fake = start_fake(vec![]); // no images anywhere
     let sources = images::Sources::fixed(&fake.base_url);

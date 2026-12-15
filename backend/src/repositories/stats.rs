@@ -1,0 +1,105 @@
+//! Dashboard aggregate queries.
+use sqlx::SqlitePool;
+
+use crate::error::ApiResult;
+
+pub async fn kit_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i64, i64, i64, i64)> {
+    let row = sqlx::query_as(
+        r#"
+        SELECT
+          (SELECT COUNT(*) FROM kits WHERE owner_id = ? AND is_deleted = 0),
+          COALESCE(SUM(c.quantity), 0),
+          COALESCE(SUM(c.quantity * k.piece_count), 0),
+          COALESCE(SUM(c.quantity * COALESCE(c.value_cents, k.retail_price_cents)), 0),
+          COALESCE(SUM(c.quantity * c.purchase_price_cents), 0)
+          FROM copies c
+          JOIN kits k ON k.id = c.kit_id
+         WHERE c.owner_id = ? AND c.is_deleted = 0 AND c.sold_at IS NULL
+           AND k.is_deleted = 0
+        "#,
+    )
+    .bind(owner_id)
+    .bind(owner_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
+pub async fn part_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i64, i64)> {
+    let row = sqlx::query_as(
+        r#"
+        SELECT COALESCE(COUNT(*), 0),
+               COALESCE(SUM(quantity), 0),
+               COALESCE(SUM(quantity * unit_value_cents), 0)
+          FROM parts
+         WHERE owner_id = ? AND is_deleted = 0
+        "#,
+    )
+    .bind(owner_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
+pub async fn sold_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i64)> {
+    let row = sqlx::query_as(
+        r#"
+        SELECT COALESCE(SUM(quantity), 0),
+               COALESCE(SUM(quantity * sold_price_cents), 0)
+          FROM copies
+         WHERE owner_id = ? AND is_deleted = 0 AND sold_at IS NOT NULL
+           AND sold_price_cents IS NOT NULL
+        "#,
+    )
+    .bind(owner_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
+pub async fn theme_totals(
+    pool: &SqlitePool,
+    owner_id: i64,
+) -> ApiResult<Vec<(String, i64, i64, i64)>> {
+    let rows = sqlx::query_as(
+        r#"
+        SELECT COALESCE(NULLIF(k.theme, ''), '—') AS theme,
+               COUNT(DISTINCT k.id),
+               COALESCE(SUM(c.quantity * k.piece_count), 0),
+               COALESCE(SUM(c.quantity * COALESCE(c.value_cents, k.retail_price_cents)), 0)
+          FROM kits k
+          LEFT JOIN copies c
+                 ON c.kit_id = k.id AND c.is_deleted = 0 AND c.sold_at IS NULL
+         WHERE k.owner_id = ? AND k.is_deleted = 0
+         GROUP BY COALESCE(NULLIF(k.theme, ''), '—')
+         ORDER BY 4 DESC, 1 COLLATE NOCASE
+        "#,
+    )
+    .bind(owner_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+pub async fn condition_totals(
+    pool: &SqlitePool,
+    owner_id: i64,
+) -> ApiResult<Vec<(String, i64, i64)>> {
+    let rows = sqlx::query_as(
+        r#"
+        SELECT c.condition,
+               COALESCE(SUM(c.quantity), 0),
+               COALESCE(SUM(c.quantity * COALESCE(c.value_cents, k.retail_price_cents)), 0)
+          FROM copies c
+          JOIN kits k ON k.id = c.kit_id
+         WHERE c.owner_id = ? AND c.is_deleted = 0 AND c.sold_at IS NULL
+           AND k.is_deleted = 0
+         GROUP BY c.condition
+         ORDER BY 3 DESC
+        "#,
+    )
+    .bind(owner_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}

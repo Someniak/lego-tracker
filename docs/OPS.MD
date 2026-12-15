@@ -82,47 +82,61 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 | `COOKIE_SECURE` | `false` | **Must be `true` in production** |
 | `SESSION_TTL_SECS` | `2592000` (30 days) | |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
-| `CATALOG_BASE_URL` | `https://brickset.com/sets` | Only for local development against a saved page. The catalog needs no other configuration |
+| `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for part names and set-fact fallback |
+| `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and images |
+| `REBRICKABLE_BASE_URL` | `https://rebrickable.com/api/v3` | Dev-only override for a fixture or mock |
+| `BRICKSET_API_BASE_URL` | `https://brickset.com/api/v3.asmx` | Dev-only override for a fixture or mock |
+| `CATALOG_BASE_URL` | `https://brickset.com/sets` | Only for local development against a saved page. The public Brickset fallback |
 | `BRICKOWL_BASE_URL` | `https://www.brickowl.com/catalog` | Only for local development. The second price source |
 | `BRICKLINK_BASE_URL` | BrickLink's catalog page | Only for local development. The third price source |
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
-| `PARTS_CSV_BASE_URL` | Rebrickable's `parts.csv.gz` | Only for local development against a saved file. Part names need no configuration |
-| `BRICKLINK_*` (4 vars) | unset | Entirely optional. Not needed for the catalog — see below |
+| `PARTS_CSV_BASE_URL` | Rebrickable's `parts.csv.gz` | Only for local development against a saved file. The keyless part fallback |
+| `BRICKLINK_*` (4 vars) | unset | Entirely optional. Not used for catalog or prices — see below |
 | `RUST_LOG` | `info` | |
 
 `/api/healthz` answers `{"status":"ok"}` only after a real `SELECT 1`, so it
 reports a broken database rather than a live process. The image's `HEALTHCHECK`
 uses it.
 
-## The catalog (keyless, permanently cached)
+## The catalog (optional keys, permanently cached)
 
-Nothing to configure. Enter a set number and the app fills in the name, theme,
+No keys are required. Enter a set number and the app fills in the name, theme,
 pieces, minifigs, release year, RRP, current market value — and downloads the set
-picture. No account, no API key, no seller registration.
+picture. With `BRICKSET_API_KEY` / `REBRICKABLE_API_KEY` set, the keyed API
+providers are preferred and the public routes stay as fallbacks.
 
 ```bash
 curl -s http://localhost:5001/api/catalog/status
 # {"configured":true,"source":"Brickset","cached_sets":2,"cached_images":3,"cached_image_bytes":240707}
 ```
 
-Part names work the same way and also need no keys:
+Part names need no keys either. With `REBRICKABLE_API_KEY` the lookup goes
+straight to the Rebrickable API; without it the public CSV fallback is used:
 
 ```bash
 curl -s -b cookies.txt http://localhost:5001/api/catalog/part/3001
 # {"part_number":"3001","name":"Brick 2 x 4","material":"Plastic","found":true,"from_cache":false}
 ```
 
-The **first** part lookup downloads Rebrickable's parts list (1.0 MB gzipped,
-5.5 MB of CSV) and stores it in the database; after that every lookup is local.
-Measured: the database grows from ~4 KB to ~5.7 MB on the first lookup, and the
-parts screen then works with no network. If you would rather not fetch it at all,
-do not press the button — nothing else in the app depends on it.
+On the keyless path, the **first** part lookup downloads Rebrickable's parts list
+(1.0 MB gzipped, 5.5 MB of CSV) and stores it in the database; after that every
+lookup is local. Measured: the database grows from ~4 KB to ~5.7 MB on the first
+lookup, and the parts screen then works with no network. If you would rather not
+fetch it at all, set `REBRICKABLE_API_KEY` or do not press the button — nothing
+else in the app depends on it.
 
 ### Where the data comes from
 
-The public Brickset set page (`brickset.com/sets/10305-1`), parsed as a `<dl>` of
-`<dt>`/`<dd>` pairs rather than as prose. That structure is the contract; a regex
-over "RRP £344.99" would break on the next layout tweak.
+The catalog uses one provider interface (`backend/src/integrations/`). Set facts
+prefer the Brickset API, then Rebrickable's API, then the public Brickset set
+page (`brickset.com/sets/10305-1`, parsed as a `<dl>` of `<dt>`/`<dd>` pairs
+rather than as prose). Part names prefer the Rebrickable API and fall back to
+its CSV list. Keys are optional; a missing or failing API provider falls through
+rather than blocking the form.
+
+Public scrapers are paced (750 ms between calls; keyed APIs use 100 ms) so bulk
+imports do not burst the sites. A rate-limited image is not cached as permanently
+missing; only confirmed image misses are remembered.
 
 Pictures come from whichever keyless CDN answers first, in this order:
 Brickset, Rebrickable, BrickLink.
@@ -336,10 +350,11 @@ count, a per-condition count is being ignored and every figure is inflated.
 ### BrickLink is now optional
 
 BrickLink's API requires OAuth credentials behind a LEGO ID account, and it is
-**not needed**: the keyless catalog already supplies name, pieces, minifigs, year,
-RRP, market value and pictures. The client is kept in `backend/src/bricklink.rs`
-for the price and inventory detail its Store API alone provides. If you set the
-four `BRICKLINK_*` variables it still works; if you do not, nothing is missing.
+**not used for the catalog or price fetching**: catalog facts come from the
+Brickset/Rebrickable providers and prices are fetched from public pages. The
+client is kept in `backend/src/integrations/bricklink_api/` for optional inventory detail. If
+you set the four `BRICKLINK_*` variables it still works; if you do not, nothing
+is missing.
 
 ## Dependency updates (Renovate)
 
@@ -492,5 +507,5 @@ make dev-logs
 | Healthcheck fails, logs show `migrations failed` | The database file is corrupt or from a newer schema. Restore a backup. |
 | `502 bricklink_bad_oauth_request` | The four BrickLink credentials are wrong or revoked. Not needed for the catalog — unset them instead. |
 | `429 catalog_rate_limited` | The catalog is throttling lookups. Wait a minute; cached sets are unaffected. |
-| `502 catalog_bad_response` | The catalog page changed shape. The parser in `backend/src/catalog.rs` needs updating. |
+| `502 catalog_bad_response` | The catalog page changed shape. The parser in `backend/src/integrations/brickset_page/parse.rs` needs updating. |
 | An image renders as a broken icon | The set or part has no picture. The miss is cached, so it will not be retried. |

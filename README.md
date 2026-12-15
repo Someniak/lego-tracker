@@ -12,8 +12,10 @@ rows, so the collection stays consistent with itself.
 
 Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
 
-Set details, prices and pictures come from the LEGO catalog **with no account or
-API key** — enter `10305` and the form fills itself. See
+Set details, prices and pictures work **with no account or API key** — enter
+`10305` and the form fills itself. Optional Rebrickable and Brickset API keys
+are preferred for bulk catalog and part lookups when set, with the public
+fallback still available. See
 [set details from the catalog](#set-details-from-the-catalog) and
 [current prices](#current-prices).
 
@@ -72,7 +74,7 @@ without destroying the history.
 ## Set details from the catalog
 
 Adding a set means typing its name, piece count, minifigs, year, theme and price.
-The app looks those up instead — **no account, no API key, nothing to configure**:
+The app looks those up instead — **no account or API key required**:
 
 1. Type `10305` in the set number field.
 2. Press **Fetch details**.
@@ -89,7 +91,9 @@ What it deliberately does not do:
   the catalog's RRP only fills an empty price field.
 - **It never blocks you.** If the catalog is down or rate-limiting, the form still
   works by hand.
-- **It does not ask for an account.** No sign-up, no seller registration, no key.
+- **It does not require an account.** No sign-up, no seller registration, no
+  key. Optional `REBRICKABLE_API_KEY` / `BRICKSET_API_KEY` values make catalog
+  and part lookups use the official APIs; unset keys keep the public fallback.
 
 Where the numbers come from, how the cache works and the failure codes:
 [`docs/OPS.MD`](docs/OPS.MD). Design: [`docs/ARCH.MD`](docs/ARCH.MD).
@@ -183,4 +187,5 @@ as the dashboard.
 - [Operations](docs/OPS.MD) — deploy, backups, environment, dependency updates
 - [Prices in pictures](docs/PRICES.md) — screenshots of the price estimator, with what each figure is made of
 - [Security](docs/SECURITY.MD) — sessions, single-account instances, cookies
+- [Changelog](CHANGELOG.md) — features, changes and fixes
 - [Agent guide](AGENTS.md) — layout and conventions

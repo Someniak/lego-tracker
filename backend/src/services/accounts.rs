@@ -11,6 +11,7 @@ use sqlx::SqlitePool;
 use crate::auth::{hash_password, verify_password};
 use crate::error::{ApiResult, ServiceError};
 use crate::models::{LoginIn, RegisterIn, UserOut};
+use crate::repositories::accounts as repo;
 
 pub const MIN_PASSWORD_LEN: usize = 8;
 
@@ -68,10 +69,7 @@ fn validate_email(email: &str) -> ApiResult<()> {
 }
 
 pub async fn count_users(pool: &SqlitePool) -> ApiResult<i64> {
-    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
-        .fetch_one(pool)
-        .await?;
-    Ok(n)
+    repo::count_users(pool).await
 }
 
 /// Register a collector. Open only while the instance has no accounts: after
@@ -104,17 +102,7 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
     let password = input.password;
     let hash = offload(move || hash_password(&password)).await??;
     let now = Utc::now().to_rfc3339();
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO users (email, name, password_hash, created_at)
-         VALUES (?, ?, ?, ?)
-         RETURNING id",
-    )
-    .bind(&email)
-    .bind(&name)
-    .bind(&hash)
-    .bind(&now)
-    .fetch_one(pool)
-    .await?;
+    let id = repo::insert_user(pool, &email, &name, &hash, &now).await?;
 
     Ok(UserOut { id, email, name })
 }
@@ -124,13 +112,7 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
 /// unauthenticated caller which addresses exist.
 pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOut> {
     let email = normalise_email(&input.email);
-    let row: Option<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, email, name, password_hash FROM users WHERE email = ?")
-            .bind(&email)
-            .fetch_optional(pool)
-            .await?;
-
-    let Some((id, email, name, hash)) = row else {
+    let Some(user) = repo::find_auth_user(pool, &email).await? else {
         // Still run a verification against a dummy hash so a missing account and
         // a wrong password take comparable time. Offloaded like the real one, or
         // this branch would be the fast one and leak which addresses exist.
@@ -142,6 +124,7 @@ pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOu
     };
 
     let password = input.password;
+    let hash = user.password_hash;
     let verified = offload(move || verify_password(&password, &hash)).await?;
     if !verified {
         return Err(ServiceError::Unauthorized(
@@ -149,7 +132,11 @@ pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOu
         ));
     }
 
-    Ok(UserOut { id, email, name })
+    Ok(UserOut {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+    })
 }
 
 /// A hash of a fixed string, used only to spend the same time when the account

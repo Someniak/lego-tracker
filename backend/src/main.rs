@@ -5,9 +5,7 @@
  */
 use std::net::SocketAddr;
 
-use lego_tracker::{
-    api, bricklink::BrickLink, catalog, images, partcatalog, prices, services, session, state,
-};
+use lego_tracker::{api, images, integrations, services, session, state};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 use crate::state::{AppState, Config};
@@ -50,19 +48,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|_| "0.0.0.0:8000".to_string())
         .parse()?;
 
-    // The catalog is keyless: it works on a fresh install with no configuration.
-    let catalog = catalog::Source::from_env();
+    // Keyed APIs are used when their keys are set; public scrapers remain the
+    // keyless fallback, so a fresh install still has a catalog and prices.
+    let providers = integrations::Registry::from_env();
     let images = images::Sources::from_env();
-    tracing::info!(source = catalog.base_url(), "catalog lookups enabled");
+    tracing::info!(
+        catalog = ?providers.catalog().configured_names(),
+        parts = ?providers.parts().configured_names(),
+        prices = ?providers.prices().configured_names(),
+        "external providers enabled"
+    );
 
-    // The price sources are keyless too, and asked in a fixed order. Logged at
-    // boot so an operator can see where prices will come from.
-    let prices = prices::Sources::from_env();
-    tracing::info!(first = prices.brickset_base(), "price sources enabled");
-
-    // BrickLink is optional and now redundant for catalog data; kept for the
-    // price and inventory detail its API alone provides.
-    let bricklink = BrickLink::from_env();
+    // BrickLink's OAuth client is optional; catalog facts and prices no longer
+    // depend on it.
+    let bricklink = integrations::bricklink_api::BrickLink::from_env();
     if bricklink.is_configured() {
         tracing::info!("BrickLink API credentials present");
     }
@@ -70,10 +69,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app_state = AppState {
         db,
         config: std::sync::Arc::new(config),
-        catalog,
-        prices,
+        providers,
         images,
-        partcatalog: partcatalog::Source::from_env(),
+        partcatalog: integrations::part_csv::Source::from_env(),
         bricklink,
     };
 

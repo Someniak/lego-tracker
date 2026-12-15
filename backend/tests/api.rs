@@ -31,19 +31,16 @@ impl TestApp {
         let state = state::AppState {
             db: db.clone(),
             config: std::sync::Arc::new(state::Config::from_env()),
-            // Keyless: the catalog needs no credentials, so these tests exercise
-            // the same code path a real install does.
-            catalog: lego_tracker::catalog::Source::from_env(),
-            // Keyless too, and only read by an explicit price rescan — these
-            // tests never call one, so the network is never touched.
-            prices: lego_tracker::prices::Sources::from_env(),
+            // Keyless fallbacks stay available when no API keys are set; these
+            // tests only call endpoints that do not hit the network.
+            providers: lego_tracker::integrations::Registry::from_env(),
             images: lego_tracker::images::Sources::from_env(),
             // Keyless, and the source is only read when a lookup misses the
             // cache — so these tests never touch the network.
-            partcatalog: lego_tracker::partcatalog::Source::from_env(),
+            partcatalog: lego_tracker::integrations::part_csv::Source::from_env(),
             // BrickLink is optional and unconfigured here, which is also the
             // default state of a real install.
-            bricklink: lego_tracker::bricklink::BrickLink::from_env(),
+            bricklink: lego_tracker::integrations::bricklink_api::BrickLink::from_env(),
         };
         Self {
             router: api::router(state),

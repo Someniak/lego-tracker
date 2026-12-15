@@ -14,7 +14,7 @@
 //!
 //! The name matters: BrickOwl's URL is built from it, so a wrong name is a 404
 //! that looks like a broken source.
-use lego_tracker::prices::{SourceId, SourceValue, Sources};
+use lego_tracker::integrations::price_pages::{SourceId, SourceValue, Sources};
 
 #[tokio::main]
 async fn main() {

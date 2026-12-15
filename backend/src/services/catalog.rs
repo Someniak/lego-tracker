@@ -1,7 +1,8 @@
 //! Applying catalog data onto a kit you are creating or editing.
 //!
-//! The parsing lives in `crate::catalog` (keyless Brickset page) and the
-//! pictures in `crate::images`; this module owns the two rules that are about
+//! The parsing lives in `crate::integrations::brickset_page` (and the optional
+//! keyed providers) and the pictures in `crate::images`; this module owns the
+//! two rules that are about
 //! *your* collection rather than about the catalog:
 //!
 //! * what happens to your data when you accept a lookup;
@@ -13,10 +14,13 @@
 //! way to spend a request is the explicit "refresh" button.
 use sqlx::SqlitePool;
 
-use crate::catalog::{self, SetPage};
-use crate::error::ApiResult;
+use crate::error::{ApiResult, ServiceError};
 use crate::images;
+use crate::integrations::brickset_page as catalog;
+use crate::integrations::brickset_page::SetPage;
+use crate::integrations::CatalogProvider;
 use crate::models::{KitIn, KitOut};
+use crate::repositories::catalog_cache;
 use crate::services::kits;
 
 /// Cache key prefix, so a second provider can coexist without collision.
@@ -44,13 +48,15 @@ pub struct CatalogStatus {
 }
 
 pub async fn status(pool: &SqlitePool) -> ApiResult<CatalogStatus> {
-    let cached_sets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM catalog_cache")
-        .fetch_one(pool)
-        .await?;
+    status_from(pool, "Brickset").await
+}
+
+pub async fn status_from(pool: &SqlitePool, source: &'static str) -> ApiResult<CatalogStatus> {
+    let cached_sets = catalog_cache::count_pages(pool).await?;
     let (cached_images, cached_image_bytes) = images::stats(pool).await?;
     Ok(CatalogStatus {
         configured: true,
-        source: "Brickset",
+        source,
         cached_sets,
         cached_images,
         cached_image_bytes,
@@ -62,9 +68,9 @@ pub async fn status(pool: &SqlitePool) -> ApiResult<CatalogStatus> {
 /// `kit_id` is the kit being edited, if any. When present, the result carries
 /// this kit's retail price and notes rather than the catalog's — so applying a
 /// lookup never silently wipes what you typed.
-pub async fn lookup(
+pub async fn lookup<P: CatalogProvider + Clone + 'static>(
     pool: &SqlitePool,
-    source: &catalog::Source,
+    source: &P,
     owner_id: i64,
     set_number: &str,
     kit_id: Option<i64>,
@@ -97,22 +103,16 @@ pub async fn lookup(
 /// Public because `tests/` builds the real router against a temp database and
 /// asserts that a price rescan leaves this cache untouched — the isolation the
 /// two-cache split exists to provide is exactly what a test has to prove.
-pub async fn read_through(
+pub async fn read_through<P: CatalogProvider + Clone + 'static>(
     pool: &SqlitePool,
-    source: &catalog::Source,
+    source: &P,
     number: &str,
     refresh: bool,
 ) -> ApiResult<(SetPage, bool)> {
     let key = cache_key(number);
 
     if !refresh {
-        let cached: Option<(String,)> =
-            sqlx::query_as("SELECT payload FROM catalog_cache WHERE cache_key = ?")
-                .bind(&key)
-                .fetch_optional(pool)
-                .await?;
-
-        if let Some((payload,)) = cached {
+        if let Some(payload) = catalog_cache::load_page(pool, &key).await? {
             match serde_json::from_str::<SetPage>(&payload) {
                 Ok(page) => return Ok((page, true)),
                 // A cached row that no longer parses (the struct changed) is
@@ -126,11 +126,11 @@ pub async fn read_through(
 
     let number_owned = number.to_string();
     let source = source.clone();
-    let page = tokio::task::spawn_blocking(move || source.fetch_set_page(&number_owned))
+    let page = tokio::task::spawn_blocking(move || source.fetch_set(&number_owned))
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "catalog task panicked");
-            crate::error::ServiceError::Internal("The catalog lookup failed.".into())
+            ServiceError::Internal("The catalog lookup failed.".into())
         })??;
 
     let payload = serde_json::to_string(&page).map_err(|err| {
@@ -138,16 +138,7 @@ pub async fn read_through(
         crate::error::ServiceError::Internal("The catalog lookup failed.".into())
     })?;
 
-    sqlx::query(
-        "INSERT INTO catalog_cache (cache_key, payload, fetched_at) VALUES (?, ?, ?)
-         ON CONFLICT (cache_key) DO UPDATE SET payload = excluded.payload,
-                                               fetched_at = excluded.fetched_at",
-    )
-    .bind(&key)
-    .bind(&payload)
-    .bind(chrono::Utc::now().to_rfc3339())
-    .execute(pool)
-    .await?;
+    catalog_cache::save_page(pool, &key, &payload, &chrono::Utc::now().to_rfc3339()).await?;
 
     Ok((page, false))
 }
@@ -194,7 +185,7 @@ pub struct PartLine {
     pub kind: String,
 }
 
-fn to_import(page: SetPage, existing: Option<KitOut>) -> ImportedKit {
+pub fn to_import(page: SetPage, existing: Option<KitOut>) -> ImportedKit {
     // Editing an existing kit: keep the collector's own retail price and notes.
     // They are the two fields the catalog cannot know — and the retail price is
     // money you actually spent, not a market figure.
@@ -248,122 +239,5 @@ fn to_import(page: SetPage, existing: Option<KitOut>) -> ImportedKit {
         retail_is_estimate: page.retail_is_estimate,
         image_url: page.image_url,
         fetched_at: chrono::Utc::now().to_rfc3339(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::KitRow;
-
-    fn page() -> SetPage {
-        SetPage {
-            set_number: "10305-1".into(),
-            // Deliberately different from the stored kit's name, so the test
-            // proves the catalog's value is the one that lands.
-            name: "Lion Knights' Castle".into(),
-            theme: "Icons".into(),
-            theme_group: "Model making".into(),
-            subtheme: "Castle System".into(),
-            year_released: Some(2022),
-            piece_count: Some(4514),
-            minifig_count: Some(22),
-            retail_price_cents: Some(39_999),
-            retail_currency: "EUR".into(),
-            value_new_cents: Some(36_200),
-            value_used_cents: Some(38_700),
-            retail_is_estimate: false,
-            image_url: Some("https://images.brickset.com/sets/images/10305-1.jpg".into()),
-        }
-    }
-
-    fn stored(retail: i64, notes: &str) -> KitOut {
-        KitOut {
-            kit: KitRow {
-                id: 7,
-                set_number: "10305-1".into(),
-                name: "my typo".into(),
-                theme: "Mine".into(),
-                release_year: None,
-                piece_count: 0,
-                minifig_count: 0,
-                retail_price_cents: retail,
-                notes: notes.into(),
-                created_at: String::new(),
-                updated_at: String::new(),
-            },
-            owned_count: 0,
-            owned_pieces: 0,
-            owned_value_cents: 0,
-            spent_cents: 0,
-            condition: String::new(),
-        }
-    }
-
-    /// The promise the UI makes: a lookup fills in the set's facts and leaves
-    /// your money and your notes alone.
-    #[test]
-    fn editing_keeps_the_collectors_price_and_notes() {
-        let imported = to_import(page(), Some(stored(29_999, "Bought at LEGO House")));
-        assert_eq!(
-            imported.kit.retail_price_cents, 29_999,
-            "price must survive"
-        );
-        assert_eq!(
-            imported.kit.notes, "Bought at LEGO House",
-            "notes must survive"
-        );
-        // Everything else comes from the catalog, including fixing a typo.
-        assert_eq!(imported.kit.name, "Lion Knights' Castle");
-        assert_eq!(imported.kit.piece_count, 4514);
-        assert_eq!(imported.kit.release_year, Some(2022));
-        // The catalog's own figure is still offered separately.
-        assert_eq!(imported.suggested_retail_cents, Some(39_999));
-    }
-
-    /// A new kit has nothing to preserve, so the catalog's RRP is offered as a
-    /// prefill — otherwise the copy's value would fall back to zero.
-    #[test]
-    fn a_new_kit_is_offered_the_catalog_price() {
-        let imported = to_import(page(), None);
-        assert_eq!(imported.kit.retail_price_cents, 39_999);
-        assert_eq!(imported.kit.notes, "");
-    }
-
-    /// An existing kit with no price recorded may take the catalog's, since
-    /// there is nothing to overwrite.
-    #[test]
-    fn an_existing_kit_with_no_price_may_take_the_catalogs() {
-        let imported = to_import(page(), Some(stored(0, "")));
-        assert_eq!(imported.kit.retail_price_cents, 39_999);
-    }
-
-    #[test]
-    fn a_set_with_no_catalog_price_does_not_become_free() {
-        let mut source = page();
-        source.retail_price_cents = None;
-        let imported = to_import(source, None);
-        assert_eq!(imported.kit.retail_price_cents, 0);
-        assert_eq!(imported.suggested_retail_cents, None);
-    }
-
-    /// Theme should be specific enough to group by: "Icons · Castle System"
-    /// beats a bare "Icons" when you own several Icons sets.
-    #[test]
-    fn theme_combines_theme_and_subtheme() {
-        assert_eq!(to_import(page(), None).kit.theme, "Icons · Castle System");
-        let mut source = page();
-        source.subtheme = String::new();
-        assert_eq!(to_import(source, None).kit.theme, "Icons");
-    }
-
-    #[test]
-    fn market_value_and_estimate_flag_reach_the_ui() {
-        let mut source = page();
-        source.retail_is_estimate = true;
-        let imported = to_import(source, None);
-        assert_eq!(imported.market_value_new_cents, Some(36_200));
-        assert_eq!(imported.market_value_used_cents, Some(38_700));
-        assert!(imported.retail_is_estimate);
     }
 }

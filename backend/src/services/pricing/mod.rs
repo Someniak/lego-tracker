@@ -1,0 +1,18 @@
+//! Pricing service: cached market quotes, totals and explicit rescans.
+//!
+//! `list` reads only from SQLite; `refresh`/`refresh_all` are the only paths
+//! that spend requests. Pure row/total rules live in `rules.rs`, persistence
+//! in `store.rs`, and rescan orchestration in `refresh.rs`.
+
+mod list;
+pub mod models;
+mod refresh;
+pub mod rules;
+mod store;
+
+pub use list::list;
+pub use models::{
+    PriceList, PriceRow, PriceTotals, RefusedSource, RescanFailure, RescanReport, SourceInfo,
+    TotalSource, STALE_AFTER_DAYS,
+};
+pub use refresh::{refresh, refresh_all};

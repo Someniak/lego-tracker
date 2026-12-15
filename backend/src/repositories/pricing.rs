@@ -1,0 +1,134 @@
+//! Pricing persistence: kit ownership aggregates and the price cache.
+use sqlx::SqlitePool;
+
+use crate::error::ApiResult;
+use crate::integrations::price_pages::Quote;
+
+/// A kit row plus its owned-copy counts: the collection data pricing needs.
+#[derive(sqlx::FromRow)]
+pub struct PriceKitRow {
+    pub id: i64,
+    pub set_number: String,
+    pub name: String,
+    pub theme: String,
+    pub retail_price_cents: i64,
+    pub owned_count: i64,
+    pub sealed_count: i64,
+    pub opened_count: i64,
+}
+
+/// A quote as it sits in the cache: the figures, and when they were read.
+pub struct CachedQuote {
+    pub quote: Quote,
+    pub fetched_at: String,
+}
+
+const PRICE_KIT_SELECT: &str = r#"
+SELECT k.id, k.set_number, k.name, k.theme, k.retail_price_cents,
+       COALESCE(agg.copies, 0) AS owned_count,
+       COALESCE(agg.sealed, 0) AS sealed_count,
+       COALESCE(agg.opened, 0) AS opened_count
+  FROM kits k
+  LEFT JOIN (
+      SELECT c.kit_id,
+             SUM(c.quantity) AS copies,
+             SUM(CASE WHEN c.condition = 'sealed' THEN c.quantity ELSE 0 END) AS sealed,
+             SUM(CASE WHEN c.condition = 'sealed' THEN 0 ELSE c.quantity END) AS opened
+        FROM copies c
+       WHERE c.is_deleted = 0 AND c.sold_at IS NULL
+       GROUP BY c.kit_id
+  ) agg ON agg.kit_id = k.id
+"#;
+
+pub async fn list_price_kits(pool: &SqlitePool, owner_id: i64) -> ApiResult<Vec<PriceKitRow>> {
+    let sql = format!(
+        "{PRICE_KIT_SELECT} \
+         WHERE k.owner_id = ? AND k.is_deleted = 0 \
+         ORDER BY k.set_number COLLATE NOCASE ASC"
+    );
+    let rows = sqlx::query_as(&sql).bind(owner_id).fetch_all(pool).await?;
+    Ok(rows)
+}
+
+pub async fn find_price_kit(
+    pool: &SqlitePool,
+    owner_id: i64,
+    raw_set_number: &str,
+    normalized: &str,
+) -> ApiResult<Option<PriceKitRow>> {
+    let sql = format!(
+        "{PRICE_KIT_SELECT} \
+         WHERE k.owner_id = ? AND k.is_deleted = 0 \
+           AND k.set_number IN (?, ?)"
+    );
+    let row = sqlx::query_as(&sql)
+        .bind(owner_id)
+        .bind(raw_set_number.trim())
+        .bind(normalized)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row)
+}
+
+pub async fn list_owned_set_numbers(pool: &SqlitePool, owner_id: i64) -> ApiResult<Vec<String>> {
+    let numbers: Vec<String> = sqlx::query_scalar(
+        "SELECT set_number FROM kits
+          WHERE owner_id = ? AND is_deleted = 0
+          ORDER BY set_number COLLATE NOCASE ASC",
+    )
+    .bind(owner_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(numbers)
+}
+
+pub async fn save_quote(
+    pool: &SqlitePool,
+    set_number: &str,
+    sources: &str,
+    payload: &str,
+    fetched_at: &str,
+) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO price_cache (set_number, source, payload, fetched_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (set_number) DO UPDATE SET source = excluded.source,
+                                                payload = excluded.payload,
+                                                fetched_at = excluded.fetched_at",
+    )
+    .bind(set_number)
+    .bind(sources)
+    .bind(payload)
+    .bind(fetched_at)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Return `(set_number, payload, fetched_at)` rows for the requested set numbers.
+///
+/// Chunked because SQLite has a hard limit on bound parameters.
+pub async fn load_quote_rows(
+    pool: &SqlitePool,
+    numbers: &[String],
+) -> ApiResult<Vec<(String, String, String)>> {
+    const CHUNK: usize = 200;
+    let mut out = Vec::with_capacity(numbers.len());
+
+    for chunk in numbers.chunks(CHUNK) {
+        if chunk.is_empty() {
+            continue;
+        }
+        let placeholders = vec!["?"; chunk.len()].join(",");
+        let sql = format!(
+            "SELECT set_number, payload, fetched_at FROM price_cache
+              WHERE set_number IN ({placeholders})"
+        );
+        let mut query = sqlx::query_as::<_, (String, String, String)>(&sql);
+        for number in chunk {
+            query = query.bind(number);
+        }
+        out.extend(query.fetch_all(pool).await?);
+    }
+    Ok(out)
+}

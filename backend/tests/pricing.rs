@@ -162,11 +162,10 @@ impl TestApp {
         let app_state = state::AppState {
             db: db.clone(),
             config: std::sync::Arc::new(state::Config::from_env()),
-            catalog: catalog::Source::new(&fake.base_url),
-            prices: lego_tracker::prices::Sources::fixed(&fake.base_url),
+            providers: lego_tracker::integrations::Registry::fixed(&fake.base_url),
             images: lego_tracker::images::Sources::fixed(&fake.base_url),
-            partcatalog: lego_tracker::partcatalog::Source::from_env(),
-            bricklink: lego_tracker::bricklink::BrickLink::from_env(),
+            partcatalog: lego_tracker::integrations::part_csv::Source::from_env(),
+            bricklink: lego_tracker::integrations::bricklink_api::BrickLink::from_env(),
         };
 
         Self {
@@ -736,7 +735,7 @@ async fn a_form_lookup_does_not_create_a_price() {
     );
 
     // A rescan writes the price cache and leaves the catalog cache alone.
-    let sources = lego_tracker::prices::Sources::fixed(&fake.base_url);
+    let sources = lego_tracker::integrations::price_pages::Sources::fixed(&fake.base_url);
     services::pricing::refresh(&pool, &sources, owner, "10305")
         .await
         .expect("refresh");

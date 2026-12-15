@@ -11,28 +11,26 @@ use axum_extra::extract::cookie::SameSite;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 
-use crate::bricklink::BrickLink;
-use crate::catalog;
 use crate::error::ServiceError;
 use crate::images;
-use crate::partcatalog;
-use crate::prices;
+use crate::integrations::bricklink_api::BrickLink;
+use crate::integrations::part_csv as partcatalog;
+use crate::integrations::Registry;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
     pub config: Arc<Config>,
-    /// The keyless catalog source. No credentials, always available.
-    pub catalog: catalog::Source,
-    /// The public price sources, in the order they are asked. Also keyless:
-    /// Brickset, BrickOwl and (listed, not asked) BrickLink.
-    pub prices: prices::Sources,
-    /// Where set and part pictures come from. Also keyless.
+    /// Keyed API providers with keyless public fallbacks, running through one
+    /// registry. A fresh install with no keys still uses the public routes.
+    pub providers: Registry,
+    /// Where set and part pictures come from. Keyless CDNs.
     pub images: images::Sources,
-    /// Where part names come from. Also keyless, and cached in the database.
+    /// Keyless part-name CSV fallback, used when no keyed part provider answers.
     pub partcatalog: partcatalog::Source,
-    /// The optional BrickLink client. Carries credentials, so it never derives
-    /// `Debug`. Not needed for the default catalog path.
+    /// The optional BrickLink API client. Carries credentials, so it never
+    /// derives `Debug`. Kept for the inventory detail its Store API alone has;
+    /// catalog facts and prices do not depend on it.
     pub bricklink: BrickLink,
 }
 
