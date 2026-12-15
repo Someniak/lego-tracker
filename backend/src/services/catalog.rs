@@ -16,10 +16,10 @@ use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
 use crate::images;
+use crate::integrations::CatalogProvider;
 use crate::integrations::brickset_page as catalog;
 use crate::integrations::brickset_page::SetPage;
-use crate::integrations::CatalogProvider;
-use crate::models::{KitIn, KitOut};
+use crate::models::{KitId, KitIn, KitOut, OwnerId};
 use crate::repositories::catalog_cache;
 use crate::services::kits;
 
@@ -71,9 +71,9 @@ pub async fn status_from(pool: &SqlitePool, source: &'static str) -> ApiResult<C
 pub async fn lookup<P: CatalogProvider + Clone + 'static>(
     pool: &SqlitePool,
     source: &P,
-    owner_id: i64,
+    owner_id: OwnerId,
     set_number: &str,
-    kit_id: Option<i64>,
+    kit_id: Option<KitId>,
     refresh: bool,
 ) -> ApiResult<ImportedKit> {
     // Validate before anything else: a malformed number must not reach a URL,

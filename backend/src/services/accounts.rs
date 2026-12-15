@@ -151,31 +151,60 @@ fn dummy_hash() -> &'static str {
     })
 }
 
-/// Create the first account from the environment when the database is empty.
+/// The first account to create from `BOOTSTRAP_*` when the database is empty.
+#[derive(Debug, Clone)]
+pub struct BootstrapCredentials {
+    pub email: String,
+    pub password: String,
+    pub name: String,
+}
+
+impl BootstrapCredentials {
+    /// Read `BOOTSTRAP_EMAIL` + `BOOTSTRAP_PASSWORD` (+ optional
+    /// `BOOTSTRAP_NAME`) from the environment. `None` when bootstrap is not
+    /// configured or either required value is empty.
+    pub fn from_env() -> Option<Self> {
+        let email = std::env::var("BOOTSTRAP_EMAIL").ok()?;
+        let password = std::env::var("BOOTSTRAP_PASSWORD").ok()?;
+        if email.trim().is_empty() || password.is_empty() {
+            return None;
+        }
+        let name = std::env::var("BOOTSTRAP_NAME").unwrap_or_else(|_| "Collector".into());
+        Some(Self {
+            email,
+            password,
+            name,
+        })
+    }
+}
+
+/// Create the first account from explicit credentials when the database is
+/// empty.
 ///
-/// Lets a fresh container come up usable without a sign-up round trip:
-/// `BOOTSTRAP_EMAIL` + `BOOTSTRAP_PASSWORD`. A no-op once any user exists, so a
-/// restart never resurrects a deleted account or resets a changed password.
-pub async fn bootstrap(pool: &SqlitePool) -> ApiResult<()> {
-    let (Ok(email), Ok(password)) = (
-        std::env::var("BOOTSTRAP_EMAIL"),
-        std::env::var("BOOTSTRAP_PASSWORD"),
-    ) else {
+/// Lets a fresh container come up usable without a sign-up round trip. Taking
+/// the values as an argument keeps the rule testable without mutating the
+/// process environment (which races across parallel test threads). A no-op once
+/// any user exists, so a restart never resurrects a deleted account or resets a
+/// changed password.
+pub async fn bootstrap(
+    pool: &SqlitePool,
+    credentials: Option<&BootstrapCredentials>,
+) -> ApiResult<()> {
+    let Some(credentials) = credentials else {
         return Ok(());
     };
-    if email.trim().is_empty() || password.is_empty() {
+    if credentials.email.trim().is_empty() || credentials.password.is_empty() {
         return Ok(());
     }
     if count_users(pool).await? > 0 {
         return Ok(());
     }
-    let name = std::env::var("BOOTSTRAP_NAME").unwrap_or_else(|_| "Collector".into());
     let created = register(
         pool,
         RegisterIn {
-            email,
-            name,
-            password,
+            email: credentials.email.clone(),
+            name: credentials.name.clone(),
+            password: credentials.password.clone(),
         },
     )
     .await?;

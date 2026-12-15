@@ -147,7 +147,9 @@ through the table in `images::colour_id`. BrickLink's `ItemImage/PN/` is not ask
 at all: the two sites number colours differently (`4` is Orange on one and Red on
 the other), and because the bytes are kept forever, an id used in the wrong
 namespace would cache a real photo of the wrong colour *permanently*. An unknown
-colour falls back to the neutral `9999` render rather than a guess.
+colour falls back to the neutral `9999` render rather than a guess, and all
+unknown colours share one canonical cache key. Raw route keys are validated with
+`images::normalize_image_key` before any URL or cache write.
 
 ### Caching, and why there is no expiry
 
@@ -244,7 +246,15 @@ collection is better served by rescanning the stale rows individually.
 Failure codes are the price sources' own (`price_not_found`, `price_rate_limited`,
 `price_unreachable`, `price_bad_response`, `price_no_slug`), plus `kit_not_found`
 when the set is not in your collection. In a full rescan they arrive in `failed[]`
-with the run still finishing, rather than aborting it.
+with the run still finishing, rather than aborting it. A single-set refresh also
+returns `refused_sources` on the row, naming any source that refused so a narrowed
+mean is visible. Starting a second full rescan for the same owner while one is
+running answers `409 rescan_in_progress`.
+
+Copy dates (`purchase_date`, `sold_at`) accept `YYYY-MM-DD` or RFC-3339; invalid
+values are rejected as `invalid_purchase_date` / `invalid_sold_at`. Expired
+sessions are purged at boot and periodically afterwards (every 6 hours), so a
+long-running server does not accumulate dead rows.
 
 ### Where the prices come from
 

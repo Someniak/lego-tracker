@@ -224,10 +224,10 @@ figure contributes nothing to the mean, and the row names only the sources that
 did. `examples/price_probe.rs` is how you find out either has changed.
 
 A refusal is not hidden: `POST /pricing/refresh` returns `refused`, naming each
-source that answered with an error and how many sets it refused. Without it a
-blocked source would be invisible — the mean would quietly cover fewer figures
-than the screen's source list suggests, and nobody could tell a one-source mean
-from a three-source one.
+source that answered with an error and how many sets it refused, and a single-set
+refresh returns `refused_sources` on the row. Without it a blocked source would be
+invisible — the mean would quietly cover fewer figures than the screen's source
+list suggests, and nobody could tell a one-source mean from a three-source one.
 
 The **introduction price is never averaged**: it is a fact (LEGO's shelf price),
 so the first source that publishes one wins and a later source cannot overwrite
@@ -246,7 +246,7 @@ Five decisions are deliberate:
 | **Reading spends no request** | The table is answered entirely from `price_cache`. A screen that cost sixty requests per visit would be a scraper with a UI, and it would stop working offline. |
 | **The price cache is separate from the catalog cache** | `catalog_cache` holds a `SetPage` — what a set *is*. A quote is a different fact with different provenance and a different lifetime. One table would let a rescan overwrite the RRP the kit form relies on, and let one source's figure masquerade as another's. |
 | **A rescan is scoped to a set you own** | Otherwise `POST /pricing/{anything}/refresh` is an open proxy for hammering the sources, and the cache is keyed by set number rather than by owner — so serving another collector's row would leak a write path, not just a read. |
-| **A full rescan is sequential and gap-padded** | 400 ms between sets and 250 ms between sources is roughly a person clicking. A parallel burst is how a free public page starts answering 429 to everybody. |
+| **A full rescan is sequential, gap-padded and one-per-owner** | 400 ms between sets and 250 ms between sources is roughly a person clicking. A parallel burst is how a free public page starts answering 429 to everybody; `state::RescanGuard` refuses a concurrent run for the same owner with `409 rescan_in_progress`. |
 | **A failed set does not abort the run** | Three named failures out of sixty is a complete answer; an aborted run at set 3 leaves no record of where it stopped. The report carries the set number, the stable code and the message. |
 | **A set with no figure is not a refreshed set** | `refreshed` counts sets that now carry a market figure; a page that was read but had no price is counted in `unpriced`. Reporting the second as the first is how a screen claims a total the rows below it do not support. |
 
@@ -364,7 +364,14 @@ request.
 
 Passwords are Argon2id. Login answers the same message for "no such account" and
 "wrong password", and runs a dummy verification when the account is missing so
-the timing matches.
+the timing matches. Failed attempts are throttled per email (`state::LoginLimiter`,
+5 per 5 minutes, `429 too_many_attempts`). Expired sessions are purged at boot and
+every 6 hours while the server runs.
+
+Cacheable external lookups (catalog set, part and image) take a striped
+`state::KeyedLocks` stripe keyed by the request key, so two concurrent cold
+requests do not both hit the upstream; the second re-reads the cache after the
+first finishes.
 
 ## Single-account by design
 

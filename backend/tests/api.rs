@@ -8,7 +8,7 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use lego_tracker::{api, services, state};
@@ -41,6 +41,9 @@ impl TestApp {
             // BrickLink is optional and unconfigured here, which is also the
             // default state of a real install.
             bricklink: lego_tracker::integrations::bricklink_api::BrickLink::from_env(),
+            key_locks: state::KeyedLocks::default(),
+            rescans: state::RescanGuard::default(),
+            login_limiter: state::LoginLimiter::default(),
         };
         Self {
             router: api::router(state),
@@ -538,6 +541,10 @@ async fn search_and_sort_reach_only_this_collection() {
     // An unknown sort falls back to set number instead of erroring.
     let (status, _) = app.call("GET", "/api/kits?sort=nonsense", None).await;
     assert_eq!(status, StatusCode::OK);
+
+    // LIKE wildcards in the search box are literal, not a match-everything.
+    let (_, literal) = app.call("GET", "/api/kits?q=%25", None).await;
+    assert!(literal.as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -589,6 +596,104 @@ async fn invalid_input_is_rejected_with_a_code() {
 }
 
 #[tokio::test]
+async fn copy_dates_must_be_real_dates() {
+    let mut app = TestApp::new().await;
+    app.register_and_login().await;
+    let kit = app.create_kit("10305", 100, 1000).await;
+
+    let (status, err) = app
+        .call(
+            "POST",
+            &format!("/api/kits/{kit}/copies"),
+            Some(json!({"condition": "complete", "quantity": 1, "purchase_date": "yesterday"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"]["code"], "invalid_purchase_date");
+
+    let (status, copy) = app
+        .call(
+            "POST",
+            &format!("/api/kits/{kit}/copies"),
+            Some(json!({
+                "condition": "complete",
+                "quantity": 1,
+                "purchase_date": " 2024-05-01 "
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{copy}");
+    assert_eq!(copy["purchase_date"], "2024-05-01");
+    let copy_id = copy["id"].as_i64().unwrap();
+
+    let (status, err) = app
+        .call(
+            "POST",
+            &format!("/api/copies/{copy_id}/sell"),
+            Some(json!({"sold_price_cents": 500, "sold_at": "not-a-date"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"]["code"], "invalid_sold_at");
+
+    let (status, sold) = app
+        .call(
+            "POST",
+            &format!("/api/copies/{copy_id}/sell"),
+            Some(json!({"sold_price_cents": 500, "sold_at": "2024-06-15"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sold}");
+    assert_eq!(sold["sold_at"], "2024-06-15");
+}
+
+#[tokio::test]
+async fn failed_logins_are_throttled() {
+    let mut app = TestApp::new().await;
+    app.register_and_login().await;
+    app.cookie = None;
+
+    for attempt in 0..5 {
+        let (status, err) = app
+            .call(
+                "POST",
+                "/api/auth/login",
+                Some(json!({"email": "collector@example.com", "password": "wrong-password"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "attempt {attempt}: {err}");
+    }
+
+    let (status, err) = app
+        .call(
+            "POST",
+            "/api/auth/login",
+            Some(json!({"email": "collector@example.com", "password": "bricks-bricks"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{err}");
+    assert_eq!(err["error"]["code"], "too_many_attempts");
+}
+
+#[tokio::test]
+async fn a_second_full_rescan_is_refused_while_one_is_running() {
+    let guard = state::RescanGuard::default();
+    let one = lego_tracker::models::OwnerId::new(1);
+    let two = lego_tracker::models::OwnerId::new(2);
+    let first = guard.try_start(one).expect("first rescan");
+    assert!(
+        guard.try_start(one).is_none(),
+        "same owner is already scanning"
+    );
+    assert!(
+        guard.try_start(two).is_some(),
+        "another owner is independent"
+    );
+    drop(first);
+    assert!(guard.try_start(one).is_some(), "slot is released on drop");
+}
+
+#[tokio::test]
 async fn logout_invalidates_the_session_server_side() {
     let mut app = TestApp::new().await;
     app.register_and_login().await;
@@ -614,21 +719,22 @@ async fn bootstrap_creates_the_first_account_once() {
     let dir = tempfile::tempdir().unwrap();
     let url = format!("sqlite://{}", dir.path().join("boot.db").display());
     let db = state::connect(&url).await.unwrap();
+    let credentials = services::accounts::BootstrapCredentials {
+        email: "owner@example.com".into(),
+        password: "bricks-bricks".into(),
+        name: "Owner".into(),
+    };
 
-    std::env::set_var("BOOTSTRAP_EMAIL", "owner@example.com");
-    std::env::set_var("BOOTSTRAP_PASSWORD", "bricks-bricks");
-    std::env::set_var("BOOTSTRAP_NAME", "Owner");
-
-    services::accounts::bootstrap(&db).await.unwrap();
+    services::accounts::bootstrap(&db, Some(&credentials))
+        .await
+        .unwrap();
     assert_eq!(services::accounts::count_users(&db).await.unwrap(), 1);
 
     // Running again must not create a duplicate (or fail on the unique index).
-    services::accounts::bootstrap(&db).await.unwrap();
+    services::accounts::bootstrap(&db, Some(&credentials))
+        .await
+        .unwrap();
     assert_eq!(services::accounts::count_users(&db).await.unwrap(), 1);
-
-    std::env::remove_var("BOOTSTRAP_EMAIL");
-    std::env::remove_var("BOOTSTRAP_PASSWORD");
-    std::env::remove_var("BOOTSTRAP_NAME");
 }
 
 // --------------------------------------------------------------- BrickLink

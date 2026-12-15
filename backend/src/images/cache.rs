@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 use crate::error::{ApiResult, ServiceError};
 use crate::repositories::images as repo;
 
-use super::{image_key, Kind, Sources};
+use super::{Kind, Sources, image_key, normalize_image_key};
 
 /// A stored image, ready to serve.
 pub struct StoredImage {
@@ -18,6 +18,9 @@ pub async fn read(
     kind: Kind,
     key: &str,
 ) -> ApiResult<Option<Option<StoredImage>>> {
+    if normalize_image_key(kind, key).is_none() {
+        return Ok(None);
+    }
     let id = image_key(kind, key);
     let row = repo::read_image(pool, &id).await?;
 
@@ -44,6 +47,9 @@ pub async fn fetch_and_store(
     kind: Kind,
     key: &str,
 ) -> ApiResult<Option<StoredImage>> {
+    if normalize_image_key(kind, key).is_none() {
+        return Ok(None);
+    }
     let urls = sources.urls(kind, key);
     let id = image_key(kind, key);
 
@@ -69,7 +75,7 @@ pub async fn fetch_and_store(
                     let mut bytes = Vec::new();
                     match std::io::Read::read_to_end(&mut res.into_reader(), &mut bytes) {
                         Ok(_) if !bytes.is_empty() => {
-                            return (Some((url, content_type, bytes)), None)
+                            return (Some((url, content_type, bytes)), None);
                         }
                         Ok(_) => continue,
                         Err(err) => {

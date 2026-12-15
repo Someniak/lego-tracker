@@ -6,7 +6,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 
 use crate::error::ApiResult;
-use crate::models::{CopyIn, SellIn};
+use crate::models::{CopyIn, KitId, SellIn};
 use crate::services::copies;
 use crate::session::CurrentUser;
 use crate::state::AppState;
@@ -36,7 +36,7 @@ async fn list_copies(
     let rows = copies::list_copies(
         &state.db,
         user.id,
-        q.kit_id,
+        q.kit_id.map(KitId::new),
         q.include_sold.unwrap_or(false),
         false,
     )
@@ -50,7 +50,7 @@ pub(super) async fn list_kit_copies(
     Path(id): Path<i64>,
 ) -> ApiResult<impl IntoResponse> {
     // Includes sold copies: the kit detail screen is the ledger for that set.
-    let rows = copies::list_copies(&state.db, user.id, Some(id), true, false).await?;
+    let rows = copies::list_copies(&state.db, user.id, Some(KitId::new(id)), true, false).await?;
     Ok(Json(rows))
 }
 
@@ -68,7 +68,7 @@ pub(super) async fn create_copy(
     Path(kit_id): Path<i64>,
     Json(input): Json<CopyIn>,
 ) -> ApiResult<impl IntoResponse> {
-    let copy = copies::create_copy(&state.db, user.id, kit_id, input).await?;
+    let copy = copies::create_copy(&state.db, user.id, KitId::new(kit_id), input).await?;
     Ok((StatusCode::CREATED, Json(copy)))
 }
 

@@ -1,8 +1,8 @@
 //! Public Brickset catalog provider — the keyless fallback.
 use super::pacing::Pacer;
 use crate::error::ApiResult;
-use crate::integrations::brickset_page::{SetPage, Source};
 use crate::integrations::CatalogProvider;
+use crate::integrations::brickset_page::{SetPage, Source};
 
 /// The public Brickset page, kept as the keyless catalog fallback.
 impl CatalogProvider for Source {

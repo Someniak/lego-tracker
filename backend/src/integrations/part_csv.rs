@@ -22,6 +22,7 @@
 //! `003383,"Sticker Sheet for Sets 618-1, 628-2",58,Plastic`, and a naive split
 //! silently shifts every later column.
 use crate::error::{ApiResult, ServiceError};
+use std::borrow::Cow;
 use std::io::Read;
 
 /// Rebrickable's public parts list. Keyless: no account, no API key.
@@ -174,9 +175,18 @@ pub fn lookup(csv: &str, wanted: &str) -> Option<PartRecord> {
     let mut lines = csv.lines();
     let columns = Columns::from_header(lines.next().unwrap_or_default());
 
-    lines
-        .filter_map(|line| parse_row(line, &columns))
-        .find(|row| row.part_number == wanted)
+    lines.find_map(|line| {
+        let (number, name, material) = row_fields(line, &columns);
+        let number = number?;
+        if number.trim() != wanted {
+            return None;
+        }
+        Some(PartRecord {
+            part_number: number.trim().to_string(),
+            name: name?.trim().to_string(),
+            material: material.map(Cow::into_owned).unwrap_or_default(),
+        })
+    })
 }
 
 /// Column positions, taken from the header rather than hard-coded, so a
@@ -204,40 +214,121 @@ impl Columns {
     }
 }
 
-/// Parse one CSV line, honouring double-quoted fields.
-fn parse_row(line: &str, columns: &Columns) -> Option<PartRecord> {
-    let fields = split_csv(line);
-    Some(PartRecord {
-        part_number: fields.get(columns.number)?.trim().to_string(),
-        name: fields.get(columns.name)?.trim().to_string(),
-        material: fields.get(columns.material).cloned().unwrap_or_default(),
-    })
-}
+/// Not yet materialised fields for one CSV line, borrowed from the input.
+type RowFields<'a> = (
+    Option<Cow<'a, str>>,
+    Option<Cow<'a, str>>,
+    Option<Cow<'a, str>>,
+);
 
-/// Split a CSV line into fields, honouring `"quoted, fields"` and `""` escapes.
-fn split_csv(line: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut field = String::new();
-    let mut quoted = false;
-    let mut chars = line.chars().peekable();
+/// Read only the three columns the lookup needs, without allocating per row
+/// unless a quoted field actually contains an escaped quote.
+fn row_fields<'a>(line: &'a str, columns: &Columns) -> RowFields<'a> {
+    let mut fields = Fields::new(line);
+    let max = columns.number.max(columns.name).max(columns.material);
+    let mut number = None;
+    let mut name = None;
+    let mut material = None;
 
-    while let Some(c) = chars.next() {
-        match c {
-            '"' if quoted => {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    field.push('"');
-                } else {
-                    quoted = false;
-                }
-            }
-            '"' if field.is_empty() => quoted = true,
-            ',' if !quoted => out.push(std::mem::take(&mut field)),
-            other => field.push(other),
+    for index in 0..=max {
+        let Some(field) = fields.next() else {
+            break;
+        };
+        if index == columns.number {
+            number = Some(field);
+        } else if index == columns.name {
+            name = Some(field);
+        } else if index == columns.material {
+            material = Some(field);
         }
     }
-    out.push(field);
-    out
+    (number, name, material)
+}
+
+/// Streaming CSV field iterator: honours `"quoted, fields"` and `""` escapes,
+/// borrowing unquoted and escape-free quoted fields straight from the line.
+struct Fields<'a> {
+    rest: &'a str,
+    done: bool,
+}
+
+impl<'a> Fields<'a> {
+    fn new(line: &'a str) -> Self {
+        Self {
+            rest: line,
+            done: false,
+        }
+    }
+}
+
+impl<'a> Iterator for Fields<'a> {
+    type Item = Cow<'a, str>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        let input = self.rest;
+        let Some(after_open) = input.strip_prefix('"') else {
+            return Some(match input.find(',') {
+                Some(pos) => {
+                    self.rest = &input[pos + 1..];
+                    Cow::Borrowed(&input[..pos])
+                }
+                None => {
+                    self.rest = "";
+                    self.done = true;
+                    Cow::Borrowed(input)
+                }
+            });
+        };
+
+        let mut escaped: Option<String> = None;
+        let mut segment_start = 0;
+        let utf8 = after_open.as_bytes();
+        let mut index = 0;
+        while index < utf8.len() {
+            if utf8[index] == b'"' {
+                if utf8.get(index + 1) == Some(&b'"') {
+                    let out =
+                        escaped.get_or_insert_with(|| String::with_capacity(after_open.len()));
+                    out.push_str(&after_open[segment_start..index]);
+                    out.push('"');
+                    index += 2;
+                    segment_start = index;
+                    continue;
+                }
+                let value = match escaped {
+                    Some(mut out) => {
+                        out.push_str(&after_open[segment_start..index]);
+                        Cow::Owned(out)
+                    }
+                    None => Cow::Borrowed(&after_open[..index]),
+                };
+                let tail = &after_open[index + 1..];
+                if let Some(rest) = tail.strip_prefix(',') {
+                    self.rest = rest;
+                } else {
+                    self.rest = "";
+                    self.done = true;
+                }
+                return Some(value);
+            }
+            index += 1;
+        }
+
+        // Unterminated quote: keep what is left as the final field.
+        let value = match escaped {
+            Some(mut out) => {
+                out.push_str(&after_open[segment_start..]);
+                Cow::Owned(out)
+            }
+            None => Cow::Borrowed(after_open),
+        };
+        self.rest = "";
+        self.done = true;
+        Some(value)
+    }
 }
 
 /// Validate a part number before it is used in a lookup.

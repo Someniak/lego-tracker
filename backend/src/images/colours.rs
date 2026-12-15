@@ -1,4 +1,5 @@
 //! Complete Rebrickable/LDraw colour table (static data).
+use std::borrow::Cow;
 
 /// Resolve a colour **name** to a Rebrickable/LDraw colour id.
 ///
@@ -18,15 +19,27 @@
 /// whitespace, and treats `grey` as `gray` — collectors write both, and a silent
 /// miss on "Light Bluish Grey" would be a worse bug than a slightly loose match.
 pub fn colour_id(name: &str) -> Option<&'static str> {
-    // "grey" is the same colour as "gray", and collectors spell it both ways.
-    let normalised = name.trim().to_ascii_lowercase().replace("grey", "gray");
-    if normalised.is_empty() {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
         return None;
     }
+    // "grey" is the same colour as "gray", and collectors spell it both ways.
+    // Borrow when the input is already lowercase so the common path allocates
+    // nothing.
+    let lower: Cow<'_, str> = if trimmed.bytes().any(|b| b.is_ascii_uppercase()) {
+        Cow::Owned(trimmed.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(trimmed)
+    };
+    let normalised: Cow<'_, str> = if lower.contains("grey") {
+        Cow::Owned(lower.replace("grey", "gray"))
+    } else {
+        lower
+    };
     COLOURS
-        .iter()
-        .find(|(colour, _)| *colour == normalised)
-        .map(|(_, id)| *id)
+        .binary_search_by(|(colour, _)| (*colour).cmp(normalised.as_ref()))
+        .ok()
+        .map(|index| COLOURS[index].1)
 }
 
 /// `(lowercase name, Rebrickable colour id)` — the complete Rebrickable colour

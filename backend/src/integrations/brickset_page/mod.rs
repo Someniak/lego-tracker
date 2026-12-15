@@ -8,6 +8,6 @@ mod model;
 mod parse;
 mod source;
 
-pub use model::{normalize_set_number, SetPage, BROWSER_UA};
+pub use model::{BROWSER_UA, SetPage, normalize_set_number};
 pub use parse::{parse_eur_cents, parse_labelled_eur, parse_set_page};
-pub use source::{fetch_set_page, Source};
+pub use source::{Source, fetch_set_page};

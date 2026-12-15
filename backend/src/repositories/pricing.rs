@@ -3,6 +3,7 @@ use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
 use crate::integrations::price_pages::Quote;
+use crate::models::OwnerId;
 
 /// A kit row plus its owned-copy counts: the collection data pricing needs.
 #[derive(sqlx::FromRow)]
@@ -40,19 +41,22 @@ SELECT k.id, k.set_number, k.name, k.theme, k.retail_price_cents,
   ) agg ON agg.kit_id = k.id
 "#;
 
-pub async fn list_price_kits(pool: &SqlitePool, owner_id: i64) -> ApiResult<Vec<PriceKitRow>> {
+pub async fn list_price_kits(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<Vec<PriceKitRow>> {
     let sql = format!(
         "{PRICE_KIT_SELECT} \
          WHERE k.owner_id = ? AND k.is_deleted = 0 \
          ORDER BY k.set_number COLLATE NOCASE ASC"
     );
-    let rows = sqlx::query_as(&sql).bind(owner_id).fetch_all(pool).await?;
+    let rows = sqlx::query_as(&sql)
+        .bind(owner_id.get())
+        .fetch_all(pool)
+        .await?;
     Ok(rows)
 }
 
 pub async fn find_price_kit(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     raw_set_number: &str,
     normalized: &str,
 ) -> ApiResult<Option<PriceKitRow>> {
@@ -62,7 +66,7 @@ pub async fn find_price_kit(
            AND k.set_number IN (?, ?)"
     );
     let row = sqlx::query_as(&sql)
-        .bind(owner_id)
+        .bind(owner_id.get())
         .bind(raw_set_number.trim())
         .bind(normalized)
         .fetch_optional(pool)
@@ -70,13 +74,16 @@ pub async fn find_price_kit(
     Ok(row)
 }
 
-pub async fn list_owned_set_numbers(pool: &SqlitePool, owner_id: i64) -> ApiResult<Vec<String>> {
+pub async fn list_owned_set_numbers(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+) -> ApiResult<Vec<String>> {
     let numbers: Vec<String> = sqlx::query_scalar(
         "SELECT set_number FROM kits
           WHERE owner_id = ? AND is_deleted = 0
           ORDER BY set_number COLLATE NOCASE ASC",
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .fetch_all(pool)
     .await?;
     Ok(numbers)

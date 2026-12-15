@@ -1,7 +1,7 @@
 //! Public price parser and aggregation tests.
 use lego_tracker::integrations::price_pages::{
-    bare_set_number, collapse_markup, mean_cents, parse_bricklink, parse_brickowl,
-    parse_euro_cents, slugify, Quote, SourceId, SourceValue,
+    Quote, SourceId, SourceValue, bare_set_number, collapse_markup, mean_cents, parse_bricklink,
+    parse_brickowl, parse_euro_cents, slugify,
 };
 
 #[test]

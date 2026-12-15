@@ -1,7 +1,7 @@
 //! Public Brickset set-page fetcher.
 use crate::error::{ApiResult, ServiceError};
 
-use super::{normalize_set_number, parse_set_page, SetPage, BROWSER_UA};
+use super::{BROWSER_UA, SetPage, normalize_set_number, parse_set_page};
 
 /// Brickset's public set page. No key, no auth, no query parameters.
 const BASE_URL: &str = "https://brickset.com/sets";

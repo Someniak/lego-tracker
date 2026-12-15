@@ -7,8 +7,8 @@ use crate::error::{ApiResult, ServiceError};
 use crate::repositories::bricklink_cache;
 
 use super::parse::{
-    build_set_info, http_status_for, parse_envelope, upstream_error, validate_set_number, SetItem,
-    SetSubset,
+    SetItem, SetSubset, build_set_info, http_status_for, parse_envelope, upstream_error,
+    validate_set_number,
 };
 
 /// BrickLink's base URL for the Store API, version 1.

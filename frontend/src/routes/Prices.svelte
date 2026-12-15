@@ -84,10 +84,14 @@
     if (scanning || scanningAll) return;
     scanning = row.set_number;
     try {
-      await api.post<PriceRow>(
+      const updated = await api.post<PriceRow>(
         `/pricing/${encodeURIComponent(row.set_number)}/refresh`,
       );
-      flash(`Rescanned ${row.set_number}.`);
+      if (updated.refused_sources.length > 0) {
+        flash(`Rescanned ${row.set_number} — ${refusedLine(updated.refused_sources)}.`, "err");
+      } else {
+        flash(`Rescanned ${row.set_number}.`);
+      }
       await load();
     } catch (err) {
       flash(err instanceof ApiError ? err.message : "That rescan failed.", "err");

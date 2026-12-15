@@ -6,13 +6,13 @@
 //! supplies catalog facts.
 use std::time::Duration;
 
-use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-use serde_json::{json, Value};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use serde_json::{Value, json};
 
-use super::pacing::Pacer;
 use super::CatalogProvider;
+use super::pacing::Pacer;
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::brickset_page::{normalize_set_number, SetPage};
+use crate::integrations::brickset_page::{SetPage, normalize_set_number};
 
 const DEFAULT_BASE_URL: &str = "https://brickset.com/api/v3.asmx";
 const BASE_URL_ENV: &str = "BRICKSET_API_BASE_URL";

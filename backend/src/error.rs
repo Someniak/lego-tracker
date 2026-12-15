@@ -1,3 +1,4 @@
+use axum::Json;
 /** Domain error type + the consistent JSON error envelope.
  *
  * Every non-2xx response leaves the API as the same shape the SPA's fetch
@@ -12,7 +13,6 @@
  */
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde::Serialize;
 
 #[derive(Debug, thiserror::Error)]
@@ -114,11 +114,9 @@ struct ErrorEnvelope {
 impl IntoResponse for ServiceError {
     fn into_response(self) -> Response {
         let status = self.status();
-        // A 500 the client can do nothing about: the log carries the detail, the
-        // body carries a code. Everything below 500 is a real, actionable answer.
-        if status == StatusCode::INTERNAL_SERVER_ERROR {
-            tracing::error!(message = %self.message(), "request failed");
-        }
+        // Internal failures are logged where the underlying cause is still
+        // available (e.g. `From<sqlx::Error>`); this layer only shapes the
+        // client-facing envelope and must not log the same error twice.
         let body = ErrorEnvelope {
             error: ErrorBody {
                 code: self.code().to_string(),

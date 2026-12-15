@@ -24,7 +24,12 @@ impl Pacer {
         if self.gap.is_zero() {
             return;
         }
-        let mut last = self.last.lock().expect("pacer mutex poisoned");
+        // A panic in another caller must not poison pacing for the whole
+        // process; the cached instant is still a valid `Option<Instant>`.
+        let mut last = self
+            .last
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(prev) = *last {
             let elapsed = prev.elapsed();
             if elapsed < self.gap {

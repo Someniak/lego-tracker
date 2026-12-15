@@ -3,11 +3,11 @@
  * A copy is where money actually lives — purchase price, appraised value, sale
  * price. Kits carry the set's own facts so those are never retyped per box.
  */
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::models::{CopyIn, CopyOut, SellIn};
+use crate::models::{CopyIn, CopyOut, KitId, OwnerId, SellIn};
 use crate::repositories::copies as repo;
 
 /// Conditions the schema accepts. Kept as a list so a typo is a 400 instead of a
@@ -18,21 +18,40 @@ pub const CONDITIONS: [&str; 4] = ["sealed", "complete", "built", "incomplete"];
 /// `include_sold` decides whether the sold ledger rides along.
 pub async fn list_copies(
     pool: &SqlitePool,
-    owner_id: i64,
-    kit_id: Option<i64>,
+    owner_id: OwnerId,
+    kit_id: Option<KitId>,
     include_sold: bool,
     include_removed: bool,
 ) -> ApiResult<Vec<CopyOut>> {
     repo::list_copies(pool, owner_id, kit_id, include_sold, include_removed).await
 }
 
-pub async fn get_copy(pool: &SqlitePool, owner_id: i64, copy_id: i64) -> ApiResult<CopyOut> {
+pub async fn get_copy(pool: &SqlitePool, owner_id: OwnerId, copy_id: i64) -> ApiResult<CopyOut> {
     repo::find_copy(pool, owner_id, copy_id)
         .await?
         .ok_or_else(|| ServiceError::not_found("copy_not_found", "No such copy."))
 }
 
-fn validate_copy(input: &CopyIn) -> ApiResult<()> {
+fn normalize_optional_date(value: Option<String>, code: &str) -> ApiResult<Option<String>> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let valid = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").is_ok()
+        || chrono::DateTime::parse_from_rfc3339(trimmed).is_ok();
+    if !valid {
+        return Err(ServiceError::bad_request(
+            code,
+            "Use a date like 2024-05-01.",
+        ));
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
+fn validate_copy(mut input: CopyIn) -> ApiResult<CopyIn> {
     if input.quantity < 1 {
         return Err(ServiceError::bad_request(
             "invalid_quantity",
@@ -59,12 +78,13 @@ fn validate_copy(input: &CopyIn) -> ApiResult<()> {
             format!("Unknown condition \"{}\".", input.condition),
         ));
     }
-    Ok(())
+    input.purchase_date = normalize_optional_date(input.purchase_date, "invalid_purchase_date")?;
+    Ok(input)
 }
 
 /// The kit must exist and belong to the caller — checked here rather than via a
 /// foreign key alone, so a copy can never be hung on someone else's kit.
-async fn assert_kit_owned(pool: &SqlitePool, owner_id: i64, kit_id: i64) -> ApiResult<()> {
+async fn assert_kit_owned(pool: &SqlitePool, owner_id: OwnerId, kit_id: KitId) -> ApiResult<()> {
     if !repo::kit_exists(pool, owner_id, kit_id).await? {
         return Err(ServiceError::not_found("kit_not_found", "No such kit."));
     }
@@ -73,11 +93,11 @@ async fn assert_kit_owned(pool: &SqlitePool, owner_id: i64, kit_id: i64) -> ApiR
 
 pub async fn create_copy(
     pool: &SqlitePool,
-    owner_id: i64,
-    kit_id: i64,
+    owner_id: OwnerId,
+    kit_id: KitId,
     input: CopyIn,
 ) -> ApiResult<CopyOut> {
-    validate_copy(&input)?;
+    let input = validate_copy(input)?;
     assert_kit_owned(pool, owner_id, kit_id).await?;
 
     let now = Utc::now().to_rfc3339();
@@ -87,11 +107,11 @@ pub async fn create_copy(
 
 pub async fn update_copy(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     copy_id: i64,
     input: CopyIn,
 ) -> ApiResult<CopyOut> {
-    validate_copy(&input)?;
+    let input = validate_copy(input)?;
 
     let now = Utc::now().to_rfc3339();
     let affected = repo::update_copy(pool, owner_id, copy_id, &input, &now).await?;
@@ -105,7 +125,7 @@ pub async fn update_copy(
 /// ledger is the point of keeping it.
 pub async fn sell_copy(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     copy_id: i64,
     input: SellIn,
 ) -> ApiResult<CopyOut> {
@@ -115,9 +135,7 @@ pub async fn sell_copy(
             "A sale price cannot be negative.",
         ));
     }
-    let sold_at = input
-        .sold_at
-        .filter(|s| !s.is_empty())
+    let sold_at = normalize_optional_date(input.sold_at, "invalid_sold_at")?
         .unwrap_or_else(|| Utc::now().to_rfc3339());
 
     let now = Utc::now().to_rfc3339();
@@ -143,7 +161,7 @@ pub async fn sell_copy(
 }
 
 /// Undo a sale: the copy returns to the live collection.
-pub async fn unsell_copy(pool: &SqlitePool, owner_id: i64, copy_id: i64) -> ApiResult<CopyOut> {
+pub async fn unsell_copy(pool: &SqlitePool, owner_id: OwnerId, copy_id: i64) -> ApiResult<CopyOut> {
     let now = Utc::now().to_rfc3339();
     let affected = repo::mark_unsold(pool, owner_id, copy_id, &now).await?;
     if affected == 0 {
@@ -155,7 +173,7 @@ pub async fn unsell_copy(pool: &SqlitePool, owner_id: i64, copy_id: i64) -> ApiR
     get_copy(pool, owner_id, copy_id).await
 }
 
-pub async fn delete_copy(pool: &SqlitePool, owner_id: i64, copy_id: i64) -> ApiResult<()> {
+pub async fn delete_copy(pool: &SqlitePool, owner_id: OwnerId, copy_id: i64) -> ApiResult<()> {
     let now = Utc::now().to_rfc3339();
     let affected = repo::soft_delete_copy(pool, owner_id, copy_id, &now).await?;
     if affected == 0 {

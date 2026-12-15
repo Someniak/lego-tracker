@@ -253,6 +253,8 @@ export type PriceRow = {
   is_stale: boolean;
   /** False when this set has no cached catalog page at all. */
   has_price: boolean;
+  /** Sources that refused during an explicit refresh of this set. */
+  refused_sources: RefusedSource[];
 };
 
 /** What the collection would fetch at today's prices, in cents. */

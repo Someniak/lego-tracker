@@ -9,6 +9,7 @@ use super::store::store_quote;
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::brickset_page as catalog;
 use crate::integrations::price_pages::{Quote, SourceId, Sources};
+use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
 
 /// Re-ask the price sources for one set and answer the row it now produces.
@@ -19,7 +20,7 @@ use crate::repositories::pricing as repo;
 pub async fn refresh(
     pool: &SqlitePool,
     sources: &Sources,
-    owner_id: i64,
+    owner_id: OwnerId,
     set_number: &str,
 ) -> ApiResult<PriceRow> {
     let (row, _refused) = refresh_tracked(pool, sources, owner_id, set_number).await?;
@@ -34,7 +35,7 @@ pub async fn refresh(
 async fn refresh_tracked(
     pool: &SqlitePool,
     sources: &Sources,
-    owner_id: i64,
+    owner_id: OwnerId,
     set_number: &str,
 ) -> ApiResult<(PriceRow, Vec<SourceId>)> {
     let normalized = catalog::normalize_set_number(set_number).ok_or_else(|| {
@@ -56,14 +57,16 @@ async fn refresh_tracked(
 
     // The name is what BrickOwl's URL is built from, so it has to come from the
     // kit rather than the request.
-    let (quote, refused) = ask_every_source(sources, &normalized, &kit.name)?;
+    let (quote, refused) = ask_every_source(sources, &normalized, &kit.name).await?;
     let fetched_at = store_quote(pool, &normalized, &quote).await?;
 
-    let row = row_from(
+    let mut row = row_from(
         kit,
         Some(&CachedQuote { quote, fetched_at }),
         chrono::Utc::now(),
     );
+    row.refused_sources =
+        refused_sources(refused.iter().map(|id| (*id, 1usize)).collect::<Vec<_>>());
     Ok((row, refused))
 }
 
@@ -73,7 +76,26 @@ async fn refresh_tracked(
 /// this is the one a rescan uses, because a rescan is the path that can actually
 /// get the app rate-limited. It also reports which sources refused, so a run can
 /// say that a mean was taken over fewer figures than expected.
-fn ask_every_source(
+///
+/// The provider calls are blocking (`ureq` + `thread::sleep`), so the whole loop
+/// runs on the blocking pool rather than parking a tokio worker mid-handler.
+async fn ask_every_source(
+    sources: &Sources,
+    normalized: &str,
+    name: &str,
+) -> ApiResult<(Quote, Vec<SourceId>)> {
+    let sources = sources.clone();
+    let normalized = normalized.to_string();
+    let name = name.to_string();
+    tokio::task::spawn_blocking(move || ask_every_source_blocking(&sources, &normalized, &name))
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, "price source task panicked");
+            ServiceError::Internal("The price lookup failed.".into())
+        })?
+}
+
+fn ask_every_source_blocking(
     sources: &Sources,
     normalized: &str,
     name: &str,
@@ -154,7 +176,7 @@ const SOURCE_GAP: std::time::Duration = std::time::Duration::from_millis(250);
 pub async fn refresh_all(
     pool: &SqlitePool,
     sources: &Sources,
-    owner_id: i64,
+    owner_id: OwnerId,
 ) -> ApiResult<RescanReport> {
     let numbers: Vec<String> = repo::list_owned_set_numbers(pool, owner_id).await?;
 

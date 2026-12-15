@@ -7,13 +7,13 @@ use chrono::{Datelike, Utc};
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::models::{KitIn, KitOut};
+use crate::models::{KitId, KitIn, KitOut, OwnerId};
 use crate::repositories::kits as repo;
 
 /// Kits the user still lists. Soft-deleted kits never appear.
 pub async fn list_kits(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     search: Option<&str>,
     theme: Option<&str>,
     sort: &str,
@@ -21,14 +21,14 @@ pub async fn list_kits(
     repo::list_kits(pool, owner_id, search, theme, sort).await
 }
 
-pub async fn get_kit(pool: &SqlitePool, owner_id: i64, kit_id: i64) -> ApiResult<KitOut> {
+pub async fn get_kit(pool: &SqlitePool, owner_id: OwnerId, kit_id: KitId) -> ApiResult<KitOut> {
     repo::find_kit(pool, owner_id, kit_id)
         .await?
         .ok_or_else(|| ServiceError::not_found("kit_not_found", "No such kit."))
 }
 
 /// Every distinct theme in the user's catalog, for the filter pills.
-pub async fn list_themes(pool: &SqlitePool, owner_id: i64) -> ApiResult<Vec<String>> {
+pub async fn list_themes(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<Vec<String>> {
     repo::list_themes(pool, owner_id).await
 }
 
@@ -76,7 +76,7 @@ fn validate_kit(input: &KitIn) -> ApiResult<()> {
     Ok(())
 }
 
-pub async fn create_kit(pool: &SqlitePool, owner_id: i64, input: KitIn) -> ApiResult<KitOut> {
+pub async fn create_kit(pool: &SqlitePool, owner_id: OwnerId, input: KitIn) -> ApiResult<KitOut> {
     validate_kit(&input)?;
     let set_number = validate_set_number(&input.set_number)?;
 
@@ -99,15 +99,15 @@ pub async fn create_kit(pool: &SqlitePool, owner_id: i64, input: KitIn) -> ApiRe
 
 pub async fn update_kit(
     pool: &SqlitePool,
-    owner_id: i64,
-    kit_id: i64,
+    owner_id: OwnerId,
+    kit_id: KitId,
     input: KitIn,
 ) -> ApiResult<KitOut> {
     validate_kit(&input)?;
     let set_number = validate_set_number(&input.set_number)?;
 
     // A set number may be corrected, but not onto one that is already listed.
-    if repo::find_other_id_by_set_number(pool, owner_id, &set_number, kit_id)
+    if repo::find_other_id_by_set_number(pool, owner_id, &set_number, kit_id.get())
         .await?
         .is_some()
     {
@@ -128,7 +128,7 @@ pub async fn update_kit(
 /// Soft delete: the row stays, so the sold ledger and any past total remain
 /// readable. Copies are not cascaded — they stop counting because their kit is
 /// gone from every read.
-pub async fn delete_kit(pool: &SqlitePool, owner_id: i64, kit_id: i64) -> ApiResult<()> {
+pub async fn delete_kit(pool: &SqlitePool, owner_id: OwnerId, kit_id: KitId) -> ApiResult<()> {
     let now = Utc::now().to_rfc3339();
     let affected = repo::soft_delete_kit(pool, owner_id, kit_id, &now).await?;
     if affected == 0 {

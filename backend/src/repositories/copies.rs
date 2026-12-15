@@ -2,7 +2,7 @@
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
-use crate::models::{CopyIn, CopyOut, CopyRow};
+use crate::models::{CopyIn, CopyOut, CopyRow, KitId, OwnerId};
 
 const COPY_SELECT: &str = r#"
 SELECT c.id, c.kit_id, c.condition, c.quantity, c.purchase_price_cents,
@@ -68,8 +68,8 @@ impl From<CopyOutRow> for CopyOut {
 
 pub async fn list_copies(
     pool: &SqlitePool,
-    owner_id: i64,
-    kit_id: Option<i64>,
+    owner_id: OwnerId,
+    kit_id: Option<KitId>,
     include_sold: bool,
     include_removed: bool,
 ) -> ApiResult<Vec<CopyOut>> {
@@ -81,10 +81,11 @@ pub async fn list_copies(
             AND (? = 1 OR c.is_deleted = 0) \
           ORDER BY c.sold_at IS NOT NULL, c.created_at DESC, c.id DESC"
     );
+    let kit_filter = kit_id.map(KitId::get);
     let rows: Vec<CopyOutRow> = sqlx::query_as(&sql)
-        .bind(owner_id)
-        .bind(kit_id)
-        .bind(kit_id)
+        .bind(owner_id.get())
+        .bind(kit_filter)
+        .bind(kit_filter)
         .bind(include_sold as i64)
         .bind(include_removed as i64)
         .fetch_all(pool)
@@ -94,23 +95,23 @@ pub async fn list_copies(
 
 pub async fn find_copy(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     copy_id: i64,
 ) -> ApiResult<Option<CopyOut>> {
     let sql = format!("{COPY_SELECT} WHERE c.owner_id = ? AND c.id = ? AND c.is_deleted = 0");
     let row: Option<CopyOutRow> = sqlx::query_as(&sql)
-        .bind(owner_id)
+        .bind(owner_id.get())
         .bind(copy_id)
         .fetch_optional(pool)
         .await?;
     Ok(row.map(CopyOut::from))
 }
 
-pub async fn kit_exists(pool: &SqlitePool, owner_id: i64, kit_id: i64) -> ApiResult<bool> {
+pub async fn kit_exists(pool: &SqlitePool, owner_id: OwnerId, kit_id: KitId) -> ApiResult<bool> {
     let found: Option<(i64,)> =
         sqlx::query_as("SELECT id FROM kits WHERE id = ? AND owner_id = ? AND is_deleted = 0")
-            .bind(kit_id)
-            .bind(owner_id)
+            .bind(kit_id.get())
+            .bind(owner_id.get())
             .fetch_optional(pool)
             .await?;
     Ok(found.is_some())
@@ -118,8 +119,8 @@ pub async fn kit_exists(pool: &SqlitePool, owner_id: i64, kit_id: i64) -> ApiRes
 
 pub async fn insert_copy(
     pool: &SqlitePool,
-    owner_id: i64,
-    kit_id: i64,
+    owner_id: OwnerId,
+    kit_id: KitId,
     input: &CopyIn,
     now: &str,
 ) -> ApiResult<i64> {
@@ -130,8 +131,8 @@ pub async fn insert_copy(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id",
     )
-    .bind(kit_id)
-    .bind(owner_id)
+    .bind(kit_id.get())
+    .bind(owner_id.get())
     .bind(&input.condition)
     .bind(input.quantity)
     .bind(input.purchase_price_cents)
@@ -148,7 +149,7 @@ pub async fn insert_copy(
 
 pub async fn update_copy(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     copy_id: i64,
     input: &CopyIn,
     now: &str,
@@ -168,7 +169,7 @@ pub async fn update_copy(
     .bind(input.notes.trim())
     .bind(now)
     .bind(copy_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();
@@ -177,7 +178,7 @@ pub async fn update_copy(
 
 pub async fn mark_sold(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     copy_id: i64,
     sold_at: &str,
     sold_price_cents: i64,
@@ -191,7 +192,7 @@ pub async fn mark_sold(
     .bind(sold_price_cents)
     .bind(now)
     .bind(copy_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();
@@ -200,14 +201,14 @@ pub async fn mark_sold(
 
 pub async fn find_sold_at(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     copy_id: i64,
 ) -> ApiResult<Option<Option<String>>> {
     let row: Option<(Option<String>,)> = sqlx::query_as(
         "SELECT sold_at FROM copies WHERE id = ? AND owner_id = ? AND is_deleted = 0",
     )
     .bind(copy_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
     .fetch_optional(pool)
     .await?;
     Ok(row.map(|(sold_at,)| sold_at))
@@ -215,7 +216,7 @@ pub async fn find_sold_at(
 
 pub async fn mark_unsold(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     copy_id: i64,
     now: &str,
 ) -> ApiResult<u64> {
@@ -225,7 +226,7 @@ pub async fn mark_unsold(
     )
     .bind(now)
     .bind(copy_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();
@@ -234,7 +235,7 @@ pub async fn mark_unsold(
 
 pub async fn soft_delete_copy(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     copy_id: i64,
     now: &str,
 ) -> ApiResult<u64> {
@@ -244,7 +245,7 @@ pub async fn soft_delete_copy(
     )
     .bind(now)
     .bind(copy_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();

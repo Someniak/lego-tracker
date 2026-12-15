@@ -5,4 +5,4 @@
 mod builder;
 pub mod render;
 
-pub use builder::{build, Export};
+pub use builder::{Export, build};

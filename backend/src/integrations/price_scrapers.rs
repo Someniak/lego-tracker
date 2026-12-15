@@ -6,12 +6,12 @@
 //! only sees one source's `Quote` and its refusal.
 use std::time::Duration;
 
-use super::pacing::Pacer;
 use super::PriceProvider;
+use super::pacing::Pacer;
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::price_pages::{
-    bare_set_number, map_transport, parse_bricklink, parse_brickowl, slugify, Quote, SourceId,
-    BROWSER_UA,
+    BROWSER_UA, Quote, SourceId, bare_set_number, map_transport, parse_bricklink, parse_brickowl,
+    slugify,
 };
 
 fn get(base_gap: &Pacer, url: &str, accept: &str) -> ApiResult<String> {

@@ -2,7 +2,7 @@
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
-use crate::models::{KitIn, KitOut, KitRow};
+use crate::models::{KitId, KitIn, KitOut, KitRow, OwnerId};
 
 /// The aggregates every kit read needs, written once because the collection
 /// screen, the kit detail and the storage overview must agree on what "owned"
@@ -90,7 +90,7 @@ impl From<KitOutRow> for KitOut {
 
 pub async fn list_kits(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     search: Option<&str>,
     theme: Option<&str>,
     sort: &str,
@@ -108,21 +108,25 @@ pub async fn list_kits(
     let sql = format!(
         "{KIT_SELECT} \
           WHERE k.owner_id = ? AND k.is_deleted = 0 \
-            AND (? IS NULL OR k.set_number LIKE '%' || ? || '%' \
-                 OR k.name LIKE '%' || ? || '%' OR k.theme LIKE '%' || ? || '%') \
+            AND (? IS NULL OR k.set_number LIKE '%' || ? || '%' ESCAPE '\\' \
+                 OR k.name LIKE '%' || ? || '%' ESCAPE '\\' \
+                 OR k.theme LIKE '%' || ? || '%' ESCAPE '\\') \
             AND (? IS NULL OR k.theme = ?) \
           ORDER BY {order}"
     );
 
-    let search = search.map(str::trim).filter(|s| !s.is_empty());
+    let search = search
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(super::escape_like);
     let theme = theme.map(str::trim).filter(|s| !s.is_empty());
 
     let rows: Vec<KitOutRow> = sqlx::query_as(&sql)
-        .bind(owner_id)
-        .bind(search)
-        .bind(search)
-        .bind(search)
-        .bind(search)
+        .bind(owner_id.get())
+        .bind(search.as_deref())
+        .bind(search.as_deref())
+        .bind(search.as_deref())
+        .bind(search.as_deref())
         .bind(theme)
         .bind(theme)
         .fetch_all(pool)
@@ -131,23 +135,27 @@ pub async fn list_kits(
     Ok(rows.into_iter().map(KitOut::from).collect())
 }
 
-pub async fn find_kit(pool: &SqlitePool, owner_id: i64, kit_id: i64) -> ApiResult<Option<KitOut>> {
+pub async fn find_kit(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+    kit_id: KitId,
+) -> ApiResult<Option<KitOut>> {
     let sql = format!("{KIT_SELECT} WHERE k.owner_id = ? AND k.id = ? AND k.is_deleted = 0");
     let row: Option<KitOutRow> = sqlx::query_as(&sql)
-        .bind(owner_id)
-        .bind(kit_id)
+        .bind(owner_id.get())
+        .bind(kit_id.get())
         .fetch_optional(pool)
         .await?;
     Ok(row.map(KitOut::from))
 }
 
-pub async fn list_themes(pool: &SqlitePool, owner_id: i64) -> ApiResult<Vec<String>> {
+pub async fn list_themes(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<Vec<String>> {
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT DISTINCT theme FROM kits
           WHERE owner_id = ? AND is_deleted = 0 AND theme <> ''
           ORDER BY theme COLLATE NOCASE",
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(|(t,)| t).collect())
@@ -155,13 +163,13 @@ pub async fn list_themes(pool: &SqlitePool, owner_id: i64) -> ApiResult<Vec<Stri
 
 pub async fn find_listed_id_by_set_number(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     set_number: &str,
 ) -> ApiResult<Option<i64>> {
     let row: Option<(i64,)> = sqlx::query_as(
         "SELECT id FROM kits WHERE owner_id = ? AND set_number = ? AND is_deleted = 0",
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .bind(set_number)
     .fetch_optional(pool)
     .await?;
@@ -170,7 +178,7 @@ pub async fn find_listed_id_by_set_number(
 
 pub async fn find_other_id_by_set_number(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     set_number: &str,
     exclude_id: i64,
 ) -> ApiResult<Option<i64>> {
@@ -178,7 +186,7 @@ pub async fn find_other_id_by_set_number(
         "SELECT id FROM kits
           WHERE owner_id = ? AND set_number = ? AND is_deleted = 0 AND id <> ?",
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .bind(set_number)
     .bind(exclude_id)
     .fetch_optional(pool)
@@ -188,18 +196,18 @@ pub async fn find_other_id_by_set_number(
 
 pub async fn insert_kit(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     input: &KitIn,
     set_number: &str,
     now: &str,
-) -> ApiResult<i64> {
+) -> ApiResult<KitId> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO kits (owner_id, set_number, name, theme, release_year, piece_count,
                            minifig_count, retail_price_cents, notes, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id",
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .bind(set_number)
     .bind(input.name.trim())
     .bind(input.theme.trim())
@@ -212,13 +220,13 @@ pub async fn insert_kit(
     .bind(now)
     .fetch_one(pool)
     .await?;
-    Ok(id)
+    Ok(KitId::new(id))
 }
 
 pub async fn update_kit(
     pool: &SqlitePool,
-    owner_id: i64,
-    kit_id: i64,
+    owner_id: OwnerId,
+    kit_id: KitId,
     input: &KitIn,
     set_number: &str,
     now: &str,
@@ -238,8 +246,8 @@ pub async fn update_kit(
     .bind(input.retail_price_cents)
     .bind(input.notes.trim())
     .bind(now)
-    .bind(kit_id)
-    .bind(owner_id)
+    .bind(kit_id.get())
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();
@@ -248,8 +256,8 @@ pub async fn update_kit(
 
 pub async fn soft_delete_kit(
     pool: &SqlitePool,
-    owner_id: i64,
-    kit_id: i64,
+    owner_id: OwnerId,
+    kit_id: KitId,
     now: &str,
 ) -> ApiResult<u64> {
     let affected = sqlx::query(
@@ -257,8 +265,8 @@ pub async fn soft_delete_kit(
           WHERE id = ? AND owner_id = ? AND is_deleted = 0",
     )
     .bind(now)
-    .bind(kit_id)
-    .bind(owner_id)
+    .bind(kit_id.get())
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();

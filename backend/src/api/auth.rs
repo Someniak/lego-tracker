@@ -8,7 +8,7 @@ use axum_extra::extract::cookie::CookieJar;
 use serde_json::json;
 
 use crate::error::ApiResult;
-use crate::models::{LoginIn, RegisterIn, UserOut};
+use crate::models::{LoginIn, OwnerId, RegisterIn, UserOut};
 use crate::services::accounts;
 use crate::session::{self, CurrentUser};
 use crate::state::AppState;
@@ -35,7 +35,7 @@ async fn register(
     let user = accounts::register(&state.db, input).await?;
     // Registering logs you in: the only account that can ever register is the
     // instance's owner, so a redirect through the login form is pure friction.
-    let token = session::create_session(&state, user.id).await?;
+    let token = session::create_session(&state, OwnerId::new(user.id)).await?;
     let jar = jar.add(session::session_cookie(&state, token));
     Ok((StatusCode::CREATED, jar, Json(user)))
 }
@@ -45,8 +45,21 @@ async fn login(
     jar: CookieJar,
     Json(input): Json<LoginIn>,
 ) -> ApiResult<impl IntoResponse> {
-    let user = accounts::authenticate(&state.db, input).await?;
-    let token = session::create_session(&state, user.id).await?;
+    let email = input.email.trim().to_ascii_lowercase();
+    state.login_limiter.check(&email)?;
+    let user = match accounts::authenticate(&state.db, input).await {
+        Ok(user) => {
+            state.login_limiter.reset(&email);
+            user
+        }
+        Err(err) => {
+            if err.code() == "not_authenticated" {
+                state.login_limiter.record_failure(&email);
+            }
+            return Err(err);
+        }
+    };
+    let token = session::create_session(&state, OwnerId::new(user.id)).await?;
     let jar = jar.add(session::session_cookie(&state, token));
     Ok((jar, Json(user)))
 }
@@ -61,7 +74,7 @@ async fn logout(State(state): State<AppState>, jar: CookieJar) -> ApiResult<impl
 
 async fn me(user: CurrentUser) -> Json<UserOut> {
     Json(UserOut {
-        id: user.id,
+        id: user.id.get(),
         email: user.email,
         name: user.name,
     })

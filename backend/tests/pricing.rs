@@ -15,15 +15,16 @@
 //! test` runs these in parallel threads in one process.
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tower::ServiceExt;
 
+use lego_tracker::models::OwnerId;
 use lego_tracker::{api, catalog, services, state};
 
 // ------------------------------------------------------------------ fixtures
@@ -166,6 +167,9 @@ impl TestApp {
             images: lego_tracker::images::Sources::fixed(&fake.base_url),
             partcatalog: lego_tracker::integrations::part_csv::Source::from_env(),
             bricklink: lego_tracker::integrations::bricklink_api::BrickLink::from_env(),
+            key_locks: state::KeyedLocks::default(),
+            rescans: state::RescanGuard::default(),
+            login_limiter: state::LoginLimiter::default(),
         };
 
         Self {
@@ -468,6 +472,14 @@ async fn a_page_without_a_market_value_leaves_the_market_figures_unknown() {
     // not claim a market source for a figure it does not have.
     assert_eq!(row["has_price"], false);
     assert!(row["market_sources"].as_array().unwrap().is_empty());
+    let refused: Vec<&str> = row["refused_sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert!(refused.contains(&"brickowl"));
+    assert!(refused.contains(&"bricklink"));
 }
 
 /// Every source is asked, and the figure is the mean of what they say. Brickset
@@ -753,6 +765,34 @@ async fn a_form_lookup_does_not_create_a_price() {
     assert_eq!(page.0.retail_price_cents, Some(39_999));
 }
 
+/// A rescan blocks its blocking-pool worker on source requests and pacing
+/// sleeps, not a runtime worker: a timer on the same single-thread runtime must
+/// still fire promptly while the rescan is in flight.
+#[tokio::test(flavor = "current_thread")]
+async fn a_rescan_does_not_stall_the_async_runtime() {
+    let (pool, _dir) = temp_pool().await;
+    let owner = seed_owner(&pool).await;
+    seed_kit(&pool, owner, "10305", 39_999).await;
+    // Nothing listens on port 1, so the sources fail fast; the 250 ms gap
+    // between sources still keeps the rescan busy on its blocking thread.
+    let sources = lego_tracker::integrations::price_pages::Sources::fixed("http://127.0.0.1:1");
+    let rescan = tokio::spawn({
+        let pool = pool.clone();
+        let sources = sources.clone();
+        async move { services::pricing::refresh(&pool, &sources, owner, "10305").await }
+    });
+
+    tokio::task::yield_now().await;
+    let started = std::time::Instant::now();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_millis(200),
+        "runtime worker was stalled for {elapsed:?}"
+    );
+    assert!(rescan.await.expect("join").is_err(), "no source answered");
+}
+
 // ------------------------------------------------------------ service fixtures
 
 async fn temp_pool() -> (sqlx::SqlitePool, tempfile::TempDir) {
@@ -769,10 +809,10 @@ async fn temp_pool() -> (sqlx::SqlitePool, tempfile::TempDir) {
     (pool, dir)
 }
 
-async fn seed_owner(pool: &sqlx::SqlitePool) -> i64 {
+async fn seed_owner(pool: &sqlx::SqlitePool) -> OwnerId {
     let now = chrono::Utc::now().to_rfc3339();
     let hash = lego_tracker::auth::hash_password("bricks-bricks").unwrap();
-    sqlx::query_scalar(
+    let id: i64 = sqlx::query_scalar(
         "INSERT INTO users (email, name, password_hash, created_at) VALUES (?, ?, ?, ?) RETURNING id",
     )
     .bind("svc@example.com")
@@ -781,17 +821,18 @@ async fn seed_owner(pool: &sqlx::SqlitePool) -> i64 {
     .bind(&now)
     .fetch_one(pool)
     .await
-    .expect("owner")
+    .expect("owner");
+    OwnerId::new(id)
 }
 
-async fn seed_kit(pool: &sqlx::SqlitePool, owner: i64, set_number: &str, retail: i64) -> i64 {
+async fn seed_kit(pool: &sqlx::SqlitePool, owner: OwnerId, set_number: &str, retail: i64) -> i64 {
     let now = chrono::Utc::now().to_rfc3339();
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO kits (owner_id, set_number, name, theme, release_year, piece_count,
                            minifig_count, retail_price_cents, notes, created_at, updated_at)
          VALUES (?, ?, ?, 'Icons', 2022, 4514, 22, ?, '', ?, ?) RETURNING id",
     )
-    .bind(owner)
+    .bind(owner.get())
     .bind(set_number)
     .bind(format!("Set {set_number}"))
     .bind(retail)
@@ -807,7 +848,7 @@ async fn seed_kit(pool: &sqlx::SqlitePool, owner: i64, set_number: &str, retail:
          VALUES (?, ?, 'sealed', 2, 0, ?, ?)",
     )
     .bind(id)
-    .bind(owner)
+    .bind(owner.get())
     .bind(&now)
     .bind(&now)
     .execute(pool)

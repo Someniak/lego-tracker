@@ -2,6 +2,7 @@
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
+use crate::models::OwnerId;
 
 pub async fn find_user_by_session(
     pool: &SqlitePool,
@@ -24,7 +25,7 @@ pub async fn find_user_by_session(
 pub async fn insert_session(
     pool: &SqlitePool,
     token_hash: &str,
-    user_id: i64,
+    user_id: OwnerId,
     created_at: &str,
     expires_at: i64,
 ) -> ApiResult<()> {
@@ -32,7 +33,7 @@ pub async fn insert_session(
         "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
     )
     .bind(token_hash)
-    .bind(user_id)
+    .bind(user_id.get())
     .bind(created_at)
     .bind(expires_at)
     .execute(pool)

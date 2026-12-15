@@ -10,13 +10,14 @@ use axum_extra::extract::cookie::{Cookie, CookieJar};
 use chrono::Utc;
 
 use crate::error::ServiceError;
+use crate::models::OwnerId;
 use crate::repositories::sessions as repo;
 use crate::state::AppState;
 
 /// The authenticated collector. `id` is all a handler needs to scope queries.
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
-    pub id: i64,
+    pub id: OwnerId,
     pub email: String,
     pub name: String,
 }
@@ -43,7 +44,11 @@ impl FromRequestParts<AppState> for CurrentUser {
             .ok_or_else(|| ServiceError::Unauthorized("Please log in.".into()))?;
         let (id, email, name) = row;
 
-        Ok(CurrentUser { id, email, name })
+        Ok(CurrentUser {
+            id: OwnerId::new(id),
+            email,
+            name,
+        })
     }
 }
 
@@ -72,7 +77,7 @@ pub fn cleared_cookie(state: &AppState) -> Cookie<'static> {
 }
 
 /// Create a session row and return the raw token for the cookie.
-pub async fn create_session(state: &AppState, user_id: i64) -> Result<String, ServiceError> {
+pub async fn create_session(state: &AppState, user_id: OwnerId) -> Result<String, ServiceError> {
     let (token, hash) = crate::auth::new_session_token();
     let now = Utc::now();
     let expires = now.timestamp() + state.config.session_ttl_secs;

@@ -6,7 +6,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 
 use crate::error::ApiResult;
-use crate::models::KitIn;
+use crate::models::{KitId, KitIn};
 use crate::services::kits;
 use crate::session::CurrentUser;
 use crate::state::AppState;
@@ -60,7 +60,9 @@ async fn get_kit(
     user: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(kits::get_kit(&state.db, user.id, id).await?))
+    Ok(Json(
+        kits::get_kit(&state.db, user.id, KitId::new(id)).await?,
+    ))
 }
 
 async fn create_kit(
@@ -78,7 +80,9 @@ async fn update_kit(
     Path(id): Path<i64>,
     Json(input): Json<KitIn>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(kits::update_kit(&state.db, user.id, id, input).await?))
+    Ok(Json(
+        kits::update_kit(&state.db, user.id, KitId::new(id), input).await?,
+    ))
 }
 
 async fn delete_kit(
@@ -86,6 +90,6 @@ async fn delete_kit(
     user: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<impl IntoResponse> {
-    kits::delete_kit(&state.db, user.id, id).await?;
+    kits::delete_kit(&state.db, user.id, KitId::new(id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }

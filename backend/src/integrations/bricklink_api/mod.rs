@@ -7,4 +7,4 @@ pub mod client;
 pub mod oauth;
 pub mod parse;
 
-pub use client::{BrickLink, SetInfo, SubsetRow, CACHE_TTL_DAYS};
+pub use client::{BrickLink, CACHE_TTL_DAYS, SetInfo, SubsetRow};

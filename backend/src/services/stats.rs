@@ -11,10 +11,10 @@
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
-use crate::models::{ConditionStat, StatsOut, ThemeStat};
+use crate::models::{ConditionStat, OwnerId, StatsOut, ThemeStat};
 use crate::repositories::stats as repo;
 
-pub async fn collection_stats(pool: &SqlitePool, owner_id: i64) -> ApiResult<StatsOut> {
+pub async fn collection_stats(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<StatsOut> {
     let (kits, copies, kit_pieces, kits_value, total_spent) =
         repo::kit_totals(pool, owner_id).await?;
     let (parts_rows, part_pieces, parts_value) = repo::part_totals(pool, owner_id).await?;

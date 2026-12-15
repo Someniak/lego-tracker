@@ -1,19 +1,20 @@
 //! Pricing reads and row assembly.
 use sqlx::SqlitePool;
 
-use super::models::{PriceKitRow, PriceList, PriceRow, SourceInfo, STALE_AFTER_DAYS};
+use super::models::{PriceKitRow, PriceList, PriceRow, STALE_AFTER_DAYS, SourceInfo};
 use super::rules::{row_from, source_usage, totals_of};
 use super::store::cached_quotes;
 use crate::error::ApiResult;
 use crate::integrations::brickset_page as catalog;
 use crate::integrations::price_pages::SourceId;
+use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
 
 /// Every listed set, costed at today's market price.
 ///
 /// Reads only, and only from the database: no set page is fetched here even on a
 /// cold cache. `refresh` is the one path that spends a request.
-pub async fn list(pool: &SqlitePool, owner_id: i64) -> ApiResult<PriceList> {
+pub async fn list(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<PriceList> {
     let kits: Vec<PriceKitRow> = repo::list_price_kits(pool, owner_id).await?;
 
     // Normalise once, so the cache keys asked for are exactly the ones a

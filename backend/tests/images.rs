@@ -1,5 +1,7 @@
 //! Image source URLs, key normalisation and colour table tests.
-use lego_tracker::images::{colour_id, image_key, normalize_part_number, Kind, Sources, COLOURS};
+use lego_tracker::images::{
+    COLOURS, Kind, Sources, colour_id, image_key, normalize_image_key, normalize_part_number,
+};
 
 #[test]
 fn a_colour_name_resolves_in_the_ldraw_namespace_only() {
@@ -30,14 +32,20 @@ fn an_unknown_colour_resolves_to_nothing_rather_than_a_guess() {
 #[test]
 fn the_table_is_the_complete_colour_list() {
     assert_eq!(COLOURS.len(), 273);
+    assert!(
+        COLOURS.windows(2).all(|w| w[0].0 < w[1].0),
+        "COLOURS must stay sorted for binary search"
+    );
     let mut names: Vec<&str> = COLOURS.iter().map(|(n, _)| *n).collect();
     names.sort_unstable();
     let before = names.len();
     names.dedup();
     assert_eq!(names.len(), before, "duplicate colour name in COLOURS");
-    assert!(COLOURS
-        .iter()
-        .all(|(_, id)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())));
+    assert!(
+        COLOURS
+            .iter()
+            .all(|(_, id)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+    );
 }
 
 #[test]
@@ -90,4 +98,26 @@ fn a_part_key_is_normalised_so_one_colour_is_one_cache_row() {
     assert_eq!(a, "part:3062b:red");
     assert_ne!(a, image_key(Kind::Part, "3062b:blue"));
     assert_eq!(image_key(Kind::Set, "10305-1"), "set:10305-1");
+}
+
+#[test]
+fn unknown_colours_share_one_cache_key() {
+    assert_eq!(image_key(Kind::Part, "3001:Sparkle"), "part:3001:9999");
+    assert_eq!(image_key(Kind::Part, "3001:Glitter"), "part:3001:9999");
+    assert_eq!(
+        image_key(Kind::Part, "3001:Light Bluish Grey"),
+        image_key(Kind::Part, "3001:Light Bluish Gray")
+    );
+}
+
+#[test]
+fn invalid_image_keys_are_rejected_before_a_url() {
+    assert_eq!(
+        normalize_image_key(Kind::Set, " 10305 "),
+        Some("10305-1".into())
+    );
+    assert_eq!(normalize_image_key(Kind::Set, "../etc"), None);
+    assert_eq!(normalize_image_key(Kind::Part, "../../x:Red"), None);
+    assert!(Sources::live().urls(Kind::Set, "../etc").is_empty());
+    assert!(Sources::live().urls(Kind::Part, "../../x:Red").is_empty());
 }

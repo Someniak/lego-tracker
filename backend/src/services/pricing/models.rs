@@ -53,6 +53,9 @@ pub struct PriceRow {
     /// False when this set has no cached page at all, so the UI offers a first
     /// lookup instead of showing a price of zero.
     pub has_price: bool,
+    /// Sources that refused during an explicit refresh of this set. Empty for
+    /// rows read from the cached list.
+    pub refused_sources: Vec<RefusedSource>,
 }
 
 /// The whole screen in one response, totals included, so the table and its

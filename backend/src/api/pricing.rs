@@ -37,6 +37,12 @@ async fn refresh_all_prices(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<impl IntoResponse> {
+    let _permit = state.rescans.try_start(user.id).ok_or_else(|| {
+        crate::error::ServiceError::conflict(
+            "rescan_in_progress",
+            "A full price rescan is already running.",
+        )
+    })?;
     Ok(Json(
         pricing::refresh_all(&state.db, state.providers.prices(), user.id).await?,
     ))

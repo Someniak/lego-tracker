@@ -1,12 +1,13 @@
 //! Catalog lookup and image routes.
 use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 
 use crate::error::{ApiResult, ServiceError};
 use crate::images;
+use crate::models::KitId;
 use crate::services::{catalog, partcatalog};
 use crate::session::CurrentUser;
 use crate::state::AppState;
@@ -43,12 +44,14 @@ async fn catalog_set(
     Path(set_number): Path<String>,
     Query(q): Query<CatalogQuery>,
 ) -> ApiResult<impl IntoResponse> {
+    let lock_key = format!("catalog:{}", set_number.trim().to_ascii_lowercase());
+    let _guard = state.key_locks.lock(&lock_key).await;
     let imported = catalog::lookup(
         &state.db,
         state.providers.catalog(),
         user.id,
         &set_number,
-        q.kit_id,
+        q.kit_id.map(KitId::new),
         q.refresh,
     )
     .await?;
@@ -60,6 +63,8 @@ async fn catalog_part(
     _user: CurrentUser,
     Path(part_number): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
+    let lock_key = format!("part:{}", part_number.trim().to_ascii_lowercase());
+    let _guard = state.key_locks.lock(&lock_key).await;
     let found = partcatalog::lookup_with_providers(
         &state.db,
         state.providers.parts(),
@@ -76,11 +81,19 @@ async fn catalog_image(
     State(state): State<AppState>,
     Path((kind, key)): Path<(String, String)>,
 ) -> ApiResult<axum::response::Response> {
-    let kind = match kind.as_str() {
-        "set" => images::Kind::Set,
-        "part" => images::Kind::Part,
+    let (kind_label, kind) = match kind.as_str() {
+        "set" => ("set", images::Kind::Set),
+        "part" => ("part", images::Kind::Part),
         _ => return Err(ServiceError::not_found("not_found", "Not found.")),
     };
+    if images::normalize_image_key(kind, &key).is_none() {
+        return Err(ServiceError::bad_request(
+            "invalid_image_key",
+            "That image key is not valid.",
+        ));
+    }
+    let lock_key = format!("image:{kind_label}:{key}");
+    let _guard = state.key_locks.lock(&lock_key).await;
 
     match images::get(&state.db, &state.images, kind, &key).await? {
         Some(image) => Ok((

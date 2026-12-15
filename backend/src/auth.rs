@@ -1,3 +1,4 @@
+use argon2::Argon2;
 /** Password hashing + session tokens.
  *
  * Passwords are Argon2id. Session cookies carry a random 256-bit token; the
@@ -5,9 +6,8 @@
  * as a live session.
  */
 use argon2::password_hash::{
-    rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString,
+    PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng,
 };
-use argon2::Argon2;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 

@@ -1,6 +1,6 @@
 //! Rebrickable CSV parser tests.
-use flate2::write::GzEncoder;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use lego_tracker::integrations::part_csv::{inflate, lookup, normalize_part_number};
 use std::io::Write;
 
@@ -53,6 +53,14 @@ fn columns_are_read_from_the_header_not_assumed() {
     let reordered = "name,part_num,part_material\nBrick 2 x 4,3001,Plastic\n";
     let found = lookup(reordered, "3001").expect("present");
     assert_eq!(found.name, "Brick 2 x 4");
+    assert_eq!(found.material, "Plastic");
+}
+
+#[test]
+fn escaped_quotes_in_a_field_are_unescaped() {
+    let csv = "part_num,name,part_cat_id,part_material\n3001,\"Brick 2 x 4 \"\"Special\"\"\",11,Plastic\n";
+    let found = lookup(csv, "3001").expect("present");
+    assert_eq!(found.name, "Brick 2 x 4 \"Special\"");
     assert_eq!(found.material, "Plastic");
 }
 

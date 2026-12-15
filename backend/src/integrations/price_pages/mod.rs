@@ -10,7 +10,7 @@ pub(crate) use parse::map_transport;
 pub use parse::{
     bare_set_number, collapse_markup, parse_bricklink, parse_brickowl, parse_euro_cents, slugify,
 };
-pub use quote::{mean_cents, Quote, SourceId, SourceValue, BROWSER_UA};
+pub use quote::{BROWSER_UA, Quote, SourceId, SourceValue, mean_cents};
 
 /// The price providers are assembled in `crate::integrations`; this alias keeps
 /// the existing wire API available to probes and tests.

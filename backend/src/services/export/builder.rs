@@ -2,6 +2,7 @@
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
+use crate::models::OwnerId;
 use crate::services::{copies, kits, parts, stats};
 
 use super::render;
@@ -16,7 +17,7 @@ pub struct Export {
 ///
 /// The same three queries the screens use, so the export cannot drift from the
 /// UI. Every query is scoped by `owner_id`.
-pub async fn build(pool: &SqlitePool, owner_id: i64) -> ApiResult<Export> {
+pub async fn build(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<Export> {
     let totals = stats::collection_stats(pool, owner_id).await?;
     // Sorted by set number: the export is for reading in a spreadsheet, where a
     // stable, predictable order beats "recently touched".

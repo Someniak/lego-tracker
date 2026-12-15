@@ -12,7 +12,7 @@ mod store;
 
 pub use list::list;
 pub use models::{
-    PriceList, PriceRow, PriceTotals, RefusedSource, RescanFailure, RescanReport, SourceInfo,
-    TotalSource, STALE_AFTER_DAYS,
+    PriceList, PriceRow, PriceTotals, RefusedSource, RescanFailure, RescanReport, STALE_AFTER_DAYS,
+    SourceInfo, TotalSource,
 };
 pub use refresh::{refresh, refresh_all};

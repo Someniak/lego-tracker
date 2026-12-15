@@ -8,19 +8,19 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::models::{PartIn, PartOut};
+use crate::models::{OwnerId, PartIn, PartOut};
 use crate::repositories::parts as repo;
 
 pub async fn list_parts(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     search: Option<&str>,
     category: Option<&str>,
 ) -> ApiResult<Vec<PartOut>> {
     repo::list_parts(pool, owner_id, search, category).await
 }
 
-pub async fn get_part(pool: &SqlitePool, owner_id: i64, part_id: i64) -> ApiResult<PartOut> {
+pub async fn get_part(pool: &SqlitePool, owner_id: OwnerId, part_id: i64) -> ApiResult<PartOut> {
     repo::find_part(pool, owner_id, part_id)
         .await?
         .ok_or_else(|| ServiceError::not_found("part_not_found", "No such part."))
@@ -48,7 +48,11 @@ fn validate_part(input: &PartIn) -> ApiResult<()> {
     Ok(())
 }
 
-pub async fn create_part(pool: &SqlitePool, owner_id: i64, input: PartIn) -> ApiResult<PartOut> {
+pub async fn create_part(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+    input: PartIn,
+) -> ApiResult<PartOut> {
     validate_part(&input)?;
     let now = Utc::now().to_rfc3339();
     let id = repo::insert_part(pool, owner_id, &input, &now).await?;
@@ -57,7 +61,7 @@ pub async fn create_part(pool: &SqlitePool, owner_id: i64, input: PartIn) -> Api
 
 pub async fn update_part(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     part_id: i64,
     input: PartIn,
 ) -> ApiResult<PartOut> {
@@ -76,7 +80,7 @@ pub async fn update_part(
 /// zero is a no-op, not an error the UI has to explain.
 pub async fn adjust_part(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     part_id: i64,
     delta: i64,
 ) -> ApiResult<PartOut> {
@@ -94,7 +98,7 @@ pub async fn adjust_part(
     get_part(pool, owner_id, part_id).await
 }
 
-pub async fn delete_part(pool: &SqlitePool, owner_id: i64, part_id: i64) -> ApiResult<()> {
+pub async fn delete_part(pool: &SqlitePool, owner_id: OwnerId, part_id: i64) -> ApiResult<()> {
     let now = Utc::now().to_rfc3339();
     let affected = repo::soft_delete_part(pool, owner_id, part_id, &now).await?;
     if affected == 0 {

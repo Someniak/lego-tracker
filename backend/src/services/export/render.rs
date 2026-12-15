@@ -1,7 +1,8 @@
 //! Workbook rendering: the four sheets and their cell formats.
-use rust_xlsxwriter::{Format, Workbook, XlsxError};
+use rust_xlsxwriter::{Format, Workbook, Worksheet, XlsxError};
 
 use crate::error::{ApiResult, ServiceError};
+use crate::models::{CopyOut, KitOut, PartOut, StatsOut};
 
 /// Money: cents in, a spreadsheet number out. One division, one place.
 pub fn money(cents: i64) -> f64 {
@@ -19,35 +20,58 @@ pub fn condition_label(condition: &str) -> &str {
     }
 }
 
+struct Formats {
+    header: Format,
+    currency: Format,
+    integer: Format,
+    plain: Format,
+    dimmed: Format,
+    dimmed_currency: Format,
+    dimmed_integer: Format,
+}
+
 pub fn render(
-    totals: &crate::models::StatsOut,
-    kit_rows: &[crate::models::KitOut],
-    copy_rows: &[crate::models::CopyOut],
-    part_rows: &[crate::models::PartOut],
+    totals: &StatsOut,
+    kit_rows: &[KitOut],
+    copy_rows: &[CopyOut],
+    part_rows: &[PartOut],
 ) -> ApiResult<Vec<u8>> {
     let mut workbook = Workbook::new();
+    let formats = Formats {
+        header: Format::new()
+            .set_bold()
+            .set_background_color("#C4281C")
+            .set_font_color("#FFFFFF"),
+        currency: Format::new().set_num_format("€#,##0.00"),
+        integer: Format::new().set_num_format("#,##0"),
+        // Sold rows are dimmed rather than hidden: they are in the ledger but not
+        // in the totals, and the reader should be able to see which is which. The
+        // font colour is repeated on every numeric format because a cell carries
+        // exactly one `Format` — reusing `currency` would paint a sold row's money
+        // black and dim only its text, which reads as a rendering bug rather than
+        // a signal.
+        plain: Format::new(),
+        dimmed: Format::new().set_font_color("#7A7A7A"),
+        dimmed_currency: Format::new()
+            .set_num_format("€#,##0.00")
+            .set_font_color("#7A7A7A"),
+        dimmed_integer: Format::new()
+            .set_num_format("#,##0")
+            .set_font_color("#7A7A7A"),
+    };
 
-    let header = Format::new()
-        .set_bold()
-        .set_background_color("#C4281C")
-        .set_font_color("#FFFFFF");
-    let currency = Format::new().set_num_format("€#,##0.00");
-    let integer = Format::new().set_num_format("#,##0");
-    // Sold rows are dimmed rather than hidden: they are in the ledger but not in
-    // the totals, and the reader should be able to see which is which. The font
-    // colour is repeated on every numeric format because a cell carries exactly
-    // one `Format` — reusing `currency` would paint a sold row's money black and
-    // dim only its text, which reads as a rendering bug rather than a signal.
-    let plain = Format::new();
-    let dimmed = Format::new().set_font_color("#7A7A7A");
-    let dimmed_currency = Format::new()
-        .set_num_format("€#,##0.00")
-        .set_font_color("#7A7A7A");
-    let dimmed_integer = Format::new()
-        .set_num_format("#,##0")
-        .set_font_color("#7A7A7A");
+    write_summary(&mut workbook, totals, &formats)?;
+    write_sets(&mut workbook, kit_rows, &formats)?;
+    write_copies(&mut workbook, copy_rows, &formats)?;
+    write_parts(&mut workbook, part_rows, &formats)?;
 
-    // ---------------------------------------------------------------- Summary
+    workbook.save_to_buffer().map_err(|err| {
+        tracing::error!(error = %err, "could not serialise the workbook");
+        ServiceError::Internal("The export could not be generated.".into())
+    })
+}
+
+fn write_summary(workbook: &mut Workbook, totals: &StatsOut, formats: &Formats) -> ApiResult<()> {
     let sheet = workbook.add_worksheet();
     sheet.set_name("Summary").map_err(xlsx_err)?;
     sheet
@@ -91,21 +115,21 @@ pub fn render(
     ];
 
     sheet
-        .write_string_with_format(3, 0, "Totals", &header)
+        .write_string_with_format(3, 0, "Totals", &formats.header)
         .map_err(xlsx_err)?;
     sheet
-        .write_string_with_format(3, 1, "", &header)
+        .write_string_with_format(3, 1, "", &formats.header)
         .map_err(xlsx_err)?;
     for (i, (label, value, is_money)) in summary.iter().enumerate() {
         let row = 4 + i as u32;
         sheet.write_string(row, 0, *label).map_err(xlsx_err)?;
         if *is_money {
             sheet
-                .write_number_with_format(row, 1, *value, &currency)
+                .write_number_with_format(row, 1, *value, &formats.currency)
                 .map_err(xlsx_err)?;
         } else {
             sheet
-                .write_number_with_format(row, 1, *value, &integer)
+                .write_number_with_format(row, 1, *value, &formats.integer)
                 .map_err(xlsx_err)?;
         }
     }
@@ -129,11 +153,13 @@ pub fn render(
         .map_err(xlsx_err)?;
     sheet.set_column_width(0, 34).map_err(xlsx_err)?;
     sheet.set_column_width(1, 16).map_err(xlsx_err)?;
+    Ok(())
+}
 
-    // ------------------------------------------------------------------- Sets
+fn write_sets(workbook: &mut Workbook, kit_rows: &[KitOut], formats: &Formats) -> ApiResult<()> {
     let sheet = workbook.add_worksheet();
     sheet.set_name("Sets").map_err(xlsx_err)?;
-    let set_headers = [
+    let headers = [
         "Set number",
         "Name",
         "Theme",
@@ -148,9 +174,9 @@ pub fn render(
         "Condition",
         "Notes",
     ];
-    for (c, h) in set_headers.iter().enumerate() {
+    for (c, h) in headers.iter().enumerate() {
         sheet
-            .write_string_with_format(0, c as u16, *h, &header)
+            .write_string_with_format(0, c as u16, *h, &formats.header)
             .map_err(xlsx_err)?;
     }
     for (i, k) in kit_rows.iter().enumerate() {
@@ -164,25 +190,25 @@ pub fn render(
             sheet.write_number(row, 3, year as f64).map_err(xlsx_err)?;
         }
         sheet
-            .write_number_with_format(row, 4, k.kit.piece_count as f64, &integer)
+            .write_number_with_format(row, 4, k.kit.piece_count as f64, &formats.integer)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 5, k.kit.minifig_count as f64, &integer)
+            .write_number_with_format(row, 5, k.kit.minifig_count as f64, &formats.integer)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 6, money(k.kit.retail_price_cents), &currency)
+            .write_number_with_format(row, 6, money(k.kit.retail_price_cents), &formats.currency)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 7, k.owned_count as f64, &integer)
+            .write_number_with_format(row, 7, k.owned_count as f64, &formats.integer)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 8, k.owned_pieces as f64, &integer)
+            .write_number_with_format(row, 8, k.owned_pieces as f64, &formats.integer)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 9, money(k.owned_value_cents), &currency)
+            .write_number_with_format(row, 9, money(k.owned_value_cents), &formats.currency)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 10, money(k.spent_cents), &currency)
+            .write_number_with_format(row, 10, money(k.spent_cents), &formats.currency)
             .map_err(xlsx_err)?;
         sheet
             .write_string(row, 11, condition_label(&k.condition))
@@ -200,11 +226,17 @@ pub fn render(
     {
         sheet.set_column_width(c as u16, *w).map_err(xlsx_err)?;
     }
+    Ok(())
+}
 
-    // ----------------------------------------------------------------- Copies
+fn write_copies(
+    workbook: &mut Workbook,
+    copy_rows: &[CopyOut],
+    formats: &Formats,
+) -> ApiResult<()> {
     let sheet = workbook.add_worksheet();
     sheet.set_name("Copies").map_err(xlsx_err)?;
-    let copy_headers = [
+    let headers = [
         "Set number",
         "Name",
         "Condition",
@@ -220,74 +252,13 @@ pub fn render(
         "Status",
         "Notes",
     ];
-    for (c, h) in copy_headers.iter().enumerate() {
+    for (c, h) in headers.iter().enumerate() {
         sheet
-            .write_string_with_format(0, c as u16, *h, &header)
+            .write_string_with_format(0, c as u16, *h, &formats.header)
             .map_err(xlsx_err)?;
     }
-    for (i, c) in copy_rows.iter().enumerate() {
-        let row = 1 + i as u32;
-        // The four styles each sold row can need, picked once instead of building
-        // a `Format` per cell.
-        let (style, num) = if c.is_sold {
-            (&dimmed, &dimmed_currency)
-        } else {
-            (&plain, &currency)
-        };
-        let int = if c.is_sold { &dimmed_integer } else { &integer };
-        sheet
-            .write_string_with_format(row, 0, &c.set_number, style)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_string_with_format(row, 1, &c.kit_name, style)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_string_with_format(row, 2, &c.copy.condition, style)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_number_with_format(row, 3, c.copy.quantity as f64, int)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_number_with_format(row, 4, money(c.copy.purchase_price_cents), num)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_number_with_format(
-                row,
-                5,
-                money(c.copy.purchase_price_cents * c.copy.quantity),
-                num,
-            )
-            .map_err(xlsx_err)?;
-        if let Some(d) = &c.copy.purchase_date {
-            sheet
-                .write_string_with_format(row, 6, d, style)
-                .map_err(xlsx_err)?;
-        }
-        sheet
-            .write_number_with_format(row, 7, money(c.effective_value_cents), num)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_number_with_format(row, 8, money(c.total_value_cents), num)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_string_with_format(row, 9, &c.copy.storage_location, style)
-            .map_err(xlsx_err)?;
-        if let Some(d) = &c.copy.sold_at {
-            sheet
-                .write_string_with_format(row, 10, d, style)
-                .map_err(xlsx_err)?;
-        }
-        if let Some(p) = c.copy.sold_price_cents {
-            sheet
-                .write_number_with_format(row, 11, money(p), num)
-                .map_err(xlsx_err)?;
-        }
-        sheet
-            .write_string_with_format(row, 12, if c.is_sold { "Sold" } else { "Owned" }, style)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_string_with_format(row, 13, &c.copy.notes, style)
-            .map_err(xlsx_err)?;
+    for (i, copy) in copy_rows.iter().enumerate() {
+        write_copy_row(sheet, 1 + i as u32, copy, formats)?;
     }
     sheet.set_freeze_panes(1, 0).map_err(xlsx_err)?;
     for (c, w) in [
@@ -298,11 +269,87 @@ pub fn render(
     {
         sheet.set_column_width(c as u16, *w).map_err(xlsx_err)?;
     }
+    Ok(())
+}
 
-    // ------------------------------------------------------------ Loose parts
+fn write_copy_row(
+    sheet: &mut Worksheet,
+    row: u32,
+    c: &CopyOut,
+    formats: &Formats,
+) -> ApiResult<()> {
+    // The four styles each sold row can need, picked once instead of building
+    // a `Format` per cell.
+    let (style, num) = if c.is_sold {
+        (&formats.dimmed, &formats.dimmed_currency)
+    } else {
+        (&formats.plain, &formats.currency)
+    };
+    let int = if c.is_sold {
+        &formats.dimmed_integer
+    } else {
+        &formats.integer
+    };
+    sheet
+        .write_string_with_format(row, 0, &c.set_number, style)
+        .map_err(xlsx_err)?;
+    sheet
+        .write_string_with_format(row, 1, &c.kit_name, style)
+        .map_err(xlsx_err)?;
+    sheet
+        .write_string_with_format(row, 2, &c.copy.condition, style)
+        .map_err(xlsx_err)?;
+    sheet
+        .write_number_with_format(row, 3, c.copy.quantity as f64, int)
+        .map_err(xlsx_err)?;
+    sheet
+        .write_number_with_format(row, 4, money(c.copy.purchase_price_cents), num)
+        .map_err(xlsx_err)?;
+    sheet
+        .write_number_with_format(
+            row,
+            5,
+            money(c.copy.purchase_price_cents * c.copy.quantity),
+            num,
+        )
+        .map_err(xlsx_err)?;
+    if let Some(d) = &c.copy.purchase_date {
+        sheet
+            .write_string_with_format(row, 6, d, style)
+            .map_err(xlsx_err)?;
+    }
+    sheet
+        .write_number_with_format(row, 7, money(c.effective_value_cents), num)
+        .map_err(xlsx_err)?;
+    sheet
+        .write_number_with_format(row, 8, money(c.total_value_cents), num)
+        .map_err(xlsx_err)?;
+    sheet
+        .write_string_with_format(row, 9, &c.copy.storage_location, style)
+        .map_err(xlsx_err)?;
+    if let Some(d) = &c.copy.sold_at {
+        sheet
+            .write_string_with_format(row, 10, d, style)
+            .map_err(xlsx_err)?;
+    }
+    if let Some(p) = c.copy.sold_price_cents {
+        sheet
+            .write_number_with_format(row, 11, money(p), num)
+            .map_err(xlsx_err)?;
+    }
+    sheet
+        .write_string_with_format(row, 12, if c.is_sold { "Sold" } else { "Owned" }, style)
+        .map_err(xlsx_err)?;
+    sheet
+        .write_string_with_format(row, 13, &c.copy.notes, style)
+        .map_err(xlsx_err)?;
+    Ok(())
+}
+
+fn write_parts(workbook: &mut Workbook, part_rows: &[PartOut], formats: &Formats) -> ApiResult<()> {
     let sheet = workbook.add_worksheet();
     sheet.set_name("Loose parts").map_err(xlsx_err)?;
-    let part_headers = [
+    let headers = [
         "Part number",
         "Name",
         "Colour",
@@ -313,9 +360,9 @@ pub fn render(
         "Storage",
         "Notes",
     ];
-    for (c, h) in part_headers.iter().enumerate() {
+    for (c, h) in headers.iter().enumerate() {
         sheet
-            .write_string_with_format(0, c as u16, *h, &header)
+            .write_string_with_format(0, c as u16, *h, &formats.header)
             .map_err(xlsx_err)?;
     }
     for (i, p) in part_rows.iter().enumerate() {
@@ -331,13 +378,13 @@ pub fn render(
             .write_string(row, 3, &p.part.category)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 4, p.part.quantity as f64, &integer)
+            .write_number_with_format(row, 4, p.part.quantity as f64, &formats.integer)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 5, money(p.part.unit_value_cents), &currency)
+            .write_number_with_format(row, 5, money(p.part.unit_value_cents), &formats.currency)
             .map_err(xlsx_err)?;
         sheet
-            .write_number_with_format(row, 6, money(p.total_value_cents), &currency)
+            .write_number_with_format(row, 6, money(p.total_value_cents), &formats.currency)
             .map_err(xlsx_err)?;
         sheet
             .write_string(row, 7, &p.part.storage_location)
@@ -353,11 +400,7 @@ pub fn render(
     {
         sheet.set_column_width(c as u16, *w).map_err(xlsx_err)?;
     }
-
-    workbook.save_to_buffer().map_err(|err| {
-        tracing::error!(error = %err, "could not serialise the workbook");
-        ServiceError::Internal("The export could not be generated.".into())
-    })
+    Ok(())
 }
 
 /// A workbook error is never the client's fault, and its message can carry

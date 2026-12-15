@@ -2,7 +2,7 @@
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
-use crate::models::{PartIn, PartOut, PartRow};
+use crate::models::{OwnerId, PartIn, PartOut, PartRow};
 
 const PART_SELECT: &str = r#"
 SELECT id, part_number, name, color, category, quantity, unit_value_cents,
@@ -50,27 +50,31 @@ impl From<PartOutRow> for PartOut {
 
 pub async fn list_parts(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     search: Option<&str>,
     category: Option<&str>,
 ) -> ApiResult<Vec<PartOut>> {
     let sql = format!(
         "{PART_SELECT} \
           WHERE owner_id = ? AND is_deleted = 0 \
-            AND (? IS NULL OR name LIKE '%' || ? || '%' \
-                 OR color LIKE '%' || ? || '%' OR part_number LIKE '%' || ? || '%') \
+            AND (? IS NULL OR name LIKE '%' || ? || '%' ESCAPE '\\' \
+                 OR color LIKE '%' || ? || '%' ESCAPE '\\' \
+                 OR part_number LIKE '%' || ? || '%' ESCAPE '\\') \
             AND (? IS NULL OR category = ?) \
           ORDER BY name COLLATE NOCASE, color COLLATE NOCASE"
     );
-    let search = search.map(str::trim).filter(|s| !s.is_empty());
+    let search = search
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(super::escape_like);
     let category = category.map(str::trim).filter(|s| !s.is_empty());
 
     let rows: Vec<PartOutRow> = sqlx::query_as(&sql)
-        .bind(owner_id)
-        .bind(search)
-        .bind(search)
-        .bind(search)
-        .bind(search)
+        .bind(owner_id.get())
+        .bind(search.as_deref())
+        .bind(search.as_deref())
+        .bind(search.as_deref())
+        .bind(search.as_deref())
         .bind(category)
         .bind(category)
         .fetch_all(pool)
@@ -80,12 +84,12 @@ pub async fn list_parts(
 
 pub async fn find_part(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     part_id: i64,
 ) -> ApiResult<Option<PartOut>> {
     let sql = format!("{PART_SELECT} WHERE owner_id = ? AND id = ? AND is_deleted = 0");
     let row: Option<PartOutRow> = sqlx::query_as(&sql)
-        .bind(owner_id)
+        .bind(owner_id.get())
         .bind(part_id)
         .fetch_optional(pool)
         .await?;
@@ -94,7 +98,7 @@ pub async fn find_part(
 
 pub async fn insert_part(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     input: &PartIn,
     now: &str,
 ) -> ApiResult<i64> {
@@ -104,7 +108,7 @@ pub async fn insert_part(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id",
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .bind(input.part_number.trim())
     .bind(input.name.trim())
     .bind(input.color.trim())
@@ -122,7 +126,7 @@ pub async fn insert_part(
 
 pub async fn update_part(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     part_id: i64,
     input: &PartIn,
     now: &str,
@@ -143,7 +147,7 @@ pub async fn update_part(
     .bind(input.notes.trim())
     .bind(now)
     .bind(part_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();
@@ -152,7 +156,7 @@ pub async fn update_part(
 
 pub async fn adjust_part(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     part_id: i64,
     delta: i64,
     now: &str,
@@ -165,7 +169,7 @@ pub async fn adjust_part(
     .bind(delta)
     .bind(now)
     .bind(part_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();
@@ -174,7 +178,7 @@ pub async fn adjust_part(
 
 pub async fn soft_delete_part(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
     part_id: i64,
     now: &str,
 ) -> ApiResult<u64> {
@@ -184,7 +188,7 @@ pub async fn soft_delete_part(
     )
     .bind(now)
     .bind(part_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
     .execute(pool)
     .await?
     .rows_affected();

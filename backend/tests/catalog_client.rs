@@ -7,8 +7,8 @@
 //! missing image is remembered as a miss rather than retried forever.
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lego_tracker::{catalog, images};
 
@@ -161,7 +161,7 @@ async fn a_set_is_fetched_once_and_kept_forever() {
     );
 
     // Now go through the service, which owns the permanent cache.
-    let owner = 1i64;
+    let owner = lego_tracker::models::OwnerId::new(1);
     let first =
         lego_tracker::services::catalog::lookup(&pool, &source, owner, "10305", None, false)
             .await
@@ -209,9 +209,16 @@ async fn the_cache_survives_a_restart() {
             .run(&pool)
             .await
             .expect("migrate");
-        lego_tracker::services::catalog::lookup(&pool, &source, 1, "10305", None, false)
-            .await
-            .expect("lookup");
+        lego_tracker::services::catalog::lookup(
+            &pool,
+            &source,
+            lego_tracker::models::OwnerId::new(1),
+            "10305",
+            None,
+            false,
+        )
+        .await
+        .expect("lookup");
         assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
         pool.close().await;
     }
@@ -223,10 +230,16 @@ async fn the_cache_survives_a_restart() {
         let pool = sqlx::SqlitePool::connect_with(opts.create_if_missing(true))
             .await
             .expect("pool");
-        let again =
-            lego_tracker::services::catalog::lookup(&pool, &source, 1, "10305", None, false)
-                .await
-                .expect("lookup after restart");
+        let again = lego_tracker::services::catalog::lookup(
+            &pool,
+            &source,
+            lego_tracker::models::OwnerId::new(1),
+            "10305",
+            None,
+            false,
+        )
+        .await
+        .expect("lookup after restart");
         assert!(again.from_cache);
         assert_eq!(again.piece_count, 4514);
         assert_eq!(

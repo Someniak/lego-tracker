@@ -2,8 +2,12 @@
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
+use crate::models::OwnerId;
 
-pub async fn kit_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i64, i64, i64, i64)> {
+pub async fn kit_totals(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+) -> ApiResult<(i64, i64, i64, i64, i64)> {
     let row = sqlx::query_as(
         r#"
         SELECT
@@ -18,14 +22,14 @@ pub async fn kit_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i64
            AND k.is_deleted = 0
         "#,
     )
-    .bind(owner_id)
-    .bind(owner_id)
+    .bind(owner_id.get())
+    .bind(owner_id.get())
     .fetch_one(pool)
     .await?;
     Ok(row)
 }
 
-pub async fn part_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i64, i64)> {
+pub async fn part_totals(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<(i64, i64, i64)> {
     let row = sqlx::query_as(
         r#"
         SELECT COALESCE(COUNT(*), 0),
@@ -35,13 +39,13 @@ pub async fn part_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i6
          WHERE owner_id = ? AND is_deleted = 0
         "#,
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .fetch_one(pool)
     .await?;
     Ok(row)
 }
 
-pub async fn sold_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i64)> {
+pub async fn sold_totals(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<(i64, i64)> {
     let row = sqlx::query_as(
         r#"
         SELECT COALESCE(SUM(quantity), 0),
@@ -51,7 +55,7 @@ pub async fn sold_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i6
            AND sold_price_cents IS NOT NULL
         "#,
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .fetch_one(pool)
     .await?;
     Ok(row)
@@ -59,7 +63,7 @@ pub async fn sold_totals(pool: &SqlitePool, owner_id: i64) -> ApiResult<(i64, i6
 
 pub async fn theme_totals(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
 ) -> ApiResult<Vec<(String, i64, i64, i64)>> {
     let rows = sqlx::query_as(
         r#"
@@ -75,7 +79,7 @@ pub async fn theme_totals(
          ORDER BY 4 DESC, 1 COLLATE NOCASE
         "#,
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .fetch_all(pool)
     .await?;
     Ok(rows)
@@ -83,7 +87,7 @@ pub async fn theme_totals(
 
 pub async fn condition_totals(
     pool: &SqlitePool,
-    owner_id: i64,
+    owner_id: OwnerId,
 ) -> ApiResult<Vec<(String, i64, i64)>> {
     let rows = sqlx::query_as(
         r#"
@@ -98,7 +102,7 @@ pub async fn condition_totals(
          ORDER BY 3 DESC
         "#,
     )
-    .bind(owner_id)
+    .bind(owner_id.get())
     .fetch_all(pool)
     .await?;
     Ok(rows)

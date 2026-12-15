@@ -6,7 +6,7 @@
 use std::net::SocketAddr;
 
 use lego_tracker::{api, images, integrations, services, session, state};
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::state::{AppState, Config};
 
@@ -40,7 +40,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let db = state::connect(&database_url)
         .await
         .map_err(|e| e.message())?;
-    services::accounts::bootstrap(&db)
+    let bootstrap = services::accounts::BootstrapCredentials::from_env();
+    services::accounts::bootstrap(&db, bootstrap.as_ref())
         .await
         .map_err(|e| e.message())?;
 
@@ -73,6 +74,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         images,
         partcatalog: integrations::part_csv::Source::from_env(),
         bricklink,
+        key_locks: state::KeyedLocks::default(),
+        rescans: state::RescanGuard::default(),
+        login_limiter: state::LoginLimiter::default(),
     };
 
     // Expired sessions are dead weight no query will ever match again; clearing
@@ -82,6 +86,22 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Ok(n) => tracing::info!(purged = n, "removed expired sessions"),
         Err(err) => tracing::warn!(error = %err, "could not purge expired sessions"),
     }
+
+    // A long-lived process also needs to clear expired sessions it accumulates
+    // after boot.
+    let purge_state = app_state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
+        interval.tick().await; // the boot purge already ran; skip the immediate tick
+        loop {
+            interval.tick().await;
+            match session::purge_expired_sessions(&purge_state).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(purged = n, "removed expired sessions"),
+                Err(err) => tracing::warn!(error = %err, "could not purge expired sessions"),
+            }
+        }
+    });
 
     let app = api::router(app_state);
 

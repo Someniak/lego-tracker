@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use super::pacing::Pacer;
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::brickset_page::{normalize_set_number, SetPage};
-use crate::integrations::part_csv::{normalize_part_number, PartRecord};
+use crate::integrations::brickset_page::{SetPage, normalize_set_number};
+use crate::integrations::part_csv::{PartRecord, normalize_part_number};
 use crate::integrations::{CatalogProvider, PartProvider};
 
 const DEFAULT_BASE_URL: &str = "https://rebrickable.com/api/v3";
@@ -259,7 +259,7 @@ impl PartProvider for Rebrickable {
                     "catalog_bad_response",
                     "The Rebrickable catalog returned a part without a name.",
                     axum::http::StatusCode::BAD_GATEWAY,
-                ))
+                ));
             }
         };
         Ok(Some(PartRecord {

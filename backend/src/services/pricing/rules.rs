@@ -1,6 +1,6 @@
 //! Price row and total calculations.
 use super::models::{
-    CachedQuote, PriceKitRow, PriceRow, PriceTotals, TotalSource, STALE_AFTER_DAYS,
+    CachedQuote, PriceKitRow, PriceRow, PriceTotals, STALE_AFTER_DAYS, TotalSource,
 };
 use crate::integrations::price_pages::{SourceId, SourceValue};
 
@@ -110,6 +110,7 @@ pub fn row_from(
         fetched_at,
         is_stale,
         has_price: quote.is_some_and(|q| q.has_market()),
+        refused_sources: Vec::new(),
     }
 }
 

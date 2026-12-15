@@ -37,6 +37,7 @@ function row(over: Partial<PriceRow> = {}): PriceRow {
     fetched_at: "2026-12-01T10:00:00+00:00",
     is_stale: false,
     has_price: true,
+    refused_sources: [],
     ...over,
   };
 }

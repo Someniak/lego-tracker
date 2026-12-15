@@ -19,9 +19,9 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
+use crate::integrations::PartRegistry;
 use crate::integrations::part_csv as partcatalog;
 use crate::integrations::part_csv::{PartRecord, Source};
-use crate::integrations::PartRegistry;
 use crate::repositories::part_catalog as repo;
 
 /// Provider-prefixed so a second source can be added without a collision.
@@ -119,8 +119,15 @@ pub async fn lookup_with_providers(
     // 3. The source body, from SQLite or downloaded once.
     let (body, body_from_cache) = read_source(pool, source).await?;
 
-    // 4. Parse and remember the answer, including a miss.
-    let record = partcatalog::lookup(&body, &number);
+    // 4. Parse off the async runtime (the scan is CPU-bound), then remember the
+    //    answer, including a miss.
+    let number_owned = number.clone();
+    let record = tokio::task::spawn_blocking(move || partcatalog::lookup(&body, &number_owned))
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, "parts lookup task panicked");
+            ServiceError::Internal("The parts lookup failed.".into())
+        })?;
     store(pool, &number, record.as_ref()).await?;
 
     Ok(match record {
