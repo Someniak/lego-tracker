@@ -1,5 +1,5 @@
 //! Catalog mapping tests.
-use lego_tracker::integrations::brickset_page::SetPage;
+use lego_tracker::integrations::brickset::public::SetPage;
 use lego_tracker::models::{KitOut, KitRow};
 use lego_tracker::services::catalog::to_import;
 

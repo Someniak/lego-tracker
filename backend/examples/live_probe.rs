@@ -11,7 +11,7 @@
 //! BRICKLINK_TOKEN_VALUE=...  BRICKLINK_TOKEN_SECRET=... \
 //! cargo run --example live_probe -- 10305
 //! ```
-use lego_tracker::integrations::bricklink_api::BrickLink;
+use lego_tracker::integrations::bricklink::keyed::BrickLink;
 
 #[tokio::main]
 async fn main() {

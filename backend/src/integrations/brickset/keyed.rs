@@ -9,10 +9,12 @@ use std::time::Duration;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 
-use super::CatalogProvider;
-use super::pacing::Pacer;
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::brickset_page::{SetPage, normalize_set_number};
+use crate::integrations::brickset::public::normalize_set_number;
+use crate::integrations::http::BROWSER_UA;
+use crate::integrations::model::SetPage;
+use crate::integrations::pacing::Pacer;
+use crate::integrations::traits::Provider;
 
 const DEFAULT_BASE_URL: &str = "https://brickset.com/api/v3.asmx";
 const BASE_URL_ENV: &str = "BRICKSET_API_BASE_URL";
@@ -66,7 +68,7 @@ impl BricksetApi {
 
         let response = ureq::get(&url)
             .set("Accept", "application/json")
-            .set("User-Agent", crate::integrations::brickset_page::BROWSER_UA)
+            .set("User-Agent", BROWSER_UA)
             .timeout(Duration::from_secs(20))
             .call();
 
@@ -240,7 +242,7 @@ fn page_from_item(item: &Value, requested: &str) -> ApiResult<SetPage> {
     })
 }
 
-impl CatalogProvider for BricksetApi {
+impl Provider for BricksetApi {
     fn id(&self) -> &'static str {
         "brickset-api"
     }
@@ -249,8 +251,16 @@ impl CatalogProvider for BricksetApi {
         "Brickset"
     }
 
+    fn priority(&self) -> u8 {
+        0
+    }
+
     fn configured(&self) -> bool {
         !self.api_key.is_empty()
+    }
+
+    fn supports_catalog(&self) -> bool {
+        true
     }
 
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {

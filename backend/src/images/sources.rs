@@ -1,6 +1,12 @@
 //! Image source URLs and key normalisation.
-use super::colours::colour_id;
-use crate::integrations::brickset_page::normalize_set_number;
+//!
+//! Provider-specific image URLs and key rules are supplied by each provider
+//! through the generic [`Provider`] interface; this module only orchestrates
+//! candidate discovery, canonical cache keys and optional host rewriting.
+use std::sync::Arc;
+
+use crate::integrations::model::ImageKind;
+use crate::integrations::{Provider, discover_providers};
 
 /// What an image key refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,21 +24,42 @@ impl Kind {
     }
 }
 
+impl From<Kind> for ImageKind {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Set => ImageKind::Set,
+            Kind::Part => ImageKind::Part,
+        }
+    }
+}
+
 /// Where images are read from.
 ///
-/// A struct rather than a global, for the same reason as `brickset_page::Source`:
-/// `cargo test` runs tests in parallel threads in one process, so a shared
-/// environment variable lets one test's fake server leak into another's client.
+/// `providers` is the discovered provider set; each image-capable provider
+/// contributes its own URLs. `hosts` rewrites every candidate onto an override
+/// host for local development and fake-upstream tests.
 #[derive(Clone)]
 pub struct Sources {
-    /// Hosts to try, in order. Empty means the real CDNs.
     hosts: Vec<String>,
+    providers: Arc<Vec<Arc<dyn Provider>>>,
 }
 
 impl Sources {
     /// The real CDNs.
     pub fn live() -> Self {
-        Self { hosts: Vec::new() }
+        Self {
+            hosts: Vec::new(),
+            providers: Arc::new(discover_providers()),
+        }
+    }
+
+    /// The providers from an existing registry, so a caller can share the same
+    /// discovered set.
+    pub fn from_providers(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
+        Self {
+            hosts: Vec::new(),
+            providers,
+        }
     }
 
     /// A single host, for tests. Every candidate URL keeps its path and gets
@@ -40,57 +67,47 @@ impl Sources {
     pub fn fixed(base_url: impl Into<String>) -> Self {
         Self {
             hosts: vec![base_url.into().trim_end_matches('/').to_string()],
+            providers: Arc::new(discover_providers()),
         }
     }
 
     /// `IMAGE_BASE_URL` when set (local development against saved files),
     /// otherwise the live CDNs.
     pub fn from_env() -> Self {
+        Self::from_env_with(Arc::new(discover_providers()))
+    }
+
+    /// Same as [`from_env`](Self::from_env), but shares an already-discovered
+    /// provider set (e.g. the application registry's).
+    pub fn from_env_with(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
         match std::env::var(BASE_URL_ENV) {
-            Ok(v) if !v.trim().is_empty() => Self::fixed(v),
-            _ => Self::live(),
+            Ok(v) if !v.trim().is_empty() => Self {
+                hosts: vec![v.trim_end_matches('/').to_string()],
+                providers,
+            },
+            _ => Self {
+                hosts: Vec::new(),
+                providers,
+            },
         }
     }
 
-    /// Candidate URLs for a key, in order, rewritten onto the override host if
-    /// one is configured.
-    pub fn urls(&self, kind: Kind, key: &str) -> Vec<String> {
-        let Some(normalized) = normalize_image_key(kind, key) else {
-            return Vec::new();
-        };
-        let urls = match kind {
-            // key is "10305-1"; BrickLink wants the number without the variant.
-            Kind::Set => {
-                let number = normalized.split('-').next().unwrap_or(&normalized);
-                vec![
-                    format!("https://images.brickset.com/sets/images/{normalized}.jpg"),
-                    format!("https://cdn.rebrickable.com/media/sets/{normalized}.jpg"),
-                    format!("https://img.bricklink.com/ItemImage/SN/0/{number}-1.png"),
-                ]
+    /// Canonical cache key for a raw route key, discovered from the providers
+    /// that own each key namespace.
+    pub fn canonical_key(&self, kind: Kind, key: &str) -> Option<String> {
+        canonical_key(&self.providers, kind, key)
+    }
+
+    /// Candidate URLs for a canonical key, in provider order, rewritten onto
+    /// the override host if one is configured.
+    pub fn urls_for(&self, kind: Kind, canonical_key: &str) -> Vec<String> {
+        let image_kind = ImageKind::from(kind);
+        let mut urls = Vec::new();
+        for provider in self.providers.iter() {
+            if provider.supports_images() {
+                urls.extend(provider.image_urls(image_kind, canonical_key));
             }
-            // key is "3001:Red" (part number : colour *name*).
-            //
-            // Only the LDraw CDN is asked, and only in the Rebrickable colour
-            // namespace — see `colour_id` for why mixing it with BrickLink's
-            // was a bug.
-            Kind::Part => {
-                let (number, colour) = normalized.split_once(':').unwrap_or((&normalized, ""));
-                let mut urls = Vec::with_capacity(2);
-                if colour != NO_COLOUR_ID {
-                    if let Some(id) = colour_id(colour) {
-                        urls.push(format!(
-                            "https://cdn.rebrickable.com/media/parts/ldraw/{id}/{number}.png"
-                        ));
-                    }
-                }
-                // Neutral render, for a colour we have no id for. It is the
-                // shape without a colour claim, which is honest.
-                urls.push(format!(
-                    "https://cdn.rebrickable.com/media/parts/ldraw/{NO_COLOUR_ID}/{number}.png"
-                ));
-                urls
-            }
-        };
+        }
 
         if self.hosts.is_empty() {
             return urls;
@@ -108,67 +125,45 @@ impl Sources {
             })
             .collect()
     }
+
+    /// Validate/normalise a raw key and return all candidate URLs.
+    pub fn urls(&self, kind: Kind, key: &str) -> Vec<String> {
+        let Some(normalized) = self.canonical_key(kind, key) else {
+            return Vec::new();
+        };
+        self.urls_for(kind, &normalized)
+    }
 }
 
 /// Overrides every CDN host when set, so local development can point at saved
 /// files instead of the network.
 const BASE_URL_ENV: &str = "IMAGE_BASE_URL";
 
-/// Rebrickable's "[No Color/Any Color]" id: the part's shape rendered without a
-/// colour claim. Used when the collector's colour is not one we can resolve.
-const NO_COLOUR_ID: &str = "9999";
+/// Validate a part number before it reaches a URL path (LDraw image namespace).
+pub use crate::integrations::rebrickable::public::normalize_image_part_number as normalize_part_number;
 
-/// Validate a part number before it reaches a URL path.
-///
-/// The part number is user input and is interpolated into a CDN path, so it is
-/// restricted to the characters LDraw ids actually use. LDraw writes variants
-/// with a lowercase suffix (`3062b`), and the CDN is case-sensitive — `3062B`
-/// is a 404 — so the number is lowercased here rather than at every caller.
-pub fn normalize_part_number(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 32 {
-        return None;
-    }
-    let ok = trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    if !ok {
-        return None;
-    }
-    Some(trimmed.to_ascii_lowercase())
+fn canonical_key(providers: &[Arc<dyn Provider>], kind: Kind, key: &str) -> Option<String> {
+    let image_kind = ImageKind::from(kind);
+    providers
+        .iter()
+        .filter(|provider| provider.supports_images())
+        .find_map(|provider| provider.canonical_image_key(image_kind, key))
 }
 
-/// Validate and canonicalise a raw image route key.
-///
-/// Set keys are normalised set numbers. Part keys are
-/// `normalised-number:canonical-colour`; unknown colours all collapse to the
-/// neutral id so every spelling of "an unknown colour" shares one cache row.
+/// Validate and canonicalise a raw image route key using discovered providers.
 pub fn normalize_image_key(kind: Kind, key: &str) -> Option<String> {
-    match kind {
-        Kind::Set => normalize_set_number(key),
-        Kind::Part => {
-            let mut parts = key.splitn(2, ':');
-            let number = normalize_part_number(parts.next().unwrap_or(key))?;
-            let colour = parts.next().unwrap_or("").trim().to_ascii_lowercase();
-            let colour = colour.replace("grey", "gray");
-            let colour = if colour_id(&colour).is_some() {
-                colour
-            } else {
-                NO_COLOUR_ID.to_string()
-            };
-            Some(format!("{number}:{colour}"))
-        }
-    }
+    let providers = discover_providers();
+    canonical_key(&providers, kind, key)
 }
 
-/// Build the cache key for an image.
-///
-/// The part key includes the colour *name*, not an id, so the key means the same
-/// thing regardless of which CDN answered — and so a part image cannot be
-/// confused with one fetched under a different colour namespace. Unknown
-/// colours use the neutral id so they share a single cached row.
+/// Build the cache key for an image from its canonical key.
+pub fn image_key_for(kind: Kind, canonical: &str) -> String {
+    format!("{}:{canonical}", kind.as_str())
+}
+
+/// Canonicalise and build the cache key for a raw image request.
 pub fn image_key(kind: Kind, key: &str) -> String {
     let normalized = normalize_image_key(kind, key)
         .unwrap_or_else(|| key.trim().to_ascii_lowercase().replace("grey", "gray"));
-    format!("{}:{normalized}", kind.as_str())
+    image_key_for(kind, &normalized)
 }

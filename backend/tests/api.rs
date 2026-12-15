@@ -37,10 +37,10 @@ impl TestApp {
             images: lego_tracker::images::Sources::from_env(),
             // Keyless, and the source is only read when a lookup misses the
             // cache — so these tests never touch the network.
-            partcatalog: lego_tracker::integrations::part_csv::Source::from_env(),
+            partcatalog: lego_tracker::integrations::rebrickable::public::Source::from_env(),
             // BrickLink is optional and unconfigured here, which is also the
             // default state of a real install.
-            bricklink: lego_tracker::integrations::bricklink_api::BrickLink::from_env(),
+            bricklink: lego_tracker::integrations::BrickLink::from_env(),
             key_locks: state::KeyedLocks::default(),
             rescans: state::RescanGuard::default(),
             login_limiter: state::LoginLimiter::default(),

@@ -14,7 +14,10 @@
 //!
 //! The name matters: BrickOwl's URL is built from it, so a wrong name is a 404
 //! that looks like a broken source.
-use lego_tracker::integrations::price_pages::{SourceId, SourceValue, Sources};
+use lego_tracker::integrations::{
+    Registry,
+    model::{SourceId, SourceValue},
+};
 
 #[tokio::main]
 async fn main() {
@@ -22,9 +25,12 @@ async fn main() {
     let number = args.next().unwrap_or_else(|| "10305".into());
     let name = args.next().unwrap_or_else(|| "Lion Knights' Castle".into());
 
-    let sources = Sources::from_env();
+    let registry = Registry::from_env();
+    let sources = registry.prices();
     println!("set {number} — {name}");
-    println!("brickset: {}\n", sources.brickset_base());
+    let brickset_base = std::env::var("CATALOG_BASE_URL")
+        .unwrap_or_else(|_| "https://brickset.com/sets".to_string());
+    println!("brickset: {brickset_base}\n");
 
     // The aggregate first: what the app would actually show, mean and provenance.
     match sources.quote(&number, &name) {

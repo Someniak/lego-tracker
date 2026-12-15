@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 use crate::error::{ApiResult, ServiceError};
 use crate::repositories::images as repo;
 
-use super::{Kind, Sources, image_key, normalize_image_key};
+use super::{Kind, Sources, image_key_for, normalize_image_key};
 
 /// A stored image, ready to serve.
 pub struct StoredImage {
@@ -18,10 +18,18 @@ pub async fn read(
     kind: Kind,
     key: &str,
 ) -> ApiResult<Option<Option<StoredImage>>> {
-    if normalize_image_key(kind, key).is_none() {
+    let Some(canonical) = normalize_image_key(kind, key) else {
         return Ok(None);
-    }
-    let id = image_key(kind, key);
+    };
+    read_canonical(pool, kind, &canonical).await
+}
+
+async fn read_canonical(
+    pool: &SqlitePool,
+    kind: Kind,
+    canonical: &str,
+) -> ApiResult<Option<Option<StoredImage>>> {
+    let id = image_key_for(kind, canonical);
     let row = repo::read_image(pool, &id).await?;
 
     Ok(row.map(|(content_type, bytes, missing)| {
@@ -47,17 +55,26 @@ pub async fn fetch_and_store(
     kind: Kind,
     key: &str,
 ) -> ApiResult<Option<StoredImage>> {
-    if normalize_image_key(kind, key).is_none() {
+    let Some(canonical) = sources.canonical_key(kind, key) else {
         return Ok(None);
-    }
-    let urls = sources.urls(kind, key);
-    let id = image_key(kind, key);
+    };
+    fetch_and_store_canonical(pool, sources, kind, &canonical).await
+}
+
+async fn fetch_and_store_canonical(
+    pool: &SqlitePool,
+    sources: &Sources,
+    kind: Kind,
+    canonical: &str,
+) -> ApiResult<Option<StoredImage>> {
+    let urls = sources.urls_for(kind, canonical);
+    let id = image_key_for(kind, canonical);
 
     let (found, transient) = tokio::task::spawn_blocking(move || {
         let mut transient: Option<ServiceError> = None;
         for url in urls {
             match ureq::get(&url)
-                .set("User-Agent", crate::integrations::brickset_page::BROWSER_UA)
+                .set("User-Agent", crate::integrations::http::BROWSER_UA)
                 .timeout(std::time::Duration::from_secs(20))
                 .call()
             {
@@ -172,10 +189,13 @@ pub async fn get(
     kind: Kind,
     key: &str,
 ) -> ApiResult<Option<StoredImage>> {
-    if let Some(cached) = read(pool, kind, key).await? {
+    let Some(canonical) = sources.canonical_key(kind, key) else {
+        return Ok(None);
+    };
+    if let Some(cached) = read_canonical(pool, kind, &canonical).await? {
         return Ok(cached);
     }
-    fetch_and_store(pool, sources, kind, key).await
+    fetch_and_store_canonical(pool, sources, kind, &canonical).await
 }
 
 /// How many images are cached, and how many bytes they take. For `/api/catalog/status`,

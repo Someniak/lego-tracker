@@ -1,9 +1,9 @@
 //! BrickLink OAuth and envelope internal tests.
 use std::collections::BTreeMap;
 
-use lego_tracker::integrations::bricklink_api::BrickLink;
-use lego_tracker::integrations::bricklink_api::oauth::{enc, nonce};
-use lego_tracker::integrations::bricklink_api::parse::{
+use lego_tracker::integrations::bricklink::keyed::BrickLink;
+use lego_tracker::integrations::bricklink::keyed::oauth::{enc, nonce};
+use lego_tracker::integrations::bricklink::keyed::parse::{
     SetItem, SetSubset, build_set_info, describe_upstream, parse_envelope, validate_set_number,
 };
 

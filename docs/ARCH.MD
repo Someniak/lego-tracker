@@ -75,11 +75,17 @@ This keeps raw SQL auditable and scoped without an ORM.
 
 ## Providers: keyed APIs with public fallbacks
 
-External sources live in `backend/src/integrations/` behind three capability traits:
-`CatalogProvider`, `PriceProvider` and `PartProvider`. Keyed API clients and
-public-page scrapers implement the same interfaces, so the services only see the
-normalised types (`SetPage`, `Quote`, `PartRecord`). Providers own the wire only;
-validation, caching, provenance and collection rules stay in `services/`.
+External sources live in `backend/src/integrations/` behind one `Provider` interface with capability
+flags and methods (`supports_catalog`, `supports_prices`, `supports_parts`,
+`supports_images`, `canonical_image_key`, `image_urls`). Each provider has one
+folder: `brickset/`, `rebrickable/`, `brickowl/`, `bricklink/`, split into
+`public` (keyless pages, CSVs, colours, image CDNs) and `keyed` (optional API-key
+clients). `discover_providers()` collects every provider folder's instances and
+sorts keyed providers ahead of public fallbacks; the registries and image source
+resolver filter that set by capability dynamically, so application code never
+names a provider. The services only see the normalised types (`SetPage`, `Quote`,
+`PartRecord`). Providers own the wire only; validation, caching, provenance and
+collection rules stay in `services/`.
 
 | Capability | Keyed API provider | Public fallback / scraper |
 | --- | --- | --- |
@@ -138,7 +144,7 @@ Money and catalog facts stay separate. A lookup fills in what the catalog knows
 and **never overwrites the retail price or notes you typed** — those are money you
 actually spent. The catalog's RRP is offered only into an empty price field.
 
-`integrations/bricklink_api/` is kept but is now optional: nothing in the app needs it.
+`integrations/bricklink/keyed/` is kept but is now optional: nothing in the app needs it.
 
 ### Part names
 
@@ -162,7 +168,7 @@ One trap worth recording: the CDN serves the `.csv.gz` as
 `application/octet-stream` with **no** `Content-Encoding`, so nothing decompresses
 it. Reading it as text yields 1 MB of gzip bytes and every lookup answers "not
 found" — which is exactly what happened the first time.
-`integrations::part_csv::inflate` now checks the `1f 8b` magic explicitly.
+`integrations::rebrickable::public::inflate` now checks the `1f 8b` magic explicitly.
 
 Coverage is not total: Rebrickable's list has no row for some numbers that do
 exist (e.g. `4073`), so a miss is reported as a miss rather than guessed at.
@@ -196,8 +202,8 @@ The sources are asked **in a fixed order** and **every one of them is asked**:
 the shown figure is the **mean** of the values discovered, not one source's quote.
 Two marketplaces disagreeing about what a box is worth is information, so the
 aggregate keeps every figure and reports both their mean and its workings. These
-price sources are **public web-page scrapers**, behind the same `PriceProvider`
-trait as any provider: no account, no API key, no OAuth.
+price sources are **public web-page scrapers**, behind the same `Provider`
+interface as any provider: no account, no API key, no OAuth.
 
 | Order | Source | Sealed | Opened | RRP |
 | --- | --- | --- | --- | --- |

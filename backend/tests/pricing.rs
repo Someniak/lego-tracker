@@ -24,8 +24,29 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+use lego_tracker::integrations::bricklink::public::BrickLinkPublic;
+use lego_tracker::integrations::brickowl::public::BrickOwlPublic;
+use lego_tracker::integrations::brickset::public::{BricksetPublic, BricksetPublicCatalog};
+use lego_tracker::integrations::{PriceRegistry, Registry};
 use lego_tracker::models::OwnerId;
 use lego_tracker::{api, catalog, services, state};
+
+fn fixed_registry(base: &str) -> Registry {
+    Registry::new(vec![
+        Arc::new(BricksetPublicCatalog::new(base)),
+        Arc::new(BricksetPublic::new(base)),
+        Arc::new(BrickOwlPublic::new(base)),
+        Arc::new(BrickLinkPublic::new(base)),
+    ])
+}
+
+fn fixed_sources(base: &str) -> PriceRegistry {
+    PriceRegistry::new(vec![
+        Arc::new(BricksetPublic::new(base)),
+        Arc::new(BrickOwlPublic::new(base)),
+        Arc::new(BrickLinkPublic::new(base)),
+    ])
+}
 
 // ------------------------------------------------------------------ fixtures
 
@@ -163,10 +184,10 @@ impl TestApp {
         let app_state = state::AppState {
             db: db.clone(),
             config: std::sync::Arc::new(state::Config::from_env()),
-            providers: lego_tracker::integrations::Registry::fixed(&fake.base_url),
+            providers: fixed_registry(&fake.base_url),
             images: lego_tracker::images::Sources::fixed(&fake.base_url),
-            partcatalog: lego_tracker::integrations::part_csv::Source::from_env(),
-            bricklink: lego_tracker::integrations::bricklink_api::BrickLink::from_env(),
+            partcatalog: lego_tracker::integrations::rebrickable::public::Source::from_env(),
+            bricklink: lego_tracker::integrations::BrickLink::from_env(),
             key_locks: state::KeyedLocks::default(),
             rescans: state::RescanGuard::default(),
             login_limiter: state::LoginLimiter::default(),
@@ -747,7 +768,7 @@ async fn a_form_lookup_does_not_create_a_price() {
     );
 
     // A rescan writes the price cache and leaves the catalog cache alone.
-    let sources = lego_tracker::integrations::price_pages::Sources::fixed(&fake.base_url);
+    let sources = fixed_sources(&fake.base_url);
     services::pricing::refresh(&pool, &sources, owner, "10305")
         .await
         .expect("refresh");
@@ -775,7 +796,7 @@ async fn a_rescan_does_not_stall_the_async_runtime() {
     seed_kit(&pool, owner, "10305", 39_999).await;
     // Nothing listens on port 1, so the sources fail fast; the 250 ms gap
     // between sources still keeps the rescan busy on its blocking thread.
-    let sources = lego_tracker::integrations::price_pages::Sources::fixed("http://127.0.0.1:1");
+    let sources = fixed_sources("http://127.0.0.1:1");
     let rescan = tokio::spawn({
         let pool = pool.clone();
         let sources = sources.clone();

@@ -1,29 +1,46 @@
-//! External integrations: outbound APIs, public scrapers and wire parsers.
+//! External integrations: one Provider interface, one folder per provider.
 //!
-//! Every outside source sits behind one of three capability traits in `traits.rs`
-//! (`CatalogProvider`, `PriceProvider`, `PartProvider`). `registry.rs` orders them
-//! so configured keyed APIs win and keyless fallbacks still work.
-//!
-//! - `brickset_api` / `rebrickable_api`: optional keyed API clients.
-//! - `price_scrapers` / `public_catalog`: public-page scrapers.
-//! - `brickset_page` / `price_pages` / `part_csv`: wire types and parsers.
-//! - `bricklink_api`: optional BrickLink client with OAuth signing and cache.
+//! Each provider folder holds all of its supplied functionality and is split
+//! into `public` (keyless public pages, CSVs, colours, image CDNs) and `keyed`
+//! (optional API-key clients). `traits.rs` defines the single [`Provider`]
+//! interface; `registry.rs` orders providers by capability and `pacing.rs` owns
+//! shared request spacing.
+pub mod bricklink;
+pub mod brickowl;
+pub mod brickset;
+pub mod http;
+pub mod model;
 mod pacing;
-mod public_catalog;
+pub mod rebrickable;
 mod registry;
 mod traits;
 
-pub mod bricklink_api;
-pub mod brickset_api;
-pub mod brickset_page;
-pub mod part_csv;
-pub mod price_pages;
-pub mod price_scrapers;
-pub mod rebrickable_api;
+pub use bricklink::{BrickLink, BrickLinkPublic, CACHE_TTL_DAYS};
+pub use brickowl::BrickOwlPublic;
+pub use brickset::{BricksetApi, BricksetPublic, BricksetPublicCatalog, Source};
+pub use model::{PartRecord, Quote, SetPage, SourceId, SourceValue};
+pub use rebrickable::Rebrickable;
+pub use registry::{CatalogRegistry, PartRegistry, PriceRegistry, Registry, discover_providers};
+pub use traits::Provider;
 
-pub use brickset_api::BricksetApi;
-pub use price_scrapers::{BrickLinkPublic, BrickOwlPublic, BricksetPublic};
-pub use public_catalog::BricksetPublicCatalog;
-pub use rebrickable_api::Rebrickable;
-pub use registry::{CatalogRegistry, PartRegistry, PriceRegistry, Registry};
-pub use traits::{CatalogProvider, PartProvider, PriceProvider};
+// Backwards-compatible capability names: the single Provider interface replaced
+// the three per-capability traits.
+pub use traits::Provider as CatalogProvider;
+pub use traits::Provider as PartProvider;
+pub use traits::Provider as PriceProvider;
+
+// Thin compatibility paths for callers that still import the pre-provider-folder
+// layout. New code should use the provider folders directly.
+pub use bricklink::keyed as bricklink_api;
+pub use brickset::public as brickset_page;
+pub use rebrickable::public::parts as part_csv;
+
+/// Compatibility facade for the old price wire/parser module path.
+pub mod price_pages {
+    pub use super::bricklink::public::parse_bricklink;
+    pub use super::brickowl::public::{bare_set_number, collapse_markup, parse_brickowl, slugify};
+    pub use super::http::BROWSER_UA;
+    pub use super::model::{Quote, SourceId, SourceValue, mean_cents, parse_euro_cents};
+
+    pub type Sources = super::PriceRegistry;
+}

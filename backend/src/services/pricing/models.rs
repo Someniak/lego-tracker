@@ -1,5 +1,5 @@
 //! Price response models.
-use crate::integrations::price_pages::SourceValue;
+use crate::integrations::model::SourceValue;
 
 pub use crate::repositories::pricing::{CachedQuote, PriceKitRow};
 

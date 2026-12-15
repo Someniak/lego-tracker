@@ -1,6 +1,6 @@
 //! Applying catalog data onto a kit you are creating or editing.
 //!
-//! The parsing lives in `crate::integrations::brickset_page` (and the optional
+//! The parsing lives in `crate::integrations::brickset::public` (and the optional
 //! keyed providers) and the pictures in `crate::images`; this module owns the
 //! two rules that are about
 //! *your* collection rather than about the catalog:
@@ -16,9 +16,8 @@ use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
 use crate::images;
-use crate::integrations::CatalogProvider;
-use crate::integrations::brickset_page as catalog;
-use crate::integrations::brickset_page::SetPage;
+use crate::integrations::Provider;
+use crate::integrations::model::{SetPage, normalize_set_number};
 use crate::models::{KitId, KitIn, KitOut, OwnerId};
 use crate::repositories::catalog_cache;
 use crate::services::kits;
@@ -68,7 +67,7 @@ pub async fn status_from(pool: &SqlitePool, source: &'static str) -> ApiResult<C
 /// `kit_id` is the kit being edited, if any. When present, the result carries
 /// this kit's retail price and notes rather than the catalog's — so applying a
 /// lookup never silently wipes what you typed.
-pub async fn lookup<P: CatalogProvider + Clone + 'static>(
+pub async fn lookup<P: Provider + Clone + 'static>(
     pool: &SqlitePool,
     source: &P,
     owner_id: OwnerId,
@@ -78,7 +77,7 @@ pub async fn lookup<P: CatalogProvider + Clone + 'static>(
 ) -> ApiResult<ImportedKit> {
     // Validate before anything else: a malformed number must not reach a URL,
     // and must not read as "not configured" or "not found".
-    let number = catalog::normalize_set_number(set_number).ok_or_else(|| {
+    let number = normalize_set_number(set_number).ok_or_else(|| {
         crate::error::ServiceError::bad_request(
             "invalid_set_number",
             "A set number is letters and digits, like 10305.",
@@ -103,7 +102,7 @@ pub async fn lookup<P: CatalogProvider + Clone + 'static>(
 /// Public because `tests/` builds the real router against a temp database and
 /// asserts that a price rescan leaves this cache untouched — the isolation the
 /// two-cache split exists to provide is exactly what a test has to prove.
-pub async fn read_through<P: CatalogProvider + Clone + 'static>(
+pub async fn read_through<P: Provider + Clone + 'static>(
     pool: &SqlitePool,
     source: &P,
     number: &str,

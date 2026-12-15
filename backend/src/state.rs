@@ -17,9 +17,9 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use crate::error::{ApiResult, ServiceError};
 use crate::images;
+use crate::integrations::BrickLink;
 use crate::integrations::Registry;
-use crate::integrations::bricklink_api::BrickLink;
-use crate::integrations::part_csv as partcatalog;
+use crate::integrations::rebrickable::public as partcatalog;
 use crate::models::OwnerId;
 
 #[derive(Clone)]

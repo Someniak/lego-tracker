@@ -1,11 +1,14 @@
 //! Public Brickset catalog provider — the keyless fallback.
-use super::pacing::Pacer;
 use crate::error::ApiResult;
-use crate::integrations::CatalogProvider;
-use crate::integrations::brickset_page::{SetPage, Source};
+use crate::integrations::brickset::public::images::set_image_url;
+use crate::integrations::brickset::public::model::normalize_set_number;
+use crate::integrations::brickset::public::source::Source;
+use crate::integrations::model::{ImageKind, SetPage};
+use crate::integrations::pacing::Pacer;
+use crate::integrations::traits::Provider;
 
 /// The public Brickset page, kept as the keyless catalog fallback.
-impl CatalogProvider for Source {
+impl Provider for Source {
     fn id(&self) -> &'static str {
         "brickset-public"
     }
@@ -14,7 +17,7 @@ impl CatalogProvider for Source {
         "Brickset"
     }
 
-    fn configured(&self) -> bool {
+    fn supports_catalog(&self) -> bool {
         true
     }
 
@@ -47,7 +50,7 @@ impl BricksetPublicCatalog {
     }
 }
 
-impl CatalogProvider for BricksetPublicCatalog {
+impl Provider for BricksetPublicCatalog {
     fn id(&self) -> &'static str {
         "brickset-public"
     }
@@ -56,8 +59,26 @@ impl CatalogProvider for BricksetPublicCatalog {
         "Brickset"
     }
 
-    fn configured(&self) -> bool {
+    fn supports_catalog(&self) -> bool {
         true
+    }
+
+    fn supports_images(&self) -> bool {
+        true
+    }
+
+    fn canonical_image_key(&self, kind: ImageKind, raw: &str) -> Option<String> {
+        match kind {
+            ImageKind::Set => normalize_set_number(raw),
+            ImageKind::Part => None,
+        }
+    }
+
+    fn image_urls(&self, kind: ImageKind, canonical_key: &str) -> Vec<String> {
+        match kind {
+            ImageKind::Set => vec![set_image_url(canonical_key)],
+            ImageKind::Part => Vec::new(),
+        }
     }
 
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {

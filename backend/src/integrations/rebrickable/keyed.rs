@@ -7,11 +7,13 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::pacing::Pacer;
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::brickset_page::{SetPage, normalize_set_number};
-use crate::integrations::part_csv::{PartRecord, normalize_part_number};
-use crate::integrations::{CatalogProvider, PartProvider};
+use crate::integrations::brickset::public::normalize_set_number;
+use crate::integrations::http::BROWSER_UA;
+use crate::integrations::model::{PartRecord, SetPage};
+use crate::integrations::pacing::Pacer;
+use crate::integrations::rebrickable::public::normalize_part_number;
+use crate::integrations::traits::Provider;
 
 const DEFAULT_BASE_URL: &str = "https://rebrickable.com/api/v3";
 const BASE_URL_ENV: &str = "REBRICKABLE_BASE_URL";
@@ -64,7 +66,7 @@ impl Rebrickable {
         let response = ureq::get(&url)
             .set("Authorization", &format!("key {}", self.api_key))
             .set("Accept", "application/json")
-            .set("User-Agent", crate::integrations::brickset_page::BROWSER_UA)
+            .set("User-Agent", BROWSER_UA)
             .timeout(Duration::from_secs(20))
             .call();
 
@@ -163,7 +165,7 @@ impl Rebrickable {
     }
 }
 
-impl CatalogProvider for Rebrickable {
+impl Provider for Rebrickable {
     fn id(&self) -> &'static str {
         "rebrickable-api"
     }
@@ -172,8 +174,20 @@ impl CatalogProvider for Rebrickable {
         "Rebrickable"
     }
 
+    fn priority(&self) -> u8 {
+        0
+    }
+
     fn configured(&self) -> bool {
         self.has_key()
+    }
+
+    fn supports_catalog(&self) -> bool {
+        true
+    }
+
+    fn supports_parts(&self) -> bool {
+        true
     }
 
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
@@ -230,16 +244,6 @@ impl CatalogProvider for Rebrickable {
                 .and_then(Value::as_str)
                 .map(str::to_string),
         })
-    }
-}
-
-impl PartProvider for Rebrickable {
-    fn id(&self) -> &'static str {
-        "rebrickable-api"
-    }
-
-    fn configured(&self) -> bool {
-        self.has_key()
     }
 
     fn fetch_part(&self, part_number: &str) -> ApiResult<Option<PartRecord>> {

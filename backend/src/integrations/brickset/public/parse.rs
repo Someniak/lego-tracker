@@ -1,8 +1,8 @@
 //! Public Brickset set-page parser.
 use std::collections::BTreeMap;
 
-use super::SetPage;
 use crate::error::{ApiResult, ServiceError};
+use crate::integrations::model::SetPage;
 
 /// Parse a set page. Split out from the fetch so it can be tested against a
 /// fixture with no network.

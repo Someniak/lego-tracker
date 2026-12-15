@@ -1,4 +1,81 @@
-//! Price quote types and aggregation.
+//! Provider-neutral wire types returned by every provider implementation.
+
+/// Normalise user input to the app's canonical `10305-1` set numbering.
+///
+/// Brickset identifies a set as `10305-1`; the trailing `-1` is the variant
+/// (re-release, regional packaging). A collector types `10305`. Both image CDNs
+/// return 404 for the bare form, so this is not cosmetic — it is what makes the
+/// lookup work at all.
+///
+/// `375-2` is left alone: an explicit variant is honoured, not overwritten.
+pub fn normalize_set_number(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 {
+        return None;
+    }
+    // Reject anything that cannot be a set number before it reaches a URL. The
+    // set number is user input and ends up in a path.
+    let ok = trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !ok {
+        return None;
+    }
+    if trimmed.contains('-') {
+        Some(trimmed.to_string())
+    } else {
+        Some(format!("{trimmed}-1"))
+    }
+}
+
+/// A set as a catalog provider describes it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SetPage {
+    /// Normalised to Brickset's `10305-1` form.
+    pub set_number: String,
+    pub name: String,
+    pub theme: String,
+    /// Brickset's coarser grouping ("Model making"), useful when `theme` is thin.
+    pub theme_group: String,
+    pub subtheme: String,
+    pub year_released: Option<i64>,
+    pub piece_count: Option<i64>,
+    pub minifig_count: Option<i64>,
+    /// Retail price at launch, in cents. `None` when the set has no RRP (promos,
+    /// gift-with-purchase, and some regional exclusives have none).
+    pub retail_price_cents: Option<i64>,
+    /// The currency the retail price is in. Brickset lists GBP/USD/EUR; we keep
+    /// EUR because the app formats money as EUR.
+    pub retail_currency: String,
+    /// Current market value, new, in cents.
+    pub value_new_cents: Option<i64>,
+    /// Current market value, used, in cents.
+    pub value_used_cents: Option<i64>,
+    /// True when Brickset flags the RRP as "(inflated)" — a retired set whose
+    /// "RRP" is an aftermarket estimate rather than a shelf price.
+    pub retail_is_estimate: bool,
+    /// The image URL the page advertises, so the caller does not have to guess
+    /// the CDN pattern. Present only when the page has one.
+    pub image_url: Option<String>,
+}
+
+/// One row from a parts provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartRecord {
+    /// The part number exactly as the catalog writes it.
+    pub part_number: String,
+    pub name: String,
+    pub material: String,
+}
+
+/// What an image request refers to. Providers that host a CDN implement
+/// `canonical_image_key` and/or `image_urls` for the kinds they support.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageKind {
+    Set,
+    Part,
+}
+
 /// Which public page a figure came from. Serialised as a stable lowercase
 /// string, because the SPA switches on it and never on the prose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -125,6 +202,52 @@ impl Quote {
     }
 }
 
+/// Parse `€391.82` / `€1,234.00` / `€465.00&nbsp;` into integer cents.
+///
+/// Only the euro figure is meaningful: the app formats money as EUR, and taking
+/// a dollar figure would quietly answer a different question.
+pub fn parse_euro_cents(text: &str) -> Option<i64> {
+    let euro = text.find('€')?;
+    let trimmed = text[euro + '€'.len_utf8()..].trim_start();
+
+    let mut whole = String::new();
+    let mut frac = String::new();
+    let mut seen_dot = false;
+
+    for ch in trimmed.chars() {
+        match ch {
+            c if c.is_ascii_digit() => {
+                if seen_dot {
+                    frac.push(c)
+                } else {
+                    whole.push(c)
+                }
+            }
+            // Thousands separators, as in "€1,092".
+            ',' | ' ' | '\u{a0}' if !seen_dot => {}
+            '.' if !seen_dot => seen_dot = true,
+            _ => break,
+        }
+    }
+
+    if whole.is_empty() {
+        return None;
+    }
+    // Cents never have three digits, so a three-digit group after the dot is a
+    // thousands separator — the EU form. Refused rather than divided by a
+    // thousand, which is what reading it as en-GB would silently do.
+    if frac.len() > 2 {
+        return None;
+    }
+    let euros: i64 = whole.parse().ok()?;
+    let cents: i64 = match frac.len() {
+        0 => 0,
+        1 => frac.parse::<i64>().ok()? * 10,
+        _ => frac[..2].parse().ok()?,
+    };
+    Some(euros * 100 + cents)
+}
+
 /// The rounded mean of some figures, or `None` when there are none.
 ///
 /// Rounded half-up to the cent, so the displayed mean never drifts from the
@@ -137,12 +260,3 @@ pub fn mean_cents(values: &[SourceValue]) -> Option<i64> {
     let count = values.len() as i64;
     Some((total + count / 2) / count)
 }
-
-/// The `User-Agent` every outbound fetch uses.
-///
-/// A browser-ish UA is not deception: these sites serve 429 or a bot check to the
-/// default library UA far more readily than to a browser one, and every fetch
-/// here is one GET per thing, ever (the result is cached permanently). One
-/// constant so the callers cannot drift apart.
-pub const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
-                             (KHTML, like Gecko) Chrome/120.0 Safari/537.36";

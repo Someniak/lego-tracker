@@ -1,43 +1,63 @@
-//! Provider registries: ordered fallback chains for catalog and parts, and
-//! the all-providers collection for price quotes.
+//! Provider discovery and capability-filtered registry views.
+//!
+//! `discover_providers` collects every provider instance from the provider
+//! folders, ordered by provider priority. The registry views (`catalog`,
+//! `prices`, `parts`) all share that one discovered list and filter it
+//! dynamically by capability flags instead of hard-coding provider names.
 use std::sync::Arc;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::brickset_page::SetPage;
-use crate::integrations::price_pages::{Quote, SourceId};
+use crate::integrations::model::{Quote, SetPage, SourceId};
+use crate::integrations::traits::Provider;
 
-use super::{
-    BrickLinkPublic, BrickOwlPublic, BricksetApi, BricksetPublic, BricksetPublicCatalog,
-    CatalogProvider, PartProvider, PriceProvider, Rebrickable,
-};
+/// Collect every provider exposed by the provider folders and order keyed
+/// providers ahead of public fallbacks (stable within each priority).
+pub fn discover_providers() -> Vec<Arc<dyn Provider>> {
+    let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+    providers.extend(crate::integrations::brickset::providers());
+    providers.extend(crate::integrations::rebrickable::providers());
+    providers.extend(crate::integrations::brickowl::providers());
+    providers.extend(crate::integrations::bricklink::providers());
+    sort_providers(&mut providers);
+    providers
+}
+
+fn sort_providers(providers: &mut [Arc<dyn Provider>]) {
+    providers.sort_by_key(|provider| provider.priority());
+}
 
 /// Ordered catalog providers. The first configured provider that answers wins;
 /// a failed provider falls through to the next one.
 #[derive(Clone)]
 pub struct CatalogRegistry {
-    providers: Arc<Vec<Arc<dyn CatalogProvider>>>,
+    providers: Arc<Vec<Arc<dyn Provider>>>,
 }
 
 impl CatalogRegistry {
-    pub fn new(providers: Vec<Arc<dyn CatalogProvider>>) -> Self {
+    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
+        sort_providers(&mut providers);
         Self {
             providers: Arc::new(providers),
         }
+    }
+
+    fn from_shared(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
+        Self { providers }
     }
 
     pub fn empty() -> Self {
         Self::new(Vec::new())
     }
 
-    pub fn providers(&self) -> &[Arc<dyn CatalogProvider>] {
+    pub fn providers(&self) -> &[Arc<dyn Provider>] {
         &self.providers
     }
 
-    /// The first configured provider's human label, for `/api/catalog/status`.
+    /// The first configured catalog provider's human label, for `/api/catalog/status`.
     pub fn source_label(&self) -> &'static str {
         self.providers
             .iter()
-            .find(|p| p.configured())
+            .find(|p| p.configured() && p.supports_catalog())
             .map(|p| p.label())
             .unwrap_or("Brickset")
     }
@@ -45,18 +65,18 @@ impl CatalogRegistry {
     pub fn configured_names(&self) -> Vec<&'static str> {
         self.providers
             .iter()
-            .filter(|p| p.configured())
+            .filter(|p| p.configured() && p.supports_catalog())
             .map(|p| p.id())
             .collect()
     }
 }
 
-impl CatalogProvider for CatalogRegistry {
+impl Provider for CatalogRegistry {
     fn id(&self) -> &'static str {
         "catalog-registry"
     }
 
-    fn configured(&self) -> bool {
+    fn supports_catalog(&self) -> bool {
         true
     }
 
@@ -65,7 +85,7 @@ impl CatalogProvider for CatalogRegistry {
         let mut not_found: Option<ServiceError> = None;
 
         for provider in self.providers.iter() {
-            if !provider.configured() {
+            if !provider.configured() || !provider.supports_catalog() {
                 continue;
             }
             match provider.fetch_set(normalized_set_number) {
@@ -103,88 +123,39 @@ impl CatalogProvider for CatalogRegistry {
 /// service combines their quotes into a mean with provenance.
 #[derive(Clone)]
 pub struct PriceRegistry {
-    providers: Arc<Vec<Arc<dyn PriceProvider>>>,
-    brickset_base: String,
+    providers: Arc<Vec<Arc<dyn Provider>>>,
 }
 
 impl PriceRegistry {
-    pub fn new(providers: Vec<Arc<dyn PriceProvider>>) -> Self {
+    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
+        sort_providers(&mut providers);
         Self {
             providers: Arc::new(providers),
-            brickset_base: String::new(),
         }
     }
 
-    fn with_brickset_base(mut self, base: impl Into<String>) -> Self {
-        self.brickset_base = base.into();
-        self
+    fn from_shared(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
+        Self { providers }
     }
 
-    /// The normal path: public price pages, pointed at the real sites unless
-    /// overridden for local development or tests.
-    pub fn from_env() -> Self {
-        let brickset = std::env::var("CATALOG_BASE_URL")
-            .unwrap_or_else(|_| "https://brickset.com/sets".to_string());
-        let brickowl = std::env::var("BRICKOWL_BASE_URL")
-            .unwrap_or_else(|_| "https://www.brickowl.com/catalog".to_string());
-        let bricklink = std::env::var("BRICKLINK_BASE_URL").unwrap_or_else(|_| {
-            "https://www.bricklink.com/v2/catalog/catalogitem.page".to_string()
-        });
-        let brickset = brickset.trim_end_matches('/').to_string();
-        let providers: Vec<Arc<dyn PriceProvider>> = vec![
-            // Public pages are paced: a burst of one request per pasted set is
-            // exactly what earns a 429 from a free catalog page.
-            Arc::new(BricksetPublic::new(brickset.clone()).with_gap(750)),
-            Arc::new(BrickOwlPublic::new(brickowl).with_gap(750)),
-            Arc::new(BrickLinkPublic::new(bricklink).with_gap(750)),
-        ];
-        Self::new(providers).with_brickset_base(brickset)
-    }
-
-    pub fn new_scraping(
-        brickset: impl Into<String>,
-        brickowl: impl Into<String>,
-        bricklink: impl Into<String>,
-    ) -> Self {
-        let brickset = brickset.into().trim_end_matches('/').to_string();
-        let brickowl = brickowl.into().trim_end_matches('/').to_string();
-        let bricklink = bricklink.into().trim_end_matches('/').to_string();
-        let providers: Vec<Arc<dyn PriceProvider>> = vec![
-            Arc::new(BricksetPublic::new(brickset.clone())),
-            Arc::new(BrickOwlPublic::new(brickowl)),
-            Arc::new(BrickLinkPublic::new(bricklink)),
-        ];
-        Self::new(providers).with_brickset_base(brickset)
-    }
-
-    /// One server for every source, used by the fake-upstream tests.
-    pub fn fixed(base_url: impl Into<String>) -> Self {
-        let base = base_url.into();
-        Self::new_scraping(base.clone(), base.clone(), base)
-    }
-
-    pub fn brickset_base(&self) -> &str {
-        &self.brickset_base
-    }
-
-    pub fn providers(&self) -> &[Arc<dyn PriceProvider>] {
+    pub fn providers(&self) -> &[Arc<dyn Provider>] {
         &self.providers
     }
 
-    /// The configured provider ids in ask order, for boot logs.
+    /// The configured price provider ids in ask order, for boot logs.
     pub fn configured_names(&self) -> Vec<&'static str> {
         self.providers
             .iter()
-            .filter(|p| p.configured())
-            .map(|p| p.id().as_str())
+            .filter(|p| p.configured() && p.supports_prices())
+            .map(|p| p.id())
             .collect()
     }
 
     /// Ask one source. Split out so callers that need per-source refusal
     /// reporting (the rescan) can observe each failure separately.
     pub fn ask_one(&self, source: SourceId, set_number: &str, name: &str) -> ApiResult<Quote> {
-        let normalized = crate::integrations::brickset_page::normalize_set_number(set_number)
-            .ok_or_else(|| {
+        let normalized =
+            crate::integrations::model::normalize_set_number(set_number).ok_or_else(|| {
                 ServiceError::bad_request(
                     "invalid_set_number",
                     "A set number is letters and digits, like 10305.",
@@ -193,7 +164,7 @@ impl PriceRegistry {
         let provider = self
             .providers
             .iter()
-            .find(|p| p.id() == source && p.configured())
+            .find(|p| p.configured() && p.supports_prices() && p.price_source() == Some(source))
             .ok_or_else(|| {
                 ServiceError::domain(
                     "price_unavailable",
@@ -206,8 +177,8 @@ impl PriceRegistry {
 
     /// Ask every configured source and return the mean of the figures found.
     pub fn quote(&self, set_number: &str, name: &str) -> ApiResult<Quote> {
-        let normalized = crate::integrations::brickset_page::normalize_set_number(set_number)
-            .ok_or_else(|| {
+        let normalized =
+            crate::integrations::model::normalize_set_number(set_number).ok_or_else(|| {
                 ServiceError::bad_request(
                     "invalid_set_number",
                     "A set number is letters and digits, like 10305.",
@@ -218,7 +189,11 @@ impl PriceRegistry {
         let mut answered = 0usize;
         let mut combined = Quote::default();
 
-        for provider in self.providers.iter().filter(|p| p.configured()) {
+        for provider in self
+            .providers
+            .iter()
+            .filter(|p| p.configured() && p.supports_prices())
+        {
             match provider.fetch_quote(&normalized, name) {
                 Ok(quote) => {
                     answered += 1;
@@ -226,7 +201,7 @@ impl PriceRegistry {
                 }
                 Err(err) => {
                     tracing::debug!(
-                        source = provider.id().as_str(),
+                        source = provider.id(),
                         %normalized,
                         code = err.code(),
                         "price source did not answer"
@@ -255,74 +230,69 @@ impl PriceRegistry {
 /// `services::partcatalog` when none is configured or all fail transiently.
 #[derive(Clone)]
 pub struct PartRegistry {
-    providers: Arc<Vec<Arc<dyn PartProvider>>>,
+    providers: Arc<Vec<Arc<dyn Provider>>>,
 }
 
 impl PartRegistry {
-    pub fn new(providers: Vec<Arc<dyn PartProvider>>) -> Self {
+    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
+        sort_providers(&mut providers);
         Self {
             providers: Arc::new(providers),
         }
+    }
+
+    fn from_shared(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
+        Self { providers }
     }
 
     pub fn empty() -> Self {
         Self::new(Vec::new())
     }
 
-    pub fn first_configured(&self) -> Option<Arc<dyn PartProvider>> {
-        self.providers.iter().find(|p| p.configured()).cloned()
+    pub fn first_configured(&self) -> Option<Arc<dyn Provider>> {
+        self.providers
+            .iter()
+            .find(|p| p.configured() && p.supports_parts())
+            .cloned()
     }
 
     pub fn configured_names(&self) -> Vec<&'static str> {
         self.providers
             .iter()
-            .filter(|p| p.configured())
+            .filter(|p| p.configured() && p.supports_parts())
             .map(|p| p.id())
             .collect()
     }
 }
 
-/// Every provider the app can use, collected from the environment.
+/// Every provider the app can use, discovered from the provider folders and
+/// exposed through capability-filtered views.
 #[derive(Clone)]
 pub struct Registry {
+    providers: Arc<Vec<Arc<dyn Provider>>>,
     catalog: CatalogRegistry,
     prices: PriceRegistry,
     parts: PartRegistry,
 }
 
 impl Registry {
-    pub fn new(catalog: CatalogRegistry, prices: PriceRegistry, parts: PartRegistry) -> Self {
+    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
+        sort_providers(&mut providers);
+        let shared = Arc::new(providers);
         Self {
-            catalog,
-            prices,
-            parts,
+            providers: shared.clone(),
+            catalog: CatalogRegistry::from_shared(shared.clone()),
+            prices: PriceRegistry::from_shared(shared.clone()),
+            parts: PartRegistry::from_shared(shared),
         }
     }
 
     pub fn from_env() -> Self {
-        let rebrickable = Rebrickable::from_env();
-        let brickset = BricksetApi::from_env();
-
-        // Keyed APIs win when configured; the public Brickset page remains the
-        // keyless fallback so a fresh install still has a catalog.
-        let catalog = CatalogRegistry::new(vec![
-            Arc::new(brickset),
-            Arc::new(rebrickable.clone()),
-            Arc::new(BricksetPublicCatalog::from_env()),
-        ]);
-        let parts = PartRegistry::new(vec![Arc::new(rebrickable)]);
-        let prices = PriceRegistry::from_env();
-        Self::new(catalog, prices, parts)
+        Self::new(discover_providers())
     }
 
-    /// A registry aimed at one fake upstream, for tests.
-    pub fn fixed(base_url: impl Into<String>) -> Self {
-        let base = base_url.into();
-        Self::new(
-            CatalogRegistry::new(vec![Arc::new(BricksetPublicCatalog::new(&base))]),
-            PriceRegistry::fixed(&base),
-            PartRegistry::empty(),
-        )
+    pub fn all_providers(&self) -> Arc<Vec<Arc<dyn Provider>>> {
+        self.providers.clone()
     }
 
     pub fn catalog(&self) -> &CatalogRegistry {

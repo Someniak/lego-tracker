@@ -1,5 +1,5 @@
 //! Public Brickset page parser tests.
-use lego_tracker::integrations::brickset_page::{
+use lego_tracker::integrations::brickset::public::{
     normalize_set_number, parse_eur_cents, parse_labelled_eur, parse_set_page,
 };
 

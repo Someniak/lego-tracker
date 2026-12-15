@@ -22,6 +22,8 @@
 //! `003383,"Sticker Sheet for Sets 618-1, 628-2",58,Plastic`, and a naive split
 //! silently shifts every later column.
 use crate::error::{ApiResult, ServiceError};
+use crate::integrations::http::BROWSER_UA;
+use crate::integrations::model::PartRecord;
 use std::borrow::Cow;
 use std::io::Read;
 
@@ -30,15 +32,6 @@ const BASE_URL: &str = "https://cdn.rebrickable.com/media/downloads/parts.csv.gz
 
 /// Overridable so tests can serve a fixture instead of hitting the network.
 const BASE_URL_ENV: &str = "PARTS_CSV_BASE_URL";
-
-/// One row of Rebrickable's parts list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartRecord {
-    /// The part number exactly as the catalog writes it.
-    pub part_number: String,
-    pub name: String,
-    pub material: String,
-}
 
 /// Where the parts list is read from.
 ///
@@ -82,7 +75,7 @@ impl Source {
     /// into memory, because the release build runs in a 2 GiB pod.
     pub fn download(&self) -> ApiResult<String> {
         let res = ureq::get(&self.base_url)
-            .set("User-Agent", crate::integrations::brickset_page::BROWSER_UA)
+            .set("User-Agent", BROWSER_UA)
             .set("Accept", "text/csv,application/gzip,*/*")
             .timeout(std::time::Duration::from_secs(60))
             .call()

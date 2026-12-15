@@ -52,7 +52,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Keyed APIs are used when their keys are set; public scrapers remain the
     // keyless fallback, so a fresh install still has a catalog and prices.
     let providers = integrations::Registry::from_env();
-    let images = images::Sources::from_env();
+    let images = images::Sources::from_env_with(providers.all_providers());
     tracing::info!(
         catalog = ?providers.catalog().configured_names(),
         parts = ?providers.parts().configured_names(),
@@ -62,7 +62,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // BrickLink's OAuth client is optional; catalog facts and prices no longer
     // depend on it.
-    let bricklink = integrations::bricklink_api::BrickLink::from_env();
+    let bricklink = integrations::BrickLink::from_env();
     if bricklink.is_configured() {
         tracing::info!("BrickLink API credentials present");
     }
@@ -72,7 +72,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         config: std::sync::Arc::new(config),
         providers,
         images,
-        partcatalog: integrations::part_csv::Source::from_env(),
+        partcatalog: integrations::rebrickable::public::Source::from_env(),
         bricklink,
         key_locks: state::KeyedLocks::default(),
         rescans: state::RescanGuard::default(),

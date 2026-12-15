@@ -8,8 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lego_tracker::integrations::{
-    BricksetApi, BricksetPublicCatalog, CatalogProvider, CatalogRegistry, PartProvider,
-    PartRegistry, Rebrickable,
+    BricksetApi, BricksetPublicCatalog, CatalogRegistry, PartRegistry, Provider, Rebrickable,
 };
 use lego_tracker::{services, state};
 
@@ -275,7 +274,7 @@ async fn part_lookup_prefers_the_keyed_provider_and_caches_the_answer() {
     )]);
     let api = Arc::new(Rebrickable::new("test-key", &fake.base_url).with_gap(0));
     let providers = PartRegistry::new(vec![api]);
-    let csv = lego_tracker::integrations::part_csv::Source::new("http://127.0.0.1:1");
+    let csv = lego_tracker::integrations::rebrickable::public::Source::new("http://127.0.0.1:1");
     let (pool, _dir) = temp_pool().await;
 
     let first = services::partcatalog::lookup_with_providers(&pool, &providers, &csv, "3001")
@@ -305,7 +304,7 @@ async fn part_lookup_falls_back_to_the_csv_when_the_api_fails() {
     let providers = PartRegistry::new(vec![Arc::new(
         Rebrickable::new("test-key", &fake.base_url).with_gap(0),
     )]);
-    let csv = lego_tracker::integrations::part_csv::Source::new("http://127.0.0.1:1");
+    let csv = lego_tracker::integrations::rebrickable::public::Source::new("http://127.0.0.1:1");
     let (pool, _dir) = temp_pool().await;
     let body = "part_num,name,part_cat_id,part_material\n3001,Brick 2 x 4,11,Plastic\n";
     sqlx::query(

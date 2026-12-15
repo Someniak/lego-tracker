@@ -1,5 +1,5 @@
 //! Part-name service cache tests.
-use lego_tracker::integrations::part_csv::Source;
+use lego_tracker::integrations::rebrickable::public::Source;
 use lego_tracker::services::partcatalog::{lookup, stats};
 use sqlx::SqlitePool;
 

@@ -362,7 +362,7 @@ count, a per-condition count is being ignored and every figure is inflated.
 BrickLink's API requires OAuth credentials behind a LEGO ID account, and it is
 **not used for the catalog or price fetching**: catalog facts come from the
 Brickset/Rebrickable providers and prices are fetched from public pages. The
-client is kept in `backend/src/integrations/bricklink_api/` for optional inventory detail. If
+client is kept in `backend/src/integrations/bricklink/keyed/` for optional inventory detail. If
 you set the four `BRICKLINK_*` variables it still works; if you do not, nothing
 is missing.
 
@@ -517,5 +517,5 @@ make dev-logs
 | Healthcheck fails, logs show `migrations failed` | The database file is corrupt or from a newer schema. Restore a backup. |
 | `502 bricklink_bad_oauth_request` | The four BrickLink credentials are wrong or revoked. Not needed for the catalog — unset them instead. |
 | `429 catalog_rate_limited` | The catalog is throttling lookups. Wait a minute; cached sets are unaffected. |
-| `502 catalog_bad_response` | The catalog page changed shape. The parser in `backend/src/integrations/brickset_page/parse.rs` needs updating. |
+| `502 catalog_bad_response` | The catalog page changed shape. The parser in `backend/src/integrations/brickset/public/parse.rs` needs updating. |
 | An image renders as a broken icon | The set or part has no picture. The miss is cached, so it will not be retried. |

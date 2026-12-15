@@ -2,7 +2,7 @@
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
-use crate::integrations::price_pages::Quote;
+use crate::integrations::model::Quote;
 use crate::models::OwnerId;
 
 /// A kit row plus its owned-copy counts: the collection data pricing needs.

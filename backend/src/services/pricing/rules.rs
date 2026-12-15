@@ -2,7 +2,7 @@
 use super::models::{
     CachedQuote, PriceKitRow, PriceRow, PriceTotals, STALE_AFTER_DAYS, TotalSource,
 };
-use crate::integrations::price_pages::{SourceId, SourceValue};
+use crate::integrations::model::{SourceId, SourceValue};
 
 /// Parse a stored source name back into a `SourceId`.
 ///

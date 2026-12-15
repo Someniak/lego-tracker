@@ -5,7 +5,7 @@ use sqlx::SqlitePool;
 
 use super::models::CachedQuote;
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::price_pages::Quote;
+use crate::integrations::model::Quote;
 use crate::repositories::pricing as repo;
 
 /// Write a quote and its provenance, replacing whatever was there.

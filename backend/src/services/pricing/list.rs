@@ -5,8 +5,8 @@ use super::models::{PriceKitRow, PriceList, PriceRow, STALE_AFTER_DAYS, SourceIn
 use super::rules::{row_from, source_usage, totals_of};
 use super::store::cached_quotes;
 use crate::error::ApiResult;
-use crate::integrations::brickset_page as catalog;
-use crate::integrations::price_pages::SourceId;
+use crate::integrations::brickset::public as catalog;
+use crate::integrations::model::SourceId;
 use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
 

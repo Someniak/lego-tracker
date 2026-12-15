@@ -1,5 +1,5 @@
 //! Pricing rule (pure calculation) tests.
-use lego_tracker::integrations::price_pages::{Quote, SourceId};
+use lego_tracker::integrations::model::{Quote, SourceId};
 use lego_tracker::services::pricing::models::{CachedQuote, PriceKitRow};
 use lego_tracker::services::pricing::rules::*;
 

@@ -86,7 +86,7 @@ async fn catalog_image(
         "part" => ("part", images::Kind::Part),
         _ => return Err(ServiceError::not_found("not_found", "Not found.")),
     };
-    if images::normalize_image_key(kind, &key).is_none() {
+    if state.images.canonical_key(kind, &key).is_none() {
         return Err(ServiceError::bad_request(
             "invalid_image_key",
             "That image key is not valid.",

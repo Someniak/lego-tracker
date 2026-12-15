@@ -1,7 +1,7 @@
 //! Part names, cached permanently.
 //!
 //! The wire (downloading and parsing Rebrickable's CSV) lives in
-//! `crate::integrations::part_csv`; this module is the part that touches the
+//! `crate::integrations::rebrickable::public`; this module is the part that touches the
 //! database and decides when a request is worth spending.
 //!
 //! Two caches, both permanent and both deliberately without a TTL:
@@ -20,8 +20,8 @@ use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::PartRegistry;
-use crate::integrations::part_csv as partcatalog;
-use crate::integrations::part_csv::{PartRecord, Source};
+use crate::integrations::rebrickable::public as partcatalog;
+use crate::integrations::rebrickable::public::{PartRecord, Source};
 use crate::repositories::part_catalog as repo;
 
 /// Provider-prefixed so a second source can be added without a collision.

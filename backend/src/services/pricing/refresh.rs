@@ -7,8 +7,9 @@ use super::models::{
 use super::rules::row_from;
 use super::store::store_quote;
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::brickset_page as catalog;
-use crate::integrations::price_pages::{Quote, SourceId, Sources};
+use crate::integrations::PriceRegistry as Sources;
+use crate::integrations::brickset::public as catalog;
+use crate::integrations::model::{Quote, SourceId};
 use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
 
@@ -108,13 +109,15 @@ fn ask_every_source_blocking(
     let providers: Vec<_> = sources
         .providers()
         .iter()
-        .filter(|provider| provider.configured())
+        .filter(|provider| provider.configured() && provider.supports_prices())
         .collect();
     for (index, provider) in providers.into_iter().enumerate() {
         if index > 0 {
             std::thread::sleep(SOURCE_GAP);
         }
-        let source = provider.id();
+        let Some(source) = provider.price_source() else {
+            continue;
+        };
         match provider.fetch_quote(normalized, name) {
             Ok(quote) => {
                 answered += 1;
