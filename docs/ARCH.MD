@@ -24,7 +24,7 @@ surface to get wrong.
                                                ▼
                      providers: keyed Brickset/Rebrickable APIs
                      (optional) → public price scrapers
-                     Brickset → BrickOwl → BrickLink
+                     (current order: Brickset → BrickOwl → BrickLink)
                               + image CDNs (bytes stored locally)
 ```
 
@@ -207,12 +207,12 @@ sealed and opened, against what LEGO asked for it at launch?
 | **Sealed** | `New` from the source that answered |
 | **Opened** | `Used` / `New (Complete)` from the source that answered |
 
-The sources are asked **in a fixed order** and **every one of them is asked**:
-the shown figure is the **mean** of the values discovered, not one source's quote.
-Two marketplaces disagreeing about what a box is worth is information, so the
-aggregate keeps every figure and reports both their mean and its workings. These
-price sources are **public web-page scrapers**, behind the same `Provider`
-interface as any provider: no account, no API key, no OAuth.
+The sources are asked **in discovery priority order** and **every configured one
+is asked**: the shown figure is the **mean** of the values discovered, not one
+source's quote. Two marketplaces disagreeing about what a box is worth is
+information, so the aggregate keeps every figure and reports both their mean and
+its workings. These price sources are **public web-page scrapers**, behind the
+same `Provider` interface as any provider: no account, no API key, no OAuth.
 
 | Order | Source | Sealed | Opened | RRP |
 | --- | --- | --- | --- | --- |

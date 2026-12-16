@@ -3,8 +3,9 @@
   import { euro } from "../lib/format";
   import type { CatalogSet } from "../lib/types";
 
-  // "Fetch from BrickLink" is gone: this is the keyless catalog, so the button
-  // works on a fresh install with nothing configured.
+  // The keyless catalog works without credentials, so the button is available
+  // on a fresh install with nothing configured (see the parent form's status
+  // gate for the provider availability check).
   //
   // Deliberately a single button rather than an automatic lookup on blur: even
   // though every answer is cached forever, the first lookup for a set spends a

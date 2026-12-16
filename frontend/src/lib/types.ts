@@ -181,7 +181,7 @@ export type CatalogSet = {
   fetched_at: string;
 };
 
-/** One line of a set's contents. Retained for the optional BrickLink source. */
+/** One line of a set's contents, if a future provider supplies a parts list. */
 export type CatalogPart = {
   part_number: string;
   name: string;

@@ -204,8 +204,8 @@ reads as "no price" rather than €0 — a zero would be a claim that it is wort
 curl -s -b cookies.txt http://localhost:5001/api/pricing
 # {"rows":[{"set_number":"10305","intro_cents":39999,"unopened_cents":36200,
 #            "opened_cents":38700,
-#            "sealed_sources":[{"source":"brickset","cents":36200}],
-#            "opened_sources":[{"source":"brickset","cents":38700}],
+#            "sealed_sources":[{"source":"brickset","label":"Brickset","cents":36200}],
+#            "opened_sources":[{"source":"brickset","label":"Brickset","cents":38700}],
 #            "market_sources":["brickset"],"market_listings":null,...}],
 #  "sources":[{"id":"brickset","label":"Brickset","primary":true,
 #              "priced_sets":1},...],
@@ -264,7 +264,7 @@ long-running server does not accumulate dead rows.
 The sources are **all asked**, and the figure shown is the **mean** of what they
 say. Every source is a public web page: no account, no API key.
 
-| Order | Source | Sealed | Opened | Introduction |
+| Current order | Source | Sealed | Opened | Introduction |
 | --- | --- | --- | --- | --- |
 | 1 | Brickset | `Current value` → `New` | `Current value` → `Used` | `RRP`, else the retail price on your kit |
 | 2 | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |

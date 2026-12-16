@@ -37,9 +37,9 @@
   let notes = $state("");
   let error = $state("");
   let busy = $state(false);
-  // Whether this instance has BrickLink credentials. Null until asked; until
-  // then the lookup panel is not shown, so an instance without the integration
-  // never renders a button that cannot work.
+  // Whether the catalog is available on this instance. Null until asked; until
+  // then the lookup panel is not shown, so an unreachable catalog never renders
+  // a button that cannot work.
   let catalogReady = $state<boolean | null>(null);
 
   // Optional first copy. Registering a set you own should not stop at the
@@ -108,10 +108,10 @@
   /**
    * Take the catalog's facts, keep the collector's own choices.
    *
-   * BrickLink knows the piece count, the name, the year and its category. It
-   * does not know what you paid, what you think it is worth, or how you group
-   * your themes — so retail price and notes are never overwritten here, and the
-   * theme only fills in when the field is still empty.
+   * The configured catalog provider supplies the piece count, name, year and
+   * category. It does not know what you paid, what you think it is worth, or
+   * how you group your themes — so retail price and notes are never overwritten
+   * here, and the theme only fills in when the field is still empty.
    */
   function applyCatalog(result: CatalogSet) {
     setNumber = result.kit.set_number;

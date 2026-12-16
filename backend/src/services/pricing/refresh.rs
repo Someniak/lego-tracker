@@ -55,8 +55,8 @@ async fn refresh_tracked(
         ));
     };
 
-    // The name is what BrickOwl's URL is built from, so it has to come from the
-    // kit rather than the request.
+    // The name is what some price providers build their URL from, so it has to
+    // come from the kit rather than the request.
     let (quote, refused) = ask_every_source(sources, &normalized, &kit.name).await?;
     let fetched_at = store_quote(pool, &normalized, &quote).await?;
 
