@@ -10,7 +10,8 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use lego_tracker::{catalog, images};
+use lego_tracker::images;
+use lego_tracker::integrations::brickset::public::BricksetPublic;
 
 /// A fake catalog server. `paths` maps a request path to a canned response.
 struct FakeCatalog {
@@ -141,7 +142,7 @@ async fn a_set_is_fetched_once_and_kept_forever() {
     // Point the client at the fake explicitly. Never `std::env::set_var`: these
     // tests run in parallel threads, and a shared variable would let one test's
     // fake server answer another test's request.
-    let source = catalog::Source::new(&fake.base_url);
+    let source = BricksetPublic::new(&fake.base_url);
     let (pool, _dir) = temp_pool().await;
 
     // The bare number must be normalised to `-1`, or the fake would 404.
@@ -167,6 +168,14 @@ async fn a_set_is_fetched_once_and_kept_forever() {
             .await
             .expect("lookup");
     assert!(!first.from_cache, "the first service lookup is live");
+    let (cache_key,): (String,) = sqlx::query_as("SELECT cache_key FROM catalog_cache")
+        .fetch_one(&pool)
+        .await
+        .expect("catalog cache row");
+    assert_eq!(
+        cache_key, "catalog:10305-1",
+        "catalog cache keys must use the provider-neutral prefix"
+    );
 
     let second =
         lego_tracker::services::catalog::lookup(&pool, &source, owner, "10305", None, false)
@@ -193,7 +202,7 @@ async fn a_set_is_fetched_once_and_kept_forever() {
 #[tokio::test]
 async fn the_cache_survives_a_restart() {
     let fake = start_fake(vec![("/10305-1", 200, "text/html", set_page_html())]);
-    let source = catalog::Source::new(&fake.base_url);
+    let source = BricksetPublic::new(&fake.base_url);
 
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("cat.db");
@@ -254,7 +263,7 @@ async fn the_cache_survives_a_restart() {
 #[tokio::test]
 async fn an_unknown_set_is_a_404_not_an_empty_kit() {
     let fake = start_fake(vec![]); // everything 404s
-    let source = catalog::Source::new(&fake.base_url);
+    let source = BricksetPublic::new(&fake.base_url);
 
     let err = source.fetch_set_page("99999").unwrap_err();
     assert_eq!(err.code(), "set_not_found");

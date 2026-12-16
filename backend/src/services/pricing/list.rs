@@ -5,8 +5,7 @@ use super::models::{PriceKitRow, PriceList, PriceRow, STALE_AFTER_DAYS, SourceIn
 use super::rules::{row_from, source_usage, totals_of};
 use super::store::cached_quotes;
 use crate::error::ApiResult;
-use crate::integrations::brickset::public as catalog;
-use crate::integrations::model::SourceId;
+use crate::integrations::model::{SourceId, normalize_set_number};
 use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
 
@@ -21,7 +20,7 @@ pub async fn list(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<PriceList> 
     // rescan would have written (`10305-1`).
     let keys: Vec<Option<String>> = kits
         .iter()
-        .map(|kit| catalog::normalize_set_number(&kit.set_number))
+        .map(|kit| normalize_set_number(&kit.set_number))
         .collect();
 
     let wanted: Vec<String> = keys.iter().flatten().cloned().collect();

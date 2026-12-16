@@ -1,8 +1,8 @@
 //! Applying catalog data onto a kit you are creating or editing.
 //!
-//! The parsing lives in `crate::integrations::brickset::public` (and the optional
-//! keyed providers) and the pictures in `crate::images`; this module owns the
-//! two rules that are about
+//! The wire parsing lives behind the discovered `Provider` interface (see
+//! `crate::integrations`) and the pictures in `crate::images`; this module owns
+//! the two rules that are about
 //! *your* collection rather than about the catalog:
 //!
 //! * what happens to your data when you accept a lookup;
@@ -22,8 +22,9 @@ use crate::models::{KitId, KitIn, KitOut, OwnerId};
 use crate::repositories::catalog_cache;
 use crate::services::kits;
 
-/// Cache key prefix, so a second provider can coexist without collision.
-const CACHE_PREFIX: &str = "brickset:";
+/// Provider-neutral cache key prefix: every catalog provider shares the same
+/// `SetPage` shape and cache table.
+const CACHE_PREFIX: &str = "catalog:";
 
 /// The cache key for one normalised set number. The only place the prefix is
 /// written, so a second copy of it cannot drift into a silent cache miss.

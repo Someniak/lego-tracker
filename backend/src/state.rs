@@ -17,9 +17,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use crate::error::{ApiResult, ServiceError};
 use crate::images;
-use crate::integrations::BrickLink;
 use crate::integrations::Registry;
-use crate::integrations::rebrickable::public as partcatalog;
 use crate::models::OwnerId;
 
 #[derive(Clone)]
@@ -31,12 +29,6 @@ pub struct AppState {
     pub providers: Registry,
     /// Where set and part pictures come from. Keyless CDNs.
     pub images: images::Sources,
-    /// Keyless part-name CSV fallback, used when no keyed part provider answers.
-    pub partcatalog: partcatalog::Source,
-    /// The optional BrickLink API client. Carries credentials, so it never
-    /// derives `Debug`. Kept for the inventory detail its Store API alone has;
-    /// catalog facts and prices do not depend on it.
-    pub bricklink: BrickLink,
     /// Single-flight locks for cacheable external lookups, so two concurrent
     /// requests for the same cold key do not both hit the upstream.
     pub key_locks: KeyedLocks,

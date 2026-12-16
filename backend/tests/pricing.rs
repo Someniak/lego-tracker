@@ -26,14 +26,13 @@ use tower::ServiceExt;
 
 use lego_tracker::integrations::bricklink::public::BrickLinkPublic;
 use lego_tracker::integrations::brickowl::public::BrickOwlPublic;
-use lego_tracker::integrations::brickset::public::{BricksetPublic, BricksetPublicCatalog};
+use lego_tracker::integrations::brickset::public::BricksetPublic;
 use lego_tracker::integrations::{PriceRegistry, Registry};
 use lego_tracker::models::OwnerId;
-use lego_tracker::{api, catalog, services, state};
+use lego_tracker::{api, services, state};
 
 fn fixed_registry(base: &str) -> Registry {
     Registry::new(vec![
-        Arc::new(BricksetPublicCatalog::new(base)),
         Arc::new(BricksetPublic::new(base)),
         Arc::new(BrickOwlPublic::new(base)),
         Arc::new(BrickLinkPublic::new(base)),
@@ -186,8 +185,6 @@ impl TestApp {
             config: std::sync::Arc::new(state::Config::from_env()),
             providers: fixed_registry(&fake.base_url),
             images: lego_tracker::images::Sources::fixed(&fake.base_url),
-            partcatalog: lego_tracker::integrations::rebrickable::public::Source::from_env(),
-            bricklink: lego_tracker::integrations::BrickLink::from_env(),
             key_locks: state::KeyedLocks::default(),
             rescans: state::RescanGuard::default(),
             login_limiter: state::LoginLimiter::default(),
@@ -743,7 +740,7 @@ async fn a_form_lookup_does_not_create_a_price() {
         ),
         ("/lego-set-10305-set-10305", 200, brickowl_page()),
     ]);
-    let source = catalog::Source::new(&fake.base_url);
+    let source = BricksetPublic::new(&fake.base_url);
     let (pool, _dir) = temp_pool().await;
 
     let owner = seed_owner(&pool).await;

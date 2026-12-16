@@ -8,7 +8,7 @@
  *   * `api`      — the route table and the SPA fallback
  *   * `auth`     — password hashing + session tokens
  *   * `session`  — the `CurrentUser` extractor and cookie helpers
- *   * `integrations` — external APIs, public scrapers and wire parsers
+ *   * `integrations` — provider folders, discovery, public scrapers and APIs
  *   * `images`   — permanent image cache (set and part pictures, stored as bytes)
  *   * `repositories` — persistence: every SQL query and row mapping
  *   * `models`   — row + wire types
@@ -32,11 +32,3 @@ pub mod repositories;
 pub mod services;
 pub mod session;
 pub mod state;
-
-// Compatibility aliases for the old top-level module paths. New code should use
-// `lego_tracker::integrations::{brickset_page, price_pages, part_csv, bricklink_api}`.
-pub use integrations as providers;
-pub use integrations::bricklink_api as bricklink;
-pub use integrations::brickset_page as catalog;
-pub use integrations::part_csv as partcatalog;
-pub use integrations::price_pages as prices;

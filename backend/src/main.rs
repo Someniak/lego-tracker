@@ -60,20 +60,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         "external providers enabled"
     );
 
-    // BrickLink's OAuth client is optional; catalog facts and prices no longer
-    // depend on it.
-    let bricklink = integrations::BrickLink::from_env();
-    if bricklink.is_configured() {
-        tracing::info!("BrickLink API credentials present");
-    }
-
     let app_state = AppState {
         db,
         config: std::sync::Arc::new(config),
         providers,
         images,
-        partcatalog: integrations::rebrickable::public::Source::from_env(),
-        bricklink,
         key_locks: state::KeyedLocks::default(),
         rescans: state::RescanGuard::default(),
         login_limiter: state::LoginLimiter::default(),

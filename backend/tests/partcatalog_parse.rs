@@ -1,9 +1,8 @@
 //! Rebrickable CSV parser tests.
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use lego_tracker::integrations::rebrickable::public::parts::{
-    inflate, lookup, normalize_part_number,
-};
+use lego_tracker::integrations::model::normalize_part_number;
+use lego_tracker::integrations::rebrickable::public::parts::{inflate, lookup};
 use std::io::Write;
 
 const FIXTURE: &str = "part_num,name,part_cat_id,part_material\n\

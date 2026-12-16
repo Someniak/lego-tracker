@@ -143,7 +143,8 @@ Brickset, Rebrickable, BrickLink.
 
 Part pictures are colour-aware, and deliberately use **only** Rebrickable's LDraw
 render (`media/parts/ldraw/{colour}/{part}.png`), keyed by colour *name* resolved
-through the table in `images::colour_id`. BrickLink's `ItemImage/PN/` is not asked
+through the table in `integrations::colours` (re-exported as
+`images::colour_id`). BrickLink's `ItemImage/PN/` is not asked
 at all: the two sites number colours differently (`4` is Orange on one and Red on
 the other), and because the bytes are kept forever, an id used in the wrong
 namespace would cache a real photo of the wrong colour *permanently*. An unknown

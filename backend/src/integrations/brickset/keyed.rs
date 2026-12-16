@@ -10,9 +10,8 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::brickset::public::normalize_set_number;
 use crate::integrations::http::BROWSER_UA;
-use crate::integrations::model::SetPage;
+use crate::integrations::model::{SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::traits::Provider;
 
@@ -257,6 +256,10 @@ impl Provider for BricksetApi {
 
     fn configured(&self) -> bool {
         !self.api_key.is_empty()
+    }
+
+    fn requires_credentials(&self) -> bool {
+        true
     }
 
     fn supports_catalog(&self) -> bool {

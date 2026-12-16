@@ -140,7 +140,7 @@ impl Sources {
 const BASE_URL_ENV: &str = "IMAGE_BASE_URL";
 
 /// Validate a part number before it reaches a URL path (LDraw image namespace).
-pub use crate::integrations::rebrickable::public::normalize_image_part_number as normalize_part_number;
+pub use crate::integrations::model::normalize_image_part_number as normalize_part_number;
 
 fn canonical_key(providers: &[Arc<dyn Provider>], kind: Kind, key: &str) -> Option<String> {
     let image_kind = ImageKind::from(kind);

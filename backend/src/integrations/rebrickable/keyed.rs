@@ -8,11 +8,11 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::brickset::public::normalize_set_number;
 use crate::integrations::http::BROWSER_UA;
-use crate::integrations::model::{PartRecord, SetPage};
+use crate::integrations::model::{
+    PartRecord, SetPage, normalize_part_number, normalize_set_number,
+};
 use crate::integrations::pacing::Pacer;
-use crate::integrations::rebrickable::public::normalize_part_number;
 use crate::integrations::traits::Provider;
 
 const DEFAULT_BASE_URL: &str = "https://rebrickable.com/api/v3";
@@ -180,6 +180,10 @@ impl Provider for Rebrickable {
 
     fn configured(&self) -> bool {
         self.has_key()
+    }
+
+    fn requires_credentials(&self) -> bool {
+        true
     }
 
     fn supports_catalog(&self) -> bool {

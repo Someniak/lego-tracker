@@ -1,8 +1,8 @@
 //! Part names, cached permanently.
 //!
-//! The wire (downloading and parsing Rebrickable's CSV) lives in
-//! `crate::integrations::rebrickable::public`; this module is the part that touches the
-//! database and decides when a request is worth spending.
+//! The wire (downloading and parsing a public parts list) lives behind the
+//! generic `Provider` part-list capability; this module is the part that touches
+//! the database and decides when a request is worth spending.
 //!
 //! Two caches, both permanent and both deliberately without a TTL:
 //!
@@ -15,17 +15,15 @@
 //! network. That matters because the parts screen is where a collector types
 //! most, and a lookup that needs the internet to fill a form field is a lookup
 //! that fails on a train.
+use std::sync::Arc;
+
 use chrono::Utc;
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::PartRegistry;
-use crate::integrations::rebrickable::public as partcatalog;
-use crate::integrations::rebrickable::public::{PartRecord, Source};
+use crate::integrations::model::{PartRecord, normalize_part_number};
+use crate::integrations::{PartRegistry, Provider};
 use crate::repositories::part_catalog as repo;
-
-/// Provider-prefixed so a second source can be added without a collision.
-const SOURCE_KEY: &str = "rebrickable:parts";
 
 /// A resolved part, as the SPA receives it.
 #[derive(Debug, serde::Serialize)]
@@ -43,25 +41,25 @@ pub struct PartLookup {
 /// Resolve one part number, reading through both caches.
 ///
 /// Kept for the keyless-CSV tests and probes; the HTTP layer uses
-/// [`lookup_with_providers`] so a configured Rebrickable API is tried first.
-pub async fn lookup(
+/// [`lookup_with_providers`] so a configured keyed provider is tried first.
+pub async fn lookup<P: Provider + Clone + 'static>(
     pool: &SqlitePool,
-    source: &Source,
+    source: &P,
     part_number: &str,
 ) -> ApiResult<PartLookup> {
-    lookup_with_providers(pool, &PartRegistry::empty(), source, part_number).await
+    let providers = PartRegistry::new(vec![Arc::new(source.clone())]);
+    lookup_with_providers(pool, &providers, part_number).await
 }
 
 /// Resolve one part number using keyed API providers first, then the keyless
-/// CSV cache. A configured provider that fails transiently falls through to the
-/// public fallback rather than failing the lookup.
+/// parts-list fallback discovered from the same registry. A configured provider
+/// that fails transiently falls through rather than failing the lookup.
 pub async fn lookup_with_providers(
     pool: &SqlitePool,
     providers: &PartRegistry,
-    source: &Source,
     part_number: &str,
 ) -> ApiResult<PartLookup> {
-    let number = partcatalog::normalize_part_number(part_number).ok_or_else(|| {
+    let number = normalize_part_number(part_number).ok_or_else(|| {
         ServiceError::bad_request(
             "invalid_part_number",
             "A part number is letters and digits, like 3001.",
@@ -116,18 +114,22 @@ pub async fn lookup_with_providers(
         }
     }
 
-    // 3. The source body, from SQLite or downloaded once.
-    let (body, body_from_cache) = read_source(pool, source).await?;
+    // 3. The public source body, from SQLite or downloaded once.
+    let source = providers.part_list_provider().ok_or_else(no_parts_list)?;
+    let source_key = source.part_list_source_key().ok_or_else(no_parts_list)?;
+    let (body, body_from_cache) = read_source(pool, &source, source_key).await?;
 
     // 4. Parse off the async runtime (the scan is CPU-bound), then remember the
     //    answer, including a miss.
     let number_owned = number.clone();
-    let record = tokio::task::spawn_blocking(move || partcatalog::lookup(&body, &number_owned))
-        .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "parts lookup task panicked");
-            ServiceError::Internal("The parts lookup failed.".into())
-        })?;
+    let lookup_source = source.clone();
+    let record =
+        tokio::task::spawn_blocking(move || lookup_source.lookup_part_list(&body, &number_owned))
+            .await
+            .map_err(|err| {
+                tracing::error!(error = %err, "parts lookup task panicked");
+                ServiceError::Internal("The parts lookup failed.".into())
+            })?;
     store(pool, &number, record.as_ref()).await?;
 
     Ok(match record {
@@ -148,6 +150,14 @@ pub async fn lookup_with_providers(
     })
 }
 
+fn no_parts_list() -> ServiceError {
+    ServiceError::domain(
+        "parts_catalog_unavailable",
+        "No keyless parts list provider is configured.",
+        axum::http::StatusCode::BAD_GATEWAY,
+    )
+}
+
 /// One row of the per-part cache, if we have looked before.
 async fn read_cached(pool: &SqlitePool, number: &str) -> ApiResult<Option<PartLookup>> {
     let row = repo::find_cached_part(pool, number).await?;
@@ -161,11 +171,15 @@ async fn read_cached(pool: &SqlitePool, number: &str) -> ApiResult<Option<PartLo
     }))
 }
 
-/// The CSV body: from SQLite when we have it, otherwise downloaded once.
+/// The parts-list body: from SQLite when we have it, otherwise downloaded once.
 ///
 /// Returns `(body, was_cached)`.
-async fn read_source(pool: &SqlitePool, source: &Source) -> ApiResult<(String, bool)> {
-    if let Some(body) = repo::load_source_body(pool, SOURCE_KEY).await? {
+async fn read_source(
+    pool: &SqlitePool,
+    source: &Arc<dyn Provider>,
+    source_key: &str,
+) -> ApiResult<(String, bool)> {
+    if let Some(body) = repo::load_source_body(pool, source_key).await? {
         // An empty body is worse than no cache: it would answer every lookup
         // with "not found" forever. Treat it as missing and refetch.
         if !body.is_empty() {
@@ -175,7 +189,7 @@ async fn read_source(pool: &SqlitePool, source: &Source) -> ApiResult<(String, b
     }
 
     let source = source.clone();
-    let body = tokio::task::spawn_blocking(move || source.download())
+    let body = tokio::task::spawn_blocking(move || source.fetch_part_list())
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "parts list task panicked");
@@ -190,7 +204,7 @@ async fn read_source(pool: &SqlitePool, source: &Source) -> ApiResult<(String, b
         ));
     }
 
-    repo::save_source_body(pool, SOURCE_KEY, &body, &Utc::now().to_rfc3339()).await?;
+    repo::save_source_body(pool, source_key, &body, &Utc::now().to_rfc3339()).await?;
 
     tracing::info!(bytes = body.len(), "cached the parts list");
     Ok((body, false))

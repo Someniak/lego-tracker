@@ -1,16 +1,28 @@
 //! Rebrickable public endpoints exposed through the generic Provider interface.
-use crate::integrations::model::ImageKind;
+use crate::error::ApiResult;
+use crate::integrations::model::{ImageKind, PartRecord};
 use crate::integrations::rebrickable::public::images::{
     canonical_part_image_key, part_image_urls, set_image_url,
 };
+use crate::integrations::rebrickable::public::parts::{self, Source};
 use crate::integrations::traits::Provider;
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RebrickablePublic;
+#[derive(Clone)]
+pub struct RebrickablePublic {
+    part_list: Source,
+}
 
 impl RebrickablePublic {
-    pub fn new() -> Self {
-        Self
+    pub fn from_env() -> Self {
+        Self {
+            part_list: Source::from_env(),
+        }
+    }
+
+    pub fn new(base_url: impl Into<String>) -> Self {
+        Self {
+            part_list: Source::new(base_url),
+        }
     }
 }
 
@@ -24,6 +36,10 @@ impl Provider for RebrickablePublic {
     }
 
     fn supports_images(&self) -> bool {
+        true
+    }
+
+    fn supports_part_list(&self) -> bool {
         true
     }
 
@@ -42,5 +58,17 @@ impl Provider for RebrickablePublic {
                 part_image_urls(number, colour)
             }
         }
+    }
+
+    fn part_list_source_key(&self) -> Option<&'static str> {
+        Some(parts::SOURCE_KEY)
+    }
+
+    fn fetch_part_list(&self) -> ApiResult<String> {
+        self.part_list.download()
+    }
+
+    fn lookup_part_list(&self, body: &str, part_number: &str) -> Option<PartRecord> {
+        parts::lookup(body, part_number)
     }
 }

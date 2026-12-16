@@ -30,6 +30,9 @@ use std::io::Read;
 /// Rebrickable's public parts list. Keyless: no account, no API key.
 const BASE_URL: &str = "https://cdn.rebrickable.com/media/downloads/parts.csv.gz";
 
+/// Stable cache key for this source's downloaded CSV body.
+pub const SOURCE_KEY: &str = "rebrickable:parts";
+
 /// Overridable so tests can serve a fixture instead of hitting the network.
 const BASE_URL_ENV: &str = "PARTS_CSV_BASE_URL";
 
@@ -322,20 +325,4 @@ impl<'a> Iterator for Fields<'a> {
         self.done = true;
         Some(value)
     }
-}
-
-/// Validate a part number before it is used in a lookup.
-///
-/// Same character rule as `images::normalize_part_number`, but deliberately not
-/// shared: this one must **not** lowercase. Rebrickable writes `973c26h01pr0391`
-/// and `3062b`, and the lookup key has to match the file byte for byte.
-pub fn normalize_part_number(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 64 {
-        return None;
-    }
-    let ok = trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    ok.then(|| trimmed.to_string())
 }

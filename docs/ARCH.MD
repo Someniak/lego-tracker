@@ -77,15 +77,20 @@ This keeps raw SQL auditable and scoped without an ORM.
 
 External sources live in `backend/src/integrations/` behind one `Provider` interface with capability
 flags and methods (`supports_catalog`, `supports_prices`, `supports_parts`,
-`supports_images`, `canonical_image_key`, `image_urls`). Each provider has one
-folder: `brickset/`, `rebrickable/`, `brickowl/`, `bricklink/`, split into
-`public` (keyless pages, CSVs, colours, image CDNs) and `keyed` (optional API-key
-clients). `discover_providers()` collects every provider folder's instances and
-sorts keyed providers ahead of public fallbacks; the registries and image source
-resolver filter that set by capability dynamically, so application code never
-names a provider. The services only see the normalised types (`SetPage`, `Quote`,
-`PartRecord`). Providers own the wire only; validation, caching, provenance and
-collection rules stay in `services/`.
+`supports_part_list`, `supports_images`, `canonical_image_key`, `image_urls`).
+Each provider has one folder: `brickset/`, `rebrickable/`, `brickowl/`,
+`bricklink/`, split into `public` (keyless pages, CSVs, image CDNs) and `keyed`
+(optional API-key clients). Every folder exposes at most one public provider
+(keyless, always configured) and at most one keyed provider (`requires_credentials()`,
+configured only with its own key). `discover_providers()` collects every provider
+folder's instances and sorts keyed providers ahead of public fallbacks; the
+registries and image source resolver filter that set by capability dynamically,
+so application code never names a provider. Shared normalisers and wire types live
+in `integrations/model.rs`, and the static LDraw colour table in
+`integrations/colours.rs`. The services only see the normalised types (`SetPage`,
+`Quote`, `PartRecord`). Providers own the wire only; validation, caching,
+provenance and collection rules stay in `services/`. `tests/provider_discovery.rs`
+enforces the discovery and public/keyed contract.
 
 | Capability | Keyed API provider | Public fallback / scraper |
 | --- | --- | --- |
@@ -116,7 +121,7 @@ the public routes kept as fallbacks.
         │
         ├─ services::catalog::lookup     ← what happens to YOUR data
         │     │
-        │     ├─ ProviderRegistry         ← ordered providers behind traits
+        │     ├─ ProviderRegistry         ← discovered providers behind traits
         │     │     ├─ Brickset API        (keyed, when configured)
         │     │     ├─ Rebrickable API     (keyed, when configured)
         │     │     └─ Public Brickset     (keyless fallback)
@@ -135,7 +140,7 @@ Five decisions that were not obvious:
 | --- | --- |
 | **Parse `<dt>`/`<dd>` pairs, not prose** | The public-page fallback is a definition list. That structure is a contract the site has kept for years; a regex over "RRP £344.99" would break on the next layout tweak. Keyed API responses are JSON instead. |
 | **Images as bytes in SQLite, not a URL** | A CDN can withdraw an image, and a collection maintained for years should not lose its pictures. It also means the browser never talks to a third party. |
-| **Part pictures are requested by colour name, not colour id** | BrickLink and Rebrickable number colours differently (`4` is Orange on one, Red on the other). Since image bytes are cached forever, using an id in the wrong namespace would cache a wrong-coloured picture permanently. The name is resolved through one table, and only the LDraw namespace is asked. |
+| **Part pictures are requested by colour name, not colour id** | BrickLink and Rebrickable number colours differently (`4` is Orange on one, Red on the other). Since image bytes are cached forever, using an id in the wrong namespace would cache a wrong-coloured picture permanently. The name is resolved through the shared table in `integrations::colours` (re-exported as `images::colour_id`), and only the LDraw namespace is asked. |
 | **No cache expiry at all** | A set's name and pieces never change, and the price fields are explicitly a snapshot (`fetched_at`). A TTL would only add a way to lose data and spend a request. |
 | **Cache the misses too** | Most obscure parts have no picture. Re-asking three CDNs on every page load would be slow and rude. `missing = 1` means "we looked" — but only after a confirmed miss, never after a 429 or a transient network error. |
 | **Keys are optional, not required** | An unset key marks that provider unconfigured and the public route still answers, so a fresh install has the feature with no setup. |

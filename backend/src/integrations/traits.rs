@@ -27,6 +27,12 @@ pub trait Provider: Send + Sync {
         true
     }
 
+    /// True for optional keyed providers (API key/OAuth). Public providers are
+    /// keyless and leave this false so discovery can enforce the split.
+    fn requires_credentials(&self) -> bool {
+        false
+    }
+
     fn supports_catalog(&self) -> bool {
         false
     }
@@ -40,6 +46,12 @@ pub trait Provider: Send + Sync {
     }
 
     fn supports_images(&self) -> bool {
+        false
+    }
+
+    /// True for the keyless bulk parts list (CSV download + lookup), as
+    /// distinct from a per-part keyed API (`supports_parts`).
+    fn supports_part_list(&self) -> bool {
         false
     }
 
@@ -72,6 +84,21 @@ pub trait Provider: Send + Sync {
     /// One part record. `Ok(None)` means the source knows no such part.
     fn fetch_part(&self, _part_number: &str) -> ApiResult<Option<PartRecord>> {
         Err(unsupported(self.id(), "parts"))
+    }
+
+    /// Stable cache key for the downloaded parts-list body.
+    fn part_list_source_key(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Download and decompress the keyless parts-list body. Blocking.
+    fn fetch_part_list(&self) -> ApiResult<String> {
+        Err(unsupported(self.id(), "parts list"))
+    }
+
+    /// Find one part in a downloaded parts-list body. Blocking.
+    fn lookup_part_list(&self, _body: &str, _part_number: &str) -> Option<PartRecord> {
+        None
     }
 }
 

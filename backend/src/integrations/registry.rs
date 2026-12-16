@@ -256,6 +256,14 @@ impl PartRegistry {
             .cloned()
     }
 
+    /// The configured keyless parts-list provider used as the CSV fallback.
+    pub fn part_list_provider(&self) -> Option<Arc<dyn Provider>> {
+        self.providers
+            .iter()
+            .find(|p| p.configured() && p.supports_part_list())
+            .cloned()
+    }
+
     pub fn configured_names(&self) -> Vec<&'static str> {
         self.providers
             .iter()

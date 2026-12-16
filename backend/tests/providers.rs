@@ -7,8 +7,9 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use lego_tracker::integrations::rebrickable::public::RebrickablePublic;
 use lego_tracker::integrations::{
-    BricksetApi, BricksetPublicCatalog, CatalogRegistry, PartRegistry, Provider, Rebrickable,
+    BricksetApi, BricksetPublic, CatalogRegistry, PartRegistry, Provider, Rebrickable,
 };
 use lego_tracker::{services, state};
 
@@ -249,7 +250,7 @@ fn catalog_registry_falls_back_when_the_keyed_api_fails() {
         Arc::new(
             BricksetApi::new("test-key", format!("{}/api/v3.asmx", fake.base_url)).with_gap(0),
         ),
-        Arc::new(BricksetPublicCatalog::new(&fake.base_url)),
+        Arc::new(BricksetPublic::new(&fake.base_url)),
     ]);
 
     let page = registry.fetch_set("10305-1").expect("public fallback");
@@ -273,11 +274,11 @@ async fn part_lookup_prefers_the_keyed_provider_and_caches_the_answer() {
         .into_bytes(),
     )]);
     let api = Arc::new(Rebrickable::new("test-key", &fake.base_url).with_gap(0));
-    let providers = PartRegistry::new(vec![api]);
-    let csv = lego_tracker::integrations::rebrickable::public::Source::new("http://127.0.0.1:1");
+    let csv = Arc::new(RebrickablePublic::new("http://127.0.0.1:1"));
+    let providers = PartRegistry::new(vec![api, csv]);
     let (pool, _dir) = temp_pool().await;
 
-    let first = services::partcatalog::lookup_with_providers(&pool, &providers, &csv, "3001")
+    let first = services::partcatalog::lookup_with_providers(&pool, &providers, "3001")
         .await
         .expect("part lookup");
     assert!(first.found);
@@ -286,7 +287,7 @@ async fn part_lookup_prefers_the_keyed_provider_and_caches_the_answer() {
     assert!(!first.from_cache);
     assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
 
-    let second = services::partcatalog::lookup_with_providers(&pool, &providers, &csv, "3001")
+    let second = services::partcatalog::lookup_with_providers(&pool, &providers, "3001")
         .await
         .expect("cached part lookup");
     assert!(second.from_cache);
@@ -301,10 +302,11 @@ async fn part_lookup_falls_back_to_the_csv_when_the_api_fails() {
         "application/json",
         b"{\"error\":\"down\"}".to_vec(),
     )]);
-    let providers = PartRegistry::new(vec![Arc::new(
-        Rebrickable::new("test-key", &fake.base_url).with_gap(0),
-    )]);
-    let csv = lego_tracker::integrations::rebrickable::public::Source::new("http://127.0.0.1:1");
+    let csv = Arc::new(RebrickablePublic::new("http://127.0.0.1:1"));
+    let providers = PartRegistry::new(vec![
+        Arc::new(Rebrickable::new("test-key", &fake.base_url).with_gap(0)),
+        csv,
+    ]);
     let (pool, _dir) = temp_pool().await;
     let body = "part_num,name,part_cat_id,part_material\n3001,Brick 2 x 4,11,Plastic\n";
     sqlx::query(
@@ -317,7 +319,7 @@ async fn part_lookup_falls_back_to_the_csv_when_the_api_fails() {
     .await
     .expect("seed CSV cache");
 
-    let found = services::partcatalog::lookup_with_providers(&pool, &providers, &csv, "3001")
+    let found = services::partcatalog::lookup_with_providers(&pool, &providers, "3001")
         .await
         .expect("fallback lookup");
     assert!(found.found);

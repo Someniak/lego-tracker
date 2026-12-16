@@ -1,5 +1,6 @@
 //! Rebrickable's public set/part CDN URLs and image-key rules.
-use super::colours::colour_id;
+use crate::integrations::colours::colour_id;
+use crate::integrations::model::normalize_image_part_number;
 
 /// Rebrickable's "[No Color/Any Color]" id: the part's shape rendered without a
 /// colour claim. Used when the collector's colour is not one we can resolve.
@@ -7,20 +8,6 @@ pub const NO_COLOUR_ID: &str = "9999";
 
 pub fn set_image_url(normalized_set_number: &str) -> String {
     format!("https://cdn.rebrickable.com/media/sets/{normalized_set_number}.jpg")
-}
-
-/// Part numbers in image URLs are lowercased: the LDraw CDN is case-sensitive
-/// and `3062B` is a 404 where `3062b` is not. It also rejects anything outside
-/// LDraw-safe characters, which doubles as a path-traversal guard.
-pub fn normalize_image_part_number(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 32 {
-        return None;
-    }
-    let ok = trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    ok.then(|| trimmed.to_ascii_lowercase())
 }
 
 /// Canonical cache key for a raw `number:colour` part image request. Unknown

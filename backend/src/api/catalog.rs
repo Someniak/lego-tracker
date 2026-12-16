@@ -65,13 +65,9 @@ async fn catalog_part(
 ) -> ApiResult<impl IntoResponse> {
     let lock_key = format!("part:{}", part_number.trim().to_ascii_lowercase());
     let _guard = state.key_locks.lock(&lock_key).await;
-    let found = partcatalog::lookup_with_providers(
-        &state.db,
-        state.providers.parts(),
-        &state.partcatalog,
-        &part_number,
-    )
-    .await?;
+    let found =
+        partcatalog::lookup_with_providers(&state.db, state.providers.parts(), &part_number)
+            .await?;
     Ok(Json(found))
 }
 

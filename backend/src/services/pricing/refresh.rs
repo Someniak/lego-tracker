@@ -8,8 +8,7 @@ use super::rules::row_from;
 use super::store::store_quote;
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::PriceRegistry as Sources;
-use crate::integrations::brickset::public as catalog;
-use crate::integrations::model::{Quote, SourceId};
+use crate::integrations::model::{Quote, SourceId, normalize_set_number};
 use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
 
@@ -39,7 +38,7 @@ async fn refresh_tracked(
     owner_id: OwnerId,
     set_number: &str,
 ) -> ApiResult<(PriceRow, Vec<SourceId>)> {
-    let normalized = catalog::normalize_set_number(set_number).ok_or_else(|| {
+    let normalized = normalize_set_number(set_number).ok_or_else(|| {
         ServiceError::bad_request(
             "invalid_set_number",
             "A set number is letters and digits, like 10305.",
