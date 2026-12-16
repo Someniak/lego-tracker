@@ -12,7 +12,6 @@ pub(super) fn escape_like(raw: &str) -> String {
 }
 
 pub mod accounts;
-pub mod bricklink_cache;
 pub mod catalog_cache;
 pub mod copies;
 pub mod health;
@@ -21,5 +20,6 @@ pub mod kits;
 pub mod part_catalog;
 pub mod parts;
 pub mod pricing;
+pub mod provider_cache;
 pub mod sessions;
 pub mod stats;

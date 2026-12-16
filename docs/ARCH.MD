@@ -68,7 +68,7 @@ out twenty of them.
 
 `backend/src/repositories/` is the only layer that executes SQL. Each aggregate
 has a module (`kits`, `copies`, `parts`, `stats`, `accounts`, `pricing`,
-`catalog_cache`, `part_catalog`, `sessions`, `images`, `bricklink_cache`,
+`catalog_cache`, `part_catalog`, `provider_cache`, `sessions`, `images`,
 `health`) returning typed rows or domain structs. Services own validation,
 ownership, pricing calculations and error mapping; handlers parse and delegate.
 This keeps raw SQL auditable and scoped without an ORM.

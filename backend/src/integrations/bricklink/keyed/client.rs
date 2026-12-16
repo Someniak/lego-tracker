@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use serde::de::DeserializeOwned;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::repositories::bricklink_cache;
+use crate::repositories::provider_cache;
 
 use super::parse::{
     SetItem, SetSubset, build_set_info, http_status_for, parse_envelope, upstream_error,
@@ -23,6 +23,9 @@ const BASE_URL_ENV: &str = "BRICKLINK_BASE_URL";
 /// How long a cached catalog lookup stays usable. Sets do not change; this is
 /// long on purpose and only exists so a corrected entry eventually refreshes.
 pub const CACHE_TTL_DAYS: i64 = 30;
+
+/// Namespace inside the shared provider cache table.
+const CACHE_NAMESPACE: &str = "bricklink";
 
 #[derive(Clone)]
 pub struct BrickLink {
@@ -268,7 +271,7 @@ impl BrickLink {
 
 async fn read_cache(pool: &sqlx::SqlitePool, key: &str) -> ApiResult<Option<String>> {
     let cutoff = chrono::Utc::now() - chrono::Duration::days(CACHE_TTL_DAYS);
-    bricklink_cache::load(pool, key, &cutoff.to_rfc3339()).await
+    provider_cache::load(pool, CACHE_NAMESPACE, key, &cutoff.to_rfc3339()).await
 }
 
 async fn write_cache(
@@ -276,8 +279,9 @@ async fn write_cache(
     key: &str,
     data: &serde_json::Value,
 ) -> ApiResult<()> {
-    bricklink_cache::save(
+    provider_cache::save(
         pool,
+        CACHE_NAMESPACE,
         key,
         &data.to_string(),
         &chrono::Utc::now().to_rfc3339(),
