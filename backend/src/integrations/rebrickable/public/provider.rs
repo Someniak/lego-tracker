@@ -28,7 +28,7 @@ impl RebrickablePublic {
 
 impl Provider for RebrickablePublic {
     fn id(&self) -> &'static str {
-        "rebrickable-public"
+        "rebrickable"
     }
 
     fn label(&self) -> &'static str {

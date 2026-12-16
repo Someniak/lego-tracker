@@ -108,45 +108,75 @@ pub enum ImageKind {
     Part,
 }
 
-/// Which public page a figure came from. Serialised as a stable lowercase
-/// string, because the SPA switches on it and never on the prose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum SourceId {
-    #[serde(rename = "brickset")]
-    Brickset,
-    #[serde(rename = "brickowl")]
-    BrickOwl,
-    #[serde(rename = "bricklink")]
-    BrickLink,
-}
+/// A provider-supplied source identifier. The value comes from the provider's
+/// dynamic `id()`, so adding or swapping a provider needs no shared enum.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct SourceId(String);
 
 impl SourceId {
-    /// The wire value. Spelled out rather than derived so a rename of the enum
-    /// cannot silently change the API.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Brickset => "brickset",
-            Self::BrickOwl => "brickowl",
-            Self::BrickLink => "bricklink",
-        }
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
     }
 
-    /// What to call it in the UI. Literal English: the app is English-only.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Brickset => "Brickset",
-            Self::BrickOwl => "BrickOwl",
-            Self::BrickLink => "BrickLink",
-        }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for SourceId {
+    fn from(value: &str) -> Self {
+        Self(value.to_string())
+    }
+}
+
+impl From<String> for SourceId {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl AsRef<str> for SourceId {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl std::fmt::Display for SourceId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
 /// One source's own figure for one condition, kept so the mean can be shown
 /// with its workings rather than as a number that appeared from nowhere.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// The label travels with the figure because providers identify themselves
+/// dynamically; the UI never keeps a hard-coded name table.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SourceValue {
     pub source: SourceId,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
     pub cents: i64,
+}
+
+impl SourceValue {
+    pub fn new(source: impl Into<SourceId>, label: impl Into<String>, cents: i64) -> Self {
+        Self {
+            source: source.into(),
+            label: label.into(),
+            cents,
+        }
+    }
+
+    /// Display name, falling back to the dynamic id for old cached payloads.
+    pub fn label_text(&self) -> &str {
+        if self.label.is_empty() {
+            self.source.as_str()
+        } else {
+            &self.label
+        }
+    }
 }
 
 /// A market quote for one set, aggregated across every source that answered.
@@ -189,12 +219,28 @@ impl Quote {
     /// The means are computed here rather than read from a field because they are
     /// derived: a caller that pushed a value and forgot to recompute would leave a
     /// mean that disagrees with its own workings.
-    pub fn add(&mut self, source: SourceId, sealed: Option<i64>, opened: Option<i64>) {
+    pub fn add(
+        &mut self,
+        source: impl Into<SourceId>,
+        label: impl Into<String>,
+        sealed: Option<i64>,
+        opened: Option<i64>,
+    ) {
+        let source = source.into();
+        let label = label.into();
         if let Some(cents) = sealed {
-            self.sealed_values.push(SourceValue { source, cents });
+            self.sealed_values.push(SourceValue {
+                source: source.clone(),
+                label: label.clone(),
+                cents,
+            });
         }
         if let Some(cents) = opened {
-            self.opened_values.push(SourceValue { source, cents });
+            self.opened_values.push(SourceValue {
+                source,
+                label,
+                cents,
+            });
         }
         self.recompute();
     }
@@ -227,7 +273,7 @@ impl Quote {
         let mut out: Vec<SourceId> = Vec::new();
         for value in self.sealed_values.iter().chain(&self.opened_values) {
             if !out.contains(&value.source) {
-                out.push(value.source);
+                out.push(value.source.clone());
             }
         }
         out

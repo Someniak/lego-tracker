@@ -5,7 +5,7 @@
 //! offer the capability it needs; unsupported methods fail loudly if called by
 //! mistake rather than pretending to be a configured source.
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::model::{ImageKind, PartRecord, Quote, SetPage, SourceId};
+use crate::integrations::model::{ImageKind, PartRecord, Quote, SetPage};
 
 pub trait Provider: Send + Sync {
     /// Stable lowercase id used in logs and provider lists.
@@ -53,11 +53,6 @@ pub trait Provider: Send + Sync {
     /// distinct from a per-part keyed API (`supports_parts`).
     fn supports_part_list(&self) -> bool {
         false
-    }
-
-    /// The stable price-source id for pricing providers.
-    fn price_source(&self) -> Option<SourceId> {
-        None
     }
 
     /// Canonical cache key for a raw image request (`10305-1` or `3001:red`).

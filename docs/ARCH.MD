@@ -80,17 +80,21 @@ flags and methods (`supports_catalog`, `supports_prices`, `supports_parts`,
 `supports_part_list`, `supports_images`, `canonical_image_key`, `image_urls`).
 Each provider has one folder: `brickset/`, `rebrickable/`, `brickowl/`,
 `bricklink/`, split into `public` (keyless pages, CSVs, image CDNs) and `keyed`
-(optional API-key clients). Every folder exposes at most one public provider
+(optional API-key clients). Every folder exposes exactly one public provider
 (keyless, always configured) and at most one keyed provider (`requires_credentials()`,
-configured only with its own key). `discover_providers()` collects every provider
-folder's instances and sorts keyed providers ahead of public fallbacks; the
-registries and image source resolver filter that set by capability dynamically,
-so application code never names a provider. Shared normalisers and wire types live
-in `integrations/model.rs`, and the static LDraw colour table in
-`integrations/colours.rs`. The services only see the normalised types (`SetPage`,
-`Quote`, `PartRecord`). Providers own the wire only; validation, caching,
-provenance and collection rules stay in `services/`. `tests/provider_discovery.rs`
-enforces the discovery and public/keyed contract.
+configured only with its own key). `build.rs` scans `src/integrations/*/mod.rs`
+and generates the module table and `provider_folders()`; `discover_providers()`
+consumes that table and sorts keyed providers ahead of public fallbacks. There is
+no hand-maintained provider list, and provider identity is dynamic: each provider
+supplies `id()` and `label()`, which travel with pricing provenance and cache
+entries instead of living in a shared enum. The registries and image source
+resolver filter that set by capability dynamically, so application code never
+names a provider. Shared normalisers and wire types live in `integrations/model.rs`,
+and the static LDraw colour table in `integrations/colours.rs`. The services only
+see the normalised types (`SetPage`, `Quote`, `PartRecord`). Providers own the wire
+only; validation, caching, provenance and collection rules stay in `services/`.
+`tests/provider_discovery.rs` enforces the discovery and public/keyed contract
+without hard-coding provider names.
 
 | Capability | Keyed API provider | Public fallback / scraper |
 | --- | --- | --- |

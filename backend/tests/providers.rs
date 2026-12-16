@@ -7,10 +7,9 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use lego_tracker::integrations::rebrickable::public::RebrickablePublic;
-use lego_tracker::integrations::{
-    BricksetApi, BricksetPublic, CatalogRegistry, PartRegistry, Provider, Rebrickable,
-};
+use lego_tracker::integrations::brickset::{BricksetApi, BricksetPublic};
+use lego_tracker::integrations::rebrickable::{Rebrickable, RebrickablePublic};
+use lego_tracker::integrations::{CatalogRegistry, PartRegistry, Provider};
 use lego_tracker::{services, state};
 
 type SeenRequest = (String, HashMap<String, String>);
@@ -257,6 +256,17 @@ fn catalog_registry_falls_back_when_the_keyed_api_fails() {
     assert_eq!(page.name, "Lion Knights' Castle");
     assert_eq!(page.piece_count, Some(4514));
     assert_eq!(fake.requests.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn keyed_providers_start_unconfigured_without_a_key() {
+    let brickset = BricksetApi::new("", "http://127.0.0.1:1");
+    assert!(brickset.requires_credentials());
+    assert!(!brickset.configured());
+
+    let rebrickable = Rebrickable::new("", "http://127.0.0.1:1");
+    assert!(rebrickable.requires_credentials());
+    assert!(!rebrickable.configured());
 }
 
 #[tokio::test]

@@ -7,25 +7,17 @@
  * component, at the edge.
  */
 import { euro } from "./format";
-import type { MarketSource, PriceRow, PriceTotals, RefusedSource, RescanReport, SourceValue } from "./types";
+import type { PriceRow, PriceTotals, RefusedSource, RescanReport, SourceValue } from "./types";
 
 /**
  * How a source is named on screen.
  *
- * A row's provenance is per-row and now per-condition: Brickset and BrickOwl
- * cover different conditions and a table that says "from Brickset" over a
- * BrickOwl figure is simply wrong. Written as a map so the SPA never renders a
- * raw wire value.
+ * A row's provenance is per-row and per-condition, and providers identify
+ * themselves dynamically. The provider-supplied label travels with each value;
+ * raw ids are only a fallback for older cached payloads.
  */
-export const SOURCE_LABELS: Record<MarketSource, string> = {
-  brickset: "Brickset",
-  brickowl: "BrickOwl",
-  bricklink: "BrickLink",
-};
-
-/** The source's own name, e.g. `BrickOwl`. */
-export function labelFor(source: MarketSource): string {
-  return SOURCE_LABELS[source] ?? source;
+export function labelFor(source: string, label?: string): string {
+  return label?.trim() || source;
 }
 
 /**
@@ -35,7 +27,7 @@ export function labelFor(source: MarketSource): string {
  * figures went into it.
  */
 export function sourceList(values: SourceValue[]): string {
-  const names = values.map((v) => labelFor(v.source));
+  const names = values.map((v) => labelFor(v.source, v.label));
   if (names.length === 0) return "";
   if (names.length === 1) return names[0];
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -50,7 +42,9 @@ export function sourceList(values: SourceValue[]): string {
  */
 export function meanWorkings(values: SourceValue[]): string {
   if (values.length < 2) return "";
-  return values.map((v) => `${labelFor(v.source)} ${euro(v.cents)}`).join(" · ");
+  return values
+    .map((v) => `${labelFor(v.source, v.label)} ${euro(v.cents)}`)
+    .join(" · ");
 }
 
 /**

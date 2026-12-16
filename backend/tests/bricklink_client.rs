@@ -19,7 +19,7 @@ use base64::Engine as _;
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
 
-use lego_tracker::integrations::BrickLink;
+use lego_tracker::integrations::bricklink::BrickLink;
 
 /// One canned upstream response, plus the request it was asked for.
 struct FakeBrickLink {

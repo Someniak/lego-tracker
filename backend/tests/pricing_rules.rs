@@ -35,7 +35,7 @@ fn brickset_quote() -> CachedQuote {
         intro_is_estimate: false,
         ..Quote::default()
     };
-    quote.add(SourceId::Brickset, Some(36_200), Some(38_700));
+    quote.add("brickset", "Brickset", Some(36_200), Some(38_700));
     CachedQuote {
         quote,
         fetched_at: "2026-12-01T10:00:00+00:00".into(),
@@ -48,7 +48,7 @@ fn brickowl_quote() -> CachedQuote {
         listings: Some(39),
         ..Quote::default()
     };
-    quote.add(SourceId::BrickOwl, Some(45_183), None);
+    quote.add("brickowl", "BrickOwl", Some(45_183), None);
     CachedQuote {
         quote,
         fetched_at: "2026-12-01T10:00:00+00:00".into(),
@@ -63,8 +63,8 @@ fn two_source_quote() -> CachedQuote {
         intro_is_estimate: false,
         ..Quote::default()
     };
-    quote.add(SourceId::Brickset, Some(35_900), Some(38_800));
-    quote.add(SourceId::BrickOwl, Some(45_183), Some(39_159));
+    quote.add("brickset", "Brickset", Some(35_900), Some(38_800));
+    quote.add("brickowl", "BrickOwl", Some(45_183), Some(39_159));
     quote.listings = Some(20);
     CachedQuote {
         quote,
@@ -101,7 +101,7 @@ fn a_row_names_every_source_that_contributed() {
     // The workings travel with the row, one figure per source per condition.
     assert_eq!(row.sealed_sources.len(), 2);
     assert_eq!(row.opened_sources.len(), 2);
-    assert_eq!(row.sealed_sources[0].source, SourceId::Brickset);
+    assert_eq!(row.sealed_sources[0].source, SourceId::new("brickset"));
     assert_eq!(row.sealed_sources[0].cents, 35_900);
     assert_eq!(row.sealed_sources[1].cents, 45_183);
 }
@@ -139,8 +139,8 @@ fn the_two_conditions_are_averaged_independently() {
         intro_cents: Some(39_999),
         ..Quote::default()
     };
-    quote.add(SourceId::Brickset, Some(35_900), None);
-    quote.add(SourceId::BrickOwl, Some(45_183), Some(39_159));
+    quote.add("brickset", "Brickset", Some(35_900), None);
+    quote.add("brickowl", "BrickOwl", Some(45_183), Some(39_159));
     let cached = CachedQuote {
         quote,
         fetched_at: "2026-12-01T10:00:00+00:00".into(),
@@ -404,8 +404,16 @@ fn totals_report_which_source_priced_each_condition() {
     );
     let totals = totals_of(&[row]);
 
-    let sealed: Vec<&str> = totals.sealed_sources.iter().map(|s| s.id).collect();
-    let opened: Vec<&str> = totals.opened_sources.iter().map(|s| s.id).collect();
+    let sealed: Vec<&str> = totals
+        .sealed_sources
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
+    let opened: Vec<&str> = totals
+        .opened_sources
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
     assert_eq!(sealed, vec!["brickowl", "brickset"]);
     assert_eq!(opened, vec!["brickowl", "brickset"]);
     // Both sources priced the single set, once per condition.
@@ -419,8 +427,8 @@ fn a_source_pricing_one_condition_is_not_counted_for_the_other() {
         intro_cents: Some(39_999),
         ..Quote::default()
     };
-    quote.add(SourceId::Brickset, Some(35_900), None);
-    quote.add(SourceId::BrickOwl, Some(45_183), Some(39_159));
+    quote.add("brickset", "Brickset", Some(35_900), None);
+    quote.add("brickowl", "BrickOwl", Some(45_183), Some(39_159));
     let cached = CachedQuote {
         quote,
         fetched_at: "2026-12-01T10:00:00+00:00".into(),
@@ -432,8 +440,16 @@ fn a_source_pricing_one_condition_is_not_counted_for_the_other() {
     );
     let totals = totals_of(&[row]);
 
-    let sealed: Vec<&str> = totals.sealed_sources.iter().map(|s| s.id).collect();
-    let opened: Vec<&str> = totals.opened_sources.iter().map(|s| s.id).collect();
+    let sealed: Vec<&str> = totals
+        .sealed_sources
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
+    let opened: Vec<&str> = totals
+        .opened_sources
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
     assert_eq!(sealed, vec!["brickowl", "brickset"]);
     assert_eq!(opened, vec!["brickowl"], "Brickset priced no opened figure");
 }
@@ -461,14 +477,14 @@ fn a_set_you_own_none_of_does_not_inflate_the_totals() {
 // ------------------------------------------------------- source labels
 
 #[test]
-fn stored_source_names_round_trip() {
-    for id in [SourceId::Brickset, SourceId::BrickOwl, SourceId::BrickLink] {
-        assert_eq!(source_id_from(id.as_str()), Some(id));
+fn stored_source_names_accept_dynamic_provider_ids() {
+    for id in ["brickset", "brickowl", "bricklink", "custom-source"] {
+        assert_eq!(source_id_from(id), Some(SourceId::new(id)));
     }
-    // An unknown name is rejected rather than defaulted: labelling a
-    // BrickOwl figure as Brickset would be worse than showing nothing.
-    assert_eq!(source_id_from("ebay"), None);
+    // Any well-formed provider id is valid — there is no fixed integration list.
+    assert_eq!(source_id_from("ebay"), Some(SourceId::new("ebay")));
     assert_eq!(source_id_from(""), None);
+    assert_eq!(source_id_from("../bad"), None);
 }
 
 /// The summary order reflects what actually contributed, most-used first,
@@ -492,8 +508,11 @@ fn source_usage_ranks_the_sources_that_contributed() {
             at("2026-12-02T00:00:00+00:00"),
         ),
     ];
-    let usage = source_usage(&rows);
-    assert_eq!(usage.first().map(|(id, _)| *id), Some(SourceId::BrickOwl));
+    let usage = source_usage(&rows, &["brickset", "brickowl", "bricklink"]);
+    assert_eq!(
+        usage.first().map(|(id, _)| id.clone()),
+        Some(SourceId::new("brickowl"))
+    );
     assert_eq!(usage.first().map(|(_, count)| *count), Some(2));
 }
 
@@ -508,10 +527,10 @@ fn unpriced_rows_do_not_vote_for_a_source() {
             at("2026-12-02T00:00:00+00:00"),
         ),
     ];
-    let usage = source_usage(&rows);
-    assert_eq!(usage, vec![(SourceId::Brickset, 1)]);
+    let usage = source_usage(&rows, &["brickset", "brickowl", "bricklink"]);
+    assert_eq!(usage, vec![(SourceId::new("brickset"), 1)]);
     assert!(
-        source_usage(&[]).is_empty(),
+        source_usage(&[], &["brickset", "brickowl", "bricklink"]).is_empty(),
         "an empty collection has no source"
     );
 }
@@ -532,6 +551,9 @@ fn a_tie_follows_the_chain_order() {
             at("2026-12-02T00:00:00+00:00"),
         ),
     ];
-    let usage = source_usage(&rows);
-    assert_eq!(usage.first().map(|(id, _)| *id), Some(SourceId::Brickset));
+    let usage = source_usage(&rows, &["brickset", "brickowl", "bricklink"]);
+    assert_eq!(
+        usage.first().map(|(id, _)| id.clone()),
+        Some(SourceId::new("brickset"))
+    );
 }

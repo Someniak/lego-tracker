@@ -5,7 +5,8 @@ use super::models::{PriceKitRow, PriceList, PriceRow, STALE_AFTER_DAYS, SourceIn
 use super::rules::{row_from, source_usage, totals_of};
 use super::store::cached_quotes;
 use crate::error::ApiResult;
-use crate::integrations::model::{SourceId, normalize_set_number};
+use crate::integrations::PriceRegistry;
+use crate::integrations::model::normalize_set_number;
 use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
 
@@ -13,7 +14,11 @@ use crate::repositories::pricing as repo;
 ///
 /// Reads only, and only from the database: no set page is fetched here even on a
 /// cold cache. `refresh` is the one path that spends a request.
-pub async fn list(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<PriceList> {
+pub async fn list(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+    sources: &PriceRegistry,
+) -> ApiResult<PriceList> {
     let kits: Vec<PriceKitRow> = repo::list_price_kits(pool, owner_id).await?;
 
     // Normalise once, so the cache keys asked for are exactly the ones a
@@ -27,7 +32,7 @@ pub async fn list(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<PriceList> 
     let cached = cached_quotes(pool, &wanted).await?;
     let now = chrono::Utc::now();
 
-    let rows: Vec<PriceRow> = kits
+    let mut rows: Vec<PriceRow> = kits
         .into_iter()
         .zip(keys)
         .map(|(kit, number)| match number {
@@ -41,31 +46,81 @@ pub async fn list(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<PriceList> 
         })
         .collect();
 
+    // Older cached payloads have no label on their source values. Fill them from
+    // the currently discovered providers by dynamic id; a provider that has
+    // since been swapped out keeps the raw id as its honest fallback.
+    for row in &mut rows {
+        for value in row
+            .sealed_sources
+            .iter_mut()
+            .chain(row.opened_sources.iter_mut())
+        {
+            if value.label.is_empty() {
+                if let Some(label) = sources
+                    .providers()
+                    .iter()
+                    .find(|provider| provider.id() == value.source.as_str())
+                    .map(|provider| provider.label())
+                {
+                    value.label = label.to_string();
+                }
+            }
+        }
+    }
+
     let totals = totals_of(&rows);
 
-    // The chain, in the order it is asked, with the sources that actually
-    // contributed figures marked. "primary" is the one that priced the most
-    // rows; because every source is now asked, several can be primary-ish, so
-    // the flag is advisory and `priced_sets` carries the real detail.
-    let usage = source_usage(&rows);
-    let sources = [SourceId::Brickset, SourceId::BrickOwl, SourceId::BrickLink]
-        .into_iter()
-        .map(|id| SourceInfo {
-            id: id.as_str(),
-            label: id.label(),
-            primary: usage.first().map(|(top, _)| *top) == Some(id),
-            priced_sets: usage
-                .iter()
-                .find(|(seen, _)| *seen == id)
-                .map(|(_, count)| *count as i64)
-                .unwrap_or(0),
+    // The chain comes from the discovered price providers, in priority order,
+    // with the sources that actually contributed figures marked. "primary" is
+    // the one that priced the most rows; because every source is asked, several
+    // can be primary-ish, so the flag is advisory and `priced_sets` carries the
+    // real detail.
+    let chain: Vec<&str> = sources
+        .providers()
+        .iter()
+        .filter(|provider| provider.supports_prices())
+        .map(|provider| provider.id())
+        .collect();
+    let usage = source_usage(&rows, &chain);
+    let source_infos: Vec<SourceInfo> = sources
+        .providers()
+        .iter()
+        .filter(|provider| provider.configured() && provider.supports_prices())
+        .map(|provider| {
+            let id = provider.id();
+            SourceInfo {
+                id,
+                label: provider.label(),
+                primary: usage.first().map(|(top, _)| top.as_str()) == Some(id),
+                priced_sets: usage
+                    .iter()
+                    .find(|(seen, _)| seen.as_str() == id)
+                    .map(|(_, count)| *count as i64)
+                    .unwrap_or(0),
+            }
         })
         .collect();
+    let source = usage
+        .first()
+        .map(|(id, _)| {
+            source_infos
+                .iter()
+                .find(|source| source.id == id.as_str())
+                .map(|source| source.label.to_string())
+                .or_else(|| {
+                    rows.iter()
+                        .flat_map(|row| row.sealed_sources.iter().chain(row.opened_sources.iter()))
+                        .find(|value| value.source.as_str() == id.as_str())
+                        .map(|value| value.label_text().to_string())
+                })
+                .unwrap_or_else(|| id.as_str().to_string())
+        })
+        .unwrap_or_else(|| "none".to_string());
 
     Ok(PriceList {
         rows,
-        source: usage.first().map(|(id, _)| id.label()).unwrap_or("none"),
-        sources,
+        source,
+        sources: source_infos,
         stale_after_days: STALE_AFTER_DAYS,
         totals,
     })

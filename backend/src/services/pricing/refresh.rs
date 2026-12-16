@@ -8,7 +8,7 @@ use super::rules::row_from;
 use super::store::store_quote;
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::PriceRegistry as Sources;
-use crate::integrations::model::{Quote, SourceId, normalize_set_number};
+use crate::integrations::model::{Quote, normalize_set_number};
 use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
 
@@ -37,7 +37,7 @@ async fn refresh_tracked(
     sources: &Sources,
     owner_id: OwnerId,
     set_number: &str,
-) -> ApiResult<(PriceRow, Vec<SourceId>)> {
+) -> ApiResult<(PriceRow, Vec<&'static str>)> {
     let normalized = normalize_set_number(set_number).ok_or_else(|| {
         ServiceError::bad_request(
             "invalid_set_number",
@@ -65,8 +65,10 @@ async fn refresh_tracked(
         Some(&CachedQuote { quote, fetched_at }),
         chrono::Utc::now(),
     );
-    row.refused_sources =
-        refused_sources(refused.iter().map(|id| (*id, 1usize)).collect::<Vec<_>>());
+    row.refused_sources = refused_sources(
+        sources,
+        refused.iter().map(|id| (*id, 1usize)).collect::<Vec<_>>(),
+    );
     Ok((row, refused))
 }
 
@@ -83,7 +85,7 @@ async fn ask_every_source(
     sources: &Sources,
     normalized: &str,
     name: &str,
-) -> ApiResult<(Quote, Vec<SourceId>)> {
+) -> ApiResult<(Quote, Vec<&'static str>)> {
     let sources = sources.clone();
     let normalized = normalized.to_string();
     let name = name.to_string();
@@ -99,11 +101,11 @@ fn ask_every_source_blocking(
     sources: &Sources,
     normalized: &str,
     name: &str,
-) -> ApiResult<(Quote, Vec<SourceId>)> {
+) -> ApiResult<(Quote, Vec<&'static str>)> {
     let mut combined = Quote::default();
     let mut first_error: Option<ServiceError> = None;
     let mut answered = 0usize;
-    let mut refused: Vec<SourceId> = Vec::new();
+    let mut refused: Vec<&'static str> = Vec::new();
 
     let providers: Vec<_> = sources
         .providers()
@@ -114,9 +116,7 @@ fn ask_every_source_blocking(
         if index > 0 {
             std::thread::sleep(SOURCE_GAP);
         }
-        let Some(source) = provider.price_source() else {
-            continue;
-        };
+        let source = provider.id();
         match provider.fetch_quote(normalized, name) {
             Ok(quote) => {
                 answered += 1;
@@ -124,7 +124,7 @@ fn ask_every_source_blocking(
             }
             Err(err) => {
                 tracing::debug!(
-                    source = source.as_str(),
+                    source,
                     %normalized,
                     code = err.code(),
                     "price source did not answer"
@@ -189,7 +189,7 @@ pub async fn refresh_all(
     // Which sources refused, and how often. A source that is silently walled off
     // would otherwise look identical to a source that simply had no figure, and
     // the collector would never learn that a mean was taken over fewer figures.
-    let mut refused: Vec<(SourceId, usize)> = Vec::new();
+    let mut refused: Vec<(&'static str, usize)> = Vec::new();
 
     for (index, number) in numbers.iter().enumerate() {
         // One gap *between* requests, not after the last: a scan of a single set
@@ -229,19 +229,27 @@ pub async fn refresh_all(
         refreshed,
         unpriced,
         failed,
-        refused: refused_sources(refused),
+        refused: refused_sources(sources, refused),
         total,
     })
 }
 
 /// The sources that refused, as the report shows them.
-fn refused_sources(counts: Vec<(SourceId, usize)>) -> Vec<RefusedSource> {
+fn refused_sources(sources: &Sources, counts: Vec<(&'static str, usize)>) -> Vec<RefusedSource> {
     let mut out: Vec<RefusedSource> = counts
         .into_iter()
-        .map(|(id, sets)| RefusedSource {
-            id: id.as_str(),
-            label: id.label(),
-            sets: sets as i64,
+        .map(|(id, sets)| {
+            let label = sources
+                .providers()
+                .iter()
+                .find(|provider| provider.id() == id)
+                .map(|provider| provider.label())
+                .unwrap_or(id);
+            RefusedSource {
+                id,
+                label,
+                sets: sets as i64,
+            }
         })
         .collect();
     out.sort_by_key(|entry| entry.id);

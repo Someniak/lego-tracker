@@ -741,6 +741,7 @@ async fn a_form_lookup_does_not_create_a_price() {
         ("/lego-set-10305-set-10305", 200, brickowl_page()),
     ]);
     let source = BricksetPublic::new(&fake.base_url);
+    let sources = fixed_sources(&fake.base_url);
     let (pool, _dir) = temp_pool().await;
 
     let owner = seed_owner(&pool).await;
@@ -753,7 +754,9 @@ async fn a_form_lookup_does_not_create_a_price() {
     assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
 
     // The price table does not read it: no rescan has run, so there is no quote.
-    let list = services::pricing::list(&pool, owner).await.expect("list");
+    let list = services::pricing::list(&pool, owner, &sources)
+        .await
+        .expect("list");
     assert_eq!(list.rows.len(), 1);
     assert_eq!(list.rows[0].unopened_cents, None);
     assert!(!list.rows[0].has_price);
@@ -765,11 +768,12 @@ async fn a_form_lookup_does_not_create_a_price() {
     );
 
     // A rescan writes the price cache and leaves the catalog cache alone.
-    let sources = fixed_sources(&fake.base_url);
     services::pricing::refresh(&pool, &sources, owner, "10305")
         .await
         .expect("refresh");
-    let list = services::pricing::list(&pool, owner).await.expect("list");
+    let list = services::pricing::list(&pool, owner, &sources)
+        .await
+        .expect("list");
     // Brickset and BrickOwl both have a figure, so the row is their mean:
     // (362.00 + 451.83) / 2 = 406.92 (rounded half-up).
     assert_eq!(list.rows[0].unopened_cents, Some(40_692));

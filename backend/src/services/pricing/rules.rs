@@ -4,24 +4,26 @@ use super::models::{
 };
 use crate::integrations::model::{SourceId, SourceValue};
 
-/// Parse a stored source name back into a `SourceId`.
-///
-/// Unknown names are rejected rather than defaulted: labelling a BrickOwl figure
-/// as Brickset would be worse than showing nothing.
+/// A provider id in the pricing cache. Every non-empty provider id is valid:
+/// the registry supplies the identity dynamically, so there is no fixed list
+/// to reject unknown names against.
 pub fn source_id_from(value: &str) -> Option<SourceId> {
-    match value {
-        "brickset" => Some(SourceId::Brickset),
-        "brickowl" => Some(SourceId::BrickOwl),
-        "bricklink" => Some(SourceId::BrickLink),
-        _ => None,
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return None;
     }
+    let valid = trimmed
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    valid.then(|| SourceId::new(trimmed))
 }
 
 /// The sources that contributed the most rows, for the UI's summary line.
 ///
 /// Counted from the rows rather than from a hard-coded chain: a source that
 /// never actually answered should not be presented as a source of these figures.
-pub fn source_usage(rows: &[PriceRow]) -> Vec<(SourceId, usize)> {
+/// Ties follow the dynamic provider order supplied by the registry.
+pub fn source_usage(rows: &[PriceRow], chain: &[&str]) -> Vec<(SourceId, usize)> {
     let mut counts: Vec<(SourceId, usize)> = Vec::new();
     for row in rows {
         for name in &row.market_sources {
@@ -34,21 +36,19 @@ pub fn source_usage(rows: &[PriceRow]) -> Vec<(SourceId, usize)> {
             }
         }
     }
-    // Stable on the chain order rather than on discovery order, so the order
-    // does not flip between two equally-used sources.
     counts.sort_by(|a, b| {
         b.1.cmp(&a.1)
-            .then_with(|| chain_rank(a.0).cmp(&chain_rank(b.0)))
+            .then_with(|| chain_rank(a.0.as_str(), chain).cmp(&chain_rank(b.0.as_str(), chain)))
+            .then_with(|| a.0.as_str().cmp(b.0.as_str()))
     });
     counts
 }
 
-pub fn chain_rank(id: SourceId) -> u8 {
-    match id {
-        SourceId::Brickset => 0,
-        SourceId::BrickOwl => 1,
-        SourceId::BrickLink => 2,
-    }
+fn chain_rank(id: &str, chain: &[&str]) -> usize {
+    chain
+        .iter()
+        .position(|entry| *entry == id)
+        .unwrap_or(usize::MAX)
 }
 
 /// Shape one kit and its (optional) quote into a row.
@@ -221,20 +221,18 @@ pub fn totals_of(rows: &[PriceRow]) -> PriceTotals {
 /// Add one row's contributions to a per-condition source tally.
 pub fn tally_sources(acc: &mut Vec<TotalSource>, values: &[SourceValue]) {
     for value in values {
-        match acc
-            .iter_mut()
-            .find(|entry| entry.id == value.source.as_str())
-        {
+        let id = value.source.as_str();
+        match acc.iter_mut().find(|entry| entry.id == id) {
             Some(entry) => entry.sets += 1,
             None => acc.push(TotalSource {
-                id: value.source.as_str(),
-                label: value.source.label(),
+                id: id.to_string(),
+                label: value.label_text().to_string(),
                 sets: 1,
             }),
         }
     }
-    // Chain order, so the list does not shuffle between requests.
-    acc.sort_by_key(|entry| entry.id);
+    // Stable order, so the list does not shuffle between requests.
+    acc.sort_by(|left, right| left.id.cmp(&right.id));
 }
 
 /// A signed whole percentage, or `None` when the base is not a number you can

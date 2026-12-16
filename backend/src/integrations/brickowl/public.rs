@@ -1,9 +1,12 @@
 //! BrickOwl public catalog page and parser.
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::http::get_html;
-use crate::integrations::model::{Quote, SourceId, parse_euro_cents};
+use crate::integrations::model::{Quote, parse_euro_cents};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::traits::Provider;
+
+pub const PROVIDER_ID: &str = "brickowl";
+pub const PROVIDER_LABEL: &str = "BrickOwl";
 
 #[derive(Clone)]
 pub struct BrickOwlPublic {
@@ -57,19 +60,15 @@ impl BrickOwlPublic {
 
 impl Provider for BrickOwlPublic {
     fn id(&self) -> &'static str {
-        "brickowl"
+        PROVIDER_ID
     }
 
     fn label(&self) -> &'static str {
-        "BrickOwl"
+        PROVIDER_LABEL
     }
 
     fn supports_prices(&self) -> bool {
         true
-    }
-
-    fn price_source(&self) -> Option<SourceId> {
-        Some(SourceId::BrickOwl)
     }
 
     fn fetch_quote(&self, normalized_set_number: &str, set_name: &str) -> ApiResult<Quote> {
@@ -146,7 +145,12 @@ pub fn parse_brickowl(html: &str) -> Quote {
         listings: Some(lots),
         ..Quote::default()
     };
-    quote.add(SourceId::BrickOwl, sealed, opened);
+    quote.add(
+        PROVIDER_ID,
+        PROVIDER_LABEL,
+        sealed,
+        opened,
+    );
     quote
 }
 

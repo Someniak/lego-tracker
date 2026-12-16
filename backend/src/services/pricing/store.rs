@@ -25,7 +25,7 @@ pub(super) async fn store_quote(
     let sources = quote
         .contributing_sources()
         .into_iter()
-        .map(|id| id.as_str())
+        .map(|id| id.as_str().to_string())
         .collect::<Vec<_>>()
         .join(",");
 

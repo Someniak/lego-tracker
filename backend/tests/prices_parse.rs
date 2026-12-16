@@ -158,11 +158,13 @@ fn bricklink_reads_a_guide_table_if_one_appears() {
 fn the_mean_is_rounded_half_up_over_every_figure() {
     let values = vec![
         SourceValue {
-            source: SourceId::Brickset,
+            source: SourceId::new("brickset"),
+            label: "Brickset".into(),
             cents: 35_900,
         },
         SourceValue {
-            source: SourceId::BrickOwl,
+            source: SourceId::new("brickowl"),
+            label: "BrickOwl".into(),
             cents: 45_183,
         },
     ];
@@ -172,15 +174,18 @@ fn the_mean_is_rounded_half_up_over_every_figure() {
     // An odd count, three figures: 300 / 3 stays exact.
     let three = vec![
         SourceValue {
-            source: SourceId::Brickset,
+            source: SourceId::new("brickset"),
+            label: "Brickset".into(),
             cents: 100,
         },
         SourceValue {
-            source: SourceId::BrickOwl,
+            source: SourceId::new("brickowl"),
+            label: "BrickOwl".into(),
             cents: 100,
         },
         SourceValue {
-            source: SourceId::BrickLink,
+            source: SourceId::new("bricklink"),
+            label: "BrickLink".into(),
             cents: 100,
         },
     ];
@@ -198,10 +203,10 @@ fn a_quote_averages_every_source_it_absorbs() {
         intro_cents: Some(39_999),
         ..Quote::default()
     };
-    brickset.add(SourceId::Brickset, Some(35_900), Some(38_800));
+    brickset.add("brickset", "Brickset", Some(35_900), Some(38_800));
 
     let mut brickowl = Quote::default();
-    brickowl.add(SourceId::BrickOwl, Some(45_183), Some(39_159));
+    brickowl.add("brickowl", "BrickOwl", Some(45_183), Some(39_159));
 
     let mut combined = brickset.clone();
     combined.absorb(brickowl);
@@ -212,7 +217,7 @@ fn a_quote_averages_every_source_it_absorbs() {
     assert_eq!(combined.sealed_values.len(), 2);
     assert_eq!(
         combined.contributing_sources(),
-        vec![SourceId::Brickset, SourceId::BrickOwl]
+        vec![SourceId::new("brickset"), SourceId::new("brickowl")]
     );
     // The introduction price is a fact, so the first source's is kept — a
     // later source must not be able to overwrite the shelf price.
@@ -228,10 +233,10 @@ fn listing_counts_accumulate_across_sources() {
         listings: Some(20),
         ..Quote::default()
     };
-    first.add(SourceId::BrickOwl, Some(45_183), None);
+    first.add("brickowl", "BrickOwl", Some(45_183), None);
 
     let mut second = Quote::default();
-    second.add(SourceId::Brickset, Some(35_900), None);
+    second.add("brickset", "Brickset", Some(35_900), None);
 
     let mut combined = first.clone();
     combined.absorb(second);
@@ -239,16 +244,14 @@ fn listing_counts_accumulate_across_sources() {
 }
 
 #[test]
-fn source_ids_have_stable_wire_values() {
-    assert_eq!(SourceId::Brickset.as_str(), "brickset");
-    assert_eq!(SourceId::BrickOwl.as_str(), "brickowl");
-    assert_eq!(SourceId::BrickLink.as_str(), "bricklink");
-    // The serialised form must agree with `as_str()`, or the SPA would
-    // branch on one string and the API would send another.
-    for id in [SourceId::Brickset, SourceId::BrickOwl, SourceId::BrickLink] {
-        assert_eq!(
-            serde_json::to_string(&id).unwrap(),
-            format!("\"{}\"", id.as_str())
-        );
+fn source_ids_serialise_as_transparent_dynamic_strings() {
+    for id in ["brickset", "brickowl", "bricklink", "custom-source"] {
+        let source = SourceId::new(id);
+        assert_eq!(source.as_str(), id);
+        // The serialised form must agree with `as_str()`, so the SPA and the
+        // stored cache see the exact provider-supplied identity.
+        assert_eq!(serde_json::to_string(&source).unwrap(), format!("\"{id}\""));
+        let round_trip: SourceId = serde_json::from_str(&format!("\"{id}\"")).unwrap();
+        assert_eq!(round_trip, source);
     }
 }

@@ -47,10 +47,6 @@ pub struct CatalogStatus {
     pub cached_image_bytes: i64,
 }
 
-pub async fn status(pool: &SqlitePool) -> ApiResult<CatalogStatus> {
-    status_from(pool, "Brickset").await
-}
-
 pub async fn status_from(pool: &SqlitePool, source: &'static str) -> ApiResult<CatalogStatus> {
     let cached_sets = catalog_cache::count_pages(pool).await?;
     let (cached_images, cached_image_bytes) = images::stats(pool).await?;

@@ -1,9 +1,12 @@
 //! BrickLink's public catalog page and image CDN.
 use crate::error::ApiResult;
 use crate::integrations::http::get_html;
-use crate::integrations::model::{ImageKind, Quote, SourceId, parse_euro_cents};
+use crate::integrations::model::{ImageKind, Quote, parse_euro_cents};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::traits::Provider;
+
+pub const PROVIDER_ID: &str = "bricklink";
+pub const PROVIDER_LABEL: &str = "BrickLink";
 
 #[derive(Clone)]
 pub struct BrickLinkPublic {
@@ -44,11 +47,11 @@ impl BrickLinkPublic {
 
 impl Provider for BrickLinkPublic {
     fn id(&self) -> &'static str {
-        "bricklink"
+        PROVIDER_ID
     }
 
     fn label(&self) -> &'static str {
-        "BrickLink"
+        PROVIDER_LABEL
     }
 
     fn supports_prices(&self) -> bool {
@@ -57,10 +60,6 @@ impl Provider for BrickLinkPublic {
 
     fn supports_images(&self) -> bool {
         true
-    }
-
-    fn price_source(&self) -> Option<SourceId> {
-        Some(SourceId::BrickLink)
     }
 
     fn image_urls(&self, kind: ImageKind, canonical_key: &str) -> Vec<String> {
@@ -93,7 +92,7 @@ pub fn parse_bricklink(html: &str) -> Quote {
     }
 
     let mut quote = Quote::default();
-    quote.add(SourceId::BrickLink, sealed, opened);
+    quote.add(PROVIDER_ID, PROVIDER_LABEL, sealed, opened);
     quote
 }
 

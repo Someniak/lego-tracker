@@ -5,9 +5,12 @@ use crate::integrations::brickset::public::model::normalize_set_number;
 use crate::integrations::brickset::public::parse::parse_set_page;
 use crate::integrations::brickset::public::source::Source;
 use crate::integrations::http::get_html;
-use crate::integrations::model::{ImageKind, Quote, SetPage, SourceId};
+use crate::integrations::model::{ImageKind, Quote, SetPage};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::traits::Provider;
+
+pub const PROVIDER_ID: &str = "brickset";
+pub const PROVIDER_LABEL: &str = "Brickset";
 
 /// The public Brickset page, kept as the keyless catalog/price fallback.
 /// Shares one base URL and pacer across every capability it supplies.
@@ -60,7 +63,8 @@ impl BricksetPublic {
             ..Quote::default()
         };
         quote.add(
-            SourceId::Brickset,
+            self.id(),
+            self.label(),
             page.value_new_cents,
             page.value_used_cents,
         );
@@ -70,11 +74,11 @@ impl BricksetPublic {
 
 impl Provider for BricksetPublic {
     fn id(&self) -> &'static str {
-        "brickset-public"
+        PROVIDER_ID
     }
 
     fn label(&self) -> &'static str {
-        "Brickset"
+        PROVIDER_LABEL
     }
 
     fn supports_catalog(&self) -> bool {
@@ -87,10 +91,6 @@ impl Provider for BricksetPublic {
 
     fn supports_images(&self) -> bool {
         true
-    }
-
-    fn price_source(&self) -> Option<SourceId> {
-        Some(SourceId::Brickset)
     }
 
     fn canonical_image_key(&self, kind: ImageKind, raw: &str) -> Option<String> {

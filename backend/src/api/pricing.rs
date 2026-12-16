@@ -21,7 +21,9 @@ async fn price_list(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(pricing::list(&state.db, user.id).await?))
+    Ok(Json(
+        pricing::list(&state.db, user.id, state.providers.prices()).await?,
+    ))
 }
 
 async fn refresh_price(

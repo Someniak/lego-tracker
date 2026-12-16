@@ -7,17 +7,16 @@
 use std::sync::Arc;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::model::{Quote, SetPage, SourceId};
+use crate::integrations::model::{Quote, SetPage};
 use crate::integrations::traits::Provider;
 
-/// Collect every provider exposed by the provider folders and order keyed
-/// providers ahead of public fallbacks (stable within each priority).
+/// Collect every provider exposed by the discovered provider folders and order
+/// keyed providers ahead of public fallbacks (stable within each priority).
 pub fn discover_providers() -> Vec<Arc<dyn Provider>> {
     let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
-    providers.extend(crate::integrations::brickset::providers());
-    providers.extend(crate::integrations::rebrickable::providers());
-    providers.extend(crate::integrations::brickowl::providers());
-    providers.extend(crate::integrations::bricklink::providers());
+    for (_, folder) in super::provider_folders() {
+        providers.extend(folder);
+    }
     sort_providers(&mut providers);
     providers
 }
@@ -59,7 +58,7 @@ impl CatalogRegistry {
             .iter()
             .find(|p| p.configured() && p.supports_catalog())
             .map(|p| p.label())
-            .unwrap_or("Brickset")
+            .unwrap_or("none")
     }
 
     pub fn configured_names(&self) -> Vec<&'static str> {
@@ -151,9 +150,9 @@ impl PriceRegistry {
             .collect()
     }
 
-    /// Ask one source. Split out so callers that need per-source refusal
-    /// reporting (the rescan) can observe each failure separately.
-    pub fn ask_one(&self, source: SourceId, set_number: &str, name: &str) -> ApiResult<Quote> {
+    /// Ask one source by its provider id. Split out so callers that need
+    /// per-source refusal reporting can observe each failure separately.
+    pub fn ask_one(&self, source: &str, set_number: &str, name: &str) -> ApiResult<Quote> {
         let normalized =
             crate::integrations::model::normalize_set_number(set_number).ok_or_else(|| {
                 ServiceError::bad_request(
@@ -164,7 +163,7 @@ impl PriceRegistry {
         let provider = self
             .providers
             .iter()
-            .find(|p| p.configured() && p.supports_prices() && p.price_source() == Some(source))
+            .find(|p| p.configured() && p.supports_prices() && p.id() == source)
             .ok_or_else(|| {
                 ServiceError::domain(
                     "price_unavailable",

@@ -64,7 +64,7 @@ pub struct PriceRow {
 pub struct PriceList {
     pub rows: Vec<PriceRow>,
     /// Shown in the UI so a collector knows where the numbers come from.
-    pub source: &'static str,
+    pub source: String,
     /// Every source the rescan asks, in the order it asks them. The UI lists
     /// these so the fallback order is visible rather than implied.
     pub sources: Vec<SourceInfo>,
@@ -150,8 +150,8 @@ pub struct PriceTotals {
 /// euro contribution ambiguous and a count is what explains the figure.
 #[derive(Debug, serde::Serialize)]
 pub struct TotalSource {
-    pub id: &'static str,
-    pub label: &'static str,
+    pub id: String,
+    pub label: String,
     /// How many sets this source contributed a figure for. One source can price
     /// both conditions, so the two lists are counted independently.
     pub sets: i64,

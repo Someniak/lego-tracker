@@ -97,7 +97,7 @@ the rules it uses. Six things there are deliberate:
   (2 minutes) for `/pricing/refresh`, or the button strands mid-run.
 - **A missing price is `null`, never 0.** Render `—` and let `estimateCaption` say
   how many sets the estimate covers. A zero would read as "worthless".
-- **Every price names its source, per condition.** Use `sourceList(row.sealed_sources)` / `sourceList(row.opened_sources)`; never hard-code a source name. Sealed and opened are averaged over different sets of sources, so a single label for both would be wrong. `meanWorkings` produces the per-source figures for a title attribute.
+- **Every price names its source, per condition.** Use `sourceList(row.sealed_sources)` / `sourceList(row.opened_sources)`; never hard-code a source name or label table. Each `SourceValue` carries the provider-supplied dynamic id and display label, and sealed/opened are averaged over different sets of sources, so a single label for both would be wrong. `meanWorkings` produces the per-source figures for a title attribute.
 - **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` / `gainLine`; `0%` beside a real euro movement would read as "unchanged".
 - **A stale quote is shown, not hidden.** Label it. The last number a source gave
   is better than a blank, and the label is what makes it honest.

@@ -127,12 +127,14 @@ else in the app depends on it.
 
 ### Where the data comes from
 
-The catalog uses one provider interface (`backend/src/integrations/`). Set facts
-prefer the Brickset API, then Rebrickable's API, then the public Brickset set
-page (`brickset.com/sets/10305-1`, parsed as a `<dl>` of `<dt>`/`<dd>` pairs
-rather than as prose). Part names prefer the Rebrickable API and fall back to
-its CSV list. Keys are optional; a missing or failing API provider falls through
-rather than blocking the form.
+The catalog uses one provider interface (`backend/src/integrations/`). Provider
+folders are discovered at build time (`build.rs`) and identify themselves by
+their own id and label, so swapping an integration needs no central provider
+list or enum edit. Set facts prefer the Brickset API, then Rebrickable's API,
+then the public Brickset set page (`brickset.com/sets/10305-1`, parsed as a
+`<dl>` of `<dt>`/`<dd>` pairs rather than as prose). Part names prefer the
+Rebrickable API and fall back to its CSV list. Keys are optional; a missing or
+failing API provider falls through rather than blocking the form.
 
 Public scrapers are paced (750 ms between calls; keyed APIs use 100 ms) so bulk
 imports do not burst the sites. A rate-limited image is not cached as permanently

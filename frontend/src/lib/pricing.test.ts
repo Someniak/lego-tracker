@@ -30,8 +30,8 @@ function row(over: Partial<PriceRow> = {}): PriceRow {
     intro_is_estimate: false,
     unopened_cents: 36_200,
     opened_cents: 38_700,
-    sealed_sources: [{ source: "brickset", cents: 36_200 }],
-    opened_sources: [{ source: "brickset", cents: 38_700 }],
+    sealed_sources: [{ source: "brickset", label: "Brickset", cents: 36_200 }],
+    opened_sources: [{ source: "brickset", label: "Brickset", cents: 38_700 }],
     market_sources: ["brickset"],
     market_listings: null,
     fetched_at: "2026-12-01T10:00:00+00:00",
@@ -189,20 +189,21 @@ describe("filterPrices", () => {
 });
 
 describe("labelFor", () => {
-  it("names each source", () => {
-    expect(labelFor("brickset")).toBe("Brickset");
-    expect(labelFor("brickowl")).toBe("BrickOwl");
-    expect(labelFor("bricklink")).toBe("BrickLink");
+  it("uses the provider-supplied label and falls back to the dynamic id", () => {
+    expect(labelFor("brickset", "Brickset")).toBe("Brickset");
+    expect(labelFor("new-provider")).toBe("new-provider");
   });
 });
 
 describe("sourceList", () => {
   it("names one source plainly and joins several", () => {
-    expect(sourceList([{ source: "brickowl", cents: 45_183 }])).toBe("BrickOwl");
+    expect(
+      sourceList([{ source: "brickowl", label: "BrickOwl", cents: 45_183 }]),
+    ).toBe("BrickOwl");
     expect(
       sourceList([
-        { source: "brickset", cents: 35_900 },
-        { source: "brickowl", cents: 45_183 },
+        { source: "brickset", label: "Brickset", cents: 35_900 },
+        { source: "brickowl", label: "BrickOwl", cents: 45_183 },
       ]),
     ).toBe("Brickset and BrickOwl");
   });
@@ -215,8 +216,8 @@ describe("sourceList", () => {
 describe("meanWorkings", () => {
   it("shows every figure behind a mean, with its source", () => {
     const text = meanWorkings([
-      { source: "brickset", cents: 35_900 },
-      { source: "brickowl", cents: 45_183 },
+      { source: "brickset", label: "Brickset", cents: 35_900 },
+      { source: "brickowl", label: "BrickOwl", cents: 45_183 },
     ]);
     expect(text).toContain("Brickset");
     expect(text).toContain("359.00");
@@ -225,7 +226,9 @@ describe("meanWorkings", () => {
   });
 
   it("is empty for a single figure: there is nothing to average", () => {
-    expect(meanWorkings([{ source: "brickset", cents: 36_200 }])).toBe("");
+    expect(
+      meanWorkings([{ source: "brickset", label: "Brickset", cents: 36_200 }]),
+    ).toBe("");
     expect(meanWorkings([])).toBe("");
   });
 });

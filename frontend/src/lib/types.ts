@@ -207,14 +207,16 @@ export type PartLookup = {
 export type IntroSource = "catalog" | "recorded" | "none";
 
 /**
- * The public page a market figure came from. A stable lowercase string the UI
- * switches on.
+ * A provider-supplied market source id. Dynamic: the backend discovers
+ * providers and sends each provider's own `id()`, so no fixed union is kept.
  */
-export type MarketSource = "brickset" | "brickowl" | "bricklink";
+export type MarketSource = string;
 
 /** One source's own figure for one condition, so a mean can show its workings. */
 export type SourceValue = {
   source: MarketSource;
+  /** Display label supplied by the provider; old cached payloads may omit it. */
+  label?: string;
   cents: number;
 };
 
