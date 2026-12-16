@@ -731,7 +731,7 @@ async fn bootstrap_creates_the_first_account_once() {
     assert_eq!(services::accounts::count_users(&db).await.unwrap(), 1);
 }
 
-// --------------------------------------------------------------- BrickLink
+// --------------------------------------------------------------- Catalog
 
 #[tokio::test]
 async fn catalog_is_available_with_no_credentials_at_all() {
@@ -785,7 +785,7 @@ async fn catalog_rejects_a_set_number_that_cannot_be_one() {
         .call("GET", "/api/catalog/set/..%2F..%2Fetc", None)
         .await;
     // Either the router rejects it (404) or the validator does (400) — both are
-    // acceptable, a request to BrickLink is not.
+    // acceptable, a request to the upstream price source is not.
     assert!(
         status == StatusCode::BAD_REQUEST || status == StatusCode::NOT_FOUND,
         "unexpected status {status}: {err}"

@@ -91,7 +91,6 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 | `BRICKLINK_BASE_URL` | BrickLink's catalog page | Only for local development. The third price source |
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
 | `PARTS_CSV_BASE_URL` | Rebrickable's `parts.csv.gz` | Only for local development against a saved file. The keyless part fallback |
-| `BRICKLINK_*` (4 vars) | unset | Entirely optional. Not used for catalog or prices — see below |
 | `RUST_LOG` | `info` | |
 
 `/api/healthz` answers `{"status":"ok"}` only after a real `SELECT 1`, so it
@@ -360,15 +359,6 @@ claim about a set that moved.
 If the sealed and opened totals are both an exact multiple of the collection's box
 count, a per-condition count is being ignored and every figure is inflated.
 
-### BrickLink is now optional
-
-BrickLink's API requires OAuth credentials behind a LEGO ID account, and it is
-**not used for the catalog or price fetching**: catalog facts come from the
-Brickset/Rebrickable providers and prices are fetched from public pages. The
-client is kept in `backend/src/integrations/bricklink/keyed/` for optional inventory detail. If
-you set the four `BRICKLINK_*` variables it still works; if you do not, nothing
-is missing.
-
 ## Dependency updates (Renovate)
 
 Renovate opens a PR for every outdated dependency, and a **Dependency Dashboard**
@@ -518,7 +508,6 @@ make dev-logs
 | `503 The frontend has not been built yet` | `STATIC_DIR` is wrong or `dist/` is missing from the image. |
 | `registration is closed` | Expected: the instance already has its account. Use the existing one. |
 | Healthcheck fails, logs show `migrations failed` | The database file is corrupt or from a newer schema. Restore a backup. |
-| `502 bricklink_bad_oauth_request` | The four BrickLink credentials are wrong or revoked. Not needed for the catalog — unset them instead. |
 | `429 catalog_rate_limited` | The catalog is throttling lookups. Wait a minute; cached sets are unaffected. |
 | `502 catalog_bad_response` | The catalog page changed shape. The parser in `backend/src/integrations/brickset/public/parse.rs` needs updating. |
 | An image renders as a broken icon | The set or part has no picture. The miss is cached, so it will not be retried. |

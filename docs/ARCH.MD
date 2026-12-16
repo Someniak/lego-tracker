@@ -68,10 +68,10 @@ out twenty of them.
 
 `backend/src/repositories/` is the only layer that executes SQL. Each aggregate
 has a module (`kits`, `copies`, `parts`, `stats`, `accounts`, `pricing`,
-`catalog_cache`, `part_catalog`, `provider_cache`, `sessions`, `images`,
-`health`) returning typed rows or domain structs. Services own validation,
-ownership, pricing calculations and error mapping; handlers parse and delegate.
-This keeps raw SQL auditable and scoped without an ORM.
+`catalog_cache`, `part_catalog`, `sessions`, `images`, `health`) returning typed
+rows or domain structs. Services own validation, ownership, pricing calculations
+and error mapping; handlers parse and delegate. This keeps raw SQL auditable and
+scoped without an ORM.
 
 ## Providers: keyed APIs with public fallbacks
 
@@ -79,10 +79,11 @@ External sources live in `backend/src/integrations/` behind one `Provider` inter
 flags and methods (`supports_catalog`, `supports_prices`, `supports_parts`,
 `supports_part_list`, `supports_images`, `canonical_image_key`, `image_urls`).
 Each provider has one folder: `brickset/`, `rebrickable/`, `brickowl/`,
-`bricklink/`, split into `public` (keyless pages, CSVs, image CDNs) and `keyed`
-(optional API-key clients). Every folder exposes exactly one public provider
-(keyless, always configured) and at most one keyed provider (`requires_credentials()`,
-configured only with its own key). `build.rs` scans `src/integrations/*/mod.rs`
+`bricklink/`. `public` holds keyless pages, CSVs and image CDNs; `brickset/` and
+`rebrickable/` additionally expose an optional `keyed` API client when their API
+key is set. Every folder exposes exactly one public provider (keyless, always
+configured) and at most one keyed provider (`requires_credentials()`, configured
+only with its own key). `build.rs` scans `src/integrations/*/mod.rs`
 and generates the module table and `provider_folders()`; `discover_providers()`
 consumes that table and sorts keyed providers ahead of public fallbacks. There is
 no hand-maintained provider list, and provider identity is dynamic: each provider
@@ -152,8 +153,6 @@ Five decisions that were not obvious:
 Money and catalog facts stay separate. A lookup fills in what the catalog knows
 and **never overwrites the retail price or notes you typed** — those are money you
 actually spent. The catalog's RRP is offered only into an empty price field.
-
-`integrations/bricklink/keyed/` is kept but is now optional: nothing in the app needs it.
 
 ### Part names
 

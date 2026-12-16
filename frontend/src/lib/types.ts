@@ -162,10 +162,6 @@ export type CatalogSet = {
   suggested_theme: string;
   piece_count: number;
   minifig_count: number;
-  distinct_parts: number;
-  category_name: string;
-  /** Always empty for the keyless source: a set page carries no parts list. */
-  parts: CatalogPart[];
   /** True when the answer came from the permanent cache, not the network. */
   from_cache: boolean;
   /** The catalog's launch RRP, offered as a suggestion. Never written over
@@ -179,15 +175,6 @@ export type CatalogSet = {
   image_url: string | null;
   /** When the catalog was last read, for "as of <date>". */
   fetched_at: string;
-};
-
-/** One line of a set's contents, if a future provider supplies a parts list. */
-export type CatalogPart = {
-  part_number: string;
-  name: string;
-  color: string;
-  quantity: number;
-  kind: string;
 };
 
 /** A part number resolved to its name, from the keyless parts list. */

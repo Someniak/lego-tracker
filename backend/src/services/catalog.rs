@@ -148,13 +148,6 @@ pub struct ImportedKit {
     pub suggested_theme: String,
     pub piece_count: i64,
     pub minifig_count: i64,
-    /// Kept for the SPA's existing shape; a set page has no parts breakdown, so
-    /// this is the number of *facts* the catalog supplied rather than part lines.
-    pub distinct_parts: i64,
-    pub category_name: String,
-    /// Always empty: the keyless page carries no parts inventory. The form
-    /// shows the parts panel only when this is non-empty.
-    pub parts: Vec<PartLine>,
     /// True when the answer came from the cache rather than a live request.
     pub from_cache: bool,
     /// The catalog's retail price, offered as a suggestion. Never written over
@@ -170,15 +163,6 @@ pub struct ImportedKit {
     pub image_url: Option<String>,
     /// When the catalog was last read, so the UI can say "as of <date>".
     pub fetched_at: String,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct PartLine {
-    pub part_number: String,
-    pub name: String,
-    pub color: String,
-    pub quantity: i64,
-    pub kind: String,
 }
 
 pub fn to_import(page: SetPage, existing: Option<KitOut>) -> ImportedKit {
@@ -225,9 +209,6 @@ pub fn to_import(page: SetPage, existing: Option<KitOut>) -> ImportedKit {
         suggested_theme: theme,
         piece_count,
         minifig_count,
-        distinct_parts: 0,
-        category_name: page.theme.clone(),
-        parts: Vec::new(),
         from_cache: false,
         suggested_retail_cents: page.retail_price_cents,
         market_value_new_cents: page.value_new_cents,

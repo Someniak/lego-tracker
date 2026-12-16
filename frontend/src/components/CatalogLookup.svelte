@@ -131,7 +131,7 @@
             {result.kit.set_number} · {result.kit.name}
           </p>
           <p class="text-xs text-steel">
-            {result.category_name}{result.kit.release_year ? ` · ${result.kit.release_year}` : ""}
+            {result.suggested_theme}{result.kit.release_year ? ` · ${result.kit.release_year}` : ""}
             {#if result.piece_count}· {result.piece_count.toLocaleString()} pieces{/if}
             {#if result.minifig_count}· {result.minifig_count} minifigs{/if}
           </p>
