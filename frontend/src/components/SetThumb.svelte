@@ -18,8 +18,9 @@
   }: {
     setNumber: string;
     name?: string;
-    /** `card` fills its container (collection grid); `thumb` is a fixed square. */
-    size?: "card" | "thumb";
+    /** `card` fills its container (collection grid); `thumb` is a fixed square;
+     * `row` is the compact square a list line uses. */
+    size?: "card" | "thumb" | "row";
     alt?: boolean;
   } = $props();
 
@@ -34,9 +35,7 @@
   });
 
   const box = $derived(
-    size === "card"
-      ? "aspect-[4/3] w-full"
-      : "h-20 w-20 shrink-0",
+    size === "card" ? "aspect-[4/3] w-full" : size === "row" ? "h-10 w-10 shrink-0" : "h-20 w-20 shrink-0",
   );
 </script>
 

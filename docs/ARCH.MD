@@ -9,17 +9,22 @@ surface to get wrong.
    Browser ──────────▶ │  lego-tracker (Axum)                     │
                        │                                          │
                        │  /api/*      ──▶ handlers ──▶ services   │
+                       │                              │     │     │
+                       │                    providers ┘     ▼     │
+                       │            keyed APIs /    repositories  │
+                       │            public scrapers  (SQL only)   │
                        │  everything  ──▶ frontend/dist (SPA)     │
-                       │                        │                 │
-                       │                        ▼                 │
+                       │                              │           │
+                       │                              ▼           │
                        │                  SQLite (WAL)            │
                        │            kits · copies · parts         │
                        │   catalog_cache · price_cache · images   │
                        └───────────────────────┬──────────────────┘
-                                               │ keyless, one-off
+                                               │ paced, cached
                                                ▼
-                              public price sources, in order:
-                              Brickset → BrickOwl → BrickLink
+                     providers: keyed Brickset/Rebrickable APIs
+                     (optional) → public price scrapers
+                     (current order: Brickset → BrickOwl → BrickLink)
                               + image CDNs (bytes stored locally)
 ```
 
@@ -59,27 +64,75 @@ Loose parts are a third table, deliberately flat:
 Per-unit value rather than a total, because that is what stays true when you dig
 out twenty of them.
 
+## Persistence: repositories own SQL
+
+`backend/src/repositories/` is the only layer that executes SQL. Each aggregate
+has a module (`kits`, `copies`, `parts`, `stats`, `accounts`, `pricing`,
+`catalog_cache`, `part_catalog`, `sessions`, `images`, `health`) returning typed
+rows or domain structs. Services own validation, ownership, pricing calculations
+and error mapping; handlers parse and delegate. This keeps raw SQL auditable and
+scoped without an ORM.
+
+## Providers: keyed APIs with public fallbacks
+
+External sources live in `backend/src/integrations/` behind one `Provider` interface with capability
+flags and methods (`supports_catalog`, `supports_prices`, `supports_parts`,
+`supports_part_list`, `supports_images`, `canonical_image_key`, `image_urls`).
+Each provider has one folder: `brickset/`, `rebrickable/`, `brickowl/`,
+`bricklink/`. `public` holds keyless pages, CSVs and image CDNs; `brickset/` and
+`rebrickable/` additionally expose an optional `keyed` API client when their API
+key is set. Every folder exposes exactly one public provider (keyless, always
+configured) and at most one keyed provider (`requires_credentials()`, configured
+only with its own key). `build.rs` scans `src/integrations/*/mod.rs`
+and generates the module table and `provider_folders()`; `discover_providers()`
+consumes that table and sorts keyed providers ahead of public fallbacks. There is
+no hand-maintained provider list, and provider identity is dynamic: each provider
+supplies `id()` and `label()`, which travel with pricing provenance and cache
+entries instead of living in a shared enum. The registries and image source
+resolver filter that set by capability dynamically, so application code never
+names a provider. Shared normalisers and wire types live in `integrations/model.rs`,
+and the static LDraw colour table in `integrations/colours.rs`. The services only
+see the normalised types (`SetPage`, `Quote`, `PartRecord`). Providers own the wire
+only; validation, caching, provenance and collection rules stay in `services/`.
+`tests/provider_discovery.rs` enforces the discovery and public/keyed contract
+without hard-coding provider names.
+
+| Capability | Keyed API provider | Public fallback / scraper |
+| --- | --- | --- |
+| Set facts | Brickset API, then Rebrickable API | Public Brickset page |
+| Part names | Rebrickable API | Rebrickable parts CSV |
+| Prices | — | Brickset, BrickOwl and BrickLink public pages |
+| Pictures | — | Keyless image CDNs, stored as bytes |
+
+Keys are optional: an unset key marks that provider unconfigured and the registry
+falls through to the public route. A configured API that fails also falls
+through rather than blocking the form. Public scrapers are paced (750 ms; keyed
+APIs 100 ms) so a pasted bulk import cannot burst a site into a 429.
+
 ## The catalog
 
 Typing `4514` for Lion Knights' Castle by hand is the most tedious part of using a
 tracker, and it is the one part a catalog can answer. So the app does — **with no
-account, no API key, and no configuration at all.**
+account or API key required**, and optional Brickset/Rebrickable keys for a
+structured, nicer-to-share API path.
 
-That last part is the design. BrickLink's API needs OAuth credentials behind a
-LEGO ID account, and Rebrickable's own docs say their API is "severely
-overloaded" and point you at CSV downloads. Brickset's *public set page* needs
-nothing, and carries more pricing than BrickLink's Store API did: RRP in three
-currencies plus a current New/Used market value.
+Brickset's *public set page* needs nothing and carries RRP plus current New/Used
+market values; Rebrickable's *public parts CSV* needs nothing either. When the
+keyed APIs are configured they are preferred for set facts and part lookups, with
+the public routes kept as fallbacks.
 
 ```text
   GET /api/catalog/set/10305
         │
         ├─ services::catalog::lookup     ← what happens to YOUR data
         │     │
-        │     ├─ catalog::Source          ← the wire: fetch + parse the page
+        │     ├─ ProviderRegistry         ← discovered providers behind traits
+        │     │     ├─ Brickset API        (keyed, when configured)
+        │     │     ├─ Rebrickable API     (keyed, when configured)
+        │     │     └─ Public Brickset     (keyless fallback)
         │     │     ├─ normalize_set_number   (10305 → 10305-1, before any request)
         │     │     ├─ cache hit? → answer, spend 0 requests, work offline
-        │     │     └─ miss → 1 GET on spawn_blocking → store permanently
+        │     │     └─ miss → 1 fetch on spawn_blocking → store permanently
         │     │
         │     └─ images::get              ← the picture, stored as bytes
         │
@@ -90,24 +143,23 @@ Five decisions that were not obvious:
 
 | Decision | Why |
 | --- | --- |
-| **Parse `<dt>`/`<dd>` pairs, not prose** | The details block is a definition list. That structure is a contract the site has kept for years; a regex over "RRP £344.99" would break on the next layout tweak. |
+| **Parse `<dt>`/`<dd>` pairs, not prose** | The public-page fallback is a definition list. That structure is a contract the site has kept for years; a regex over "RRP £344.99" would break on the next layout tweak. Keyed API responses are JSON instead. |
 | **Images as bytes in SQLite, not a URL** | A CDN can withdraw an image, and a collection maintained for years should not lose its pictures. It also means the browser never talks to a third party. |
-| **Part pictures are requested by colour name, not colour id** | BrickLink and Rebrickable number colours differently (`4` is Orange on one, Red on the other). Since image bytes are cached forever, using an id in the wrong namespace would cache a wrong-coloured picture permanently. The name is resolved through one table, and only the LDraw namespace is asked. |
+| **Part pictures are requested by colour name, not colour id** | BrickLink and Rebrickable number colours differently (`4` is Orange on one, Red on the other). Since image bytes are cached forever, using an id in the wrong namespace would cache a wrong-coloured picture permanently. The name is resolved through the shared table in `integrations::colours` (re-exported as `images::colour_id`), and only the LDraw namespace is asked. |
 | **No cache expiry at all** | A set's name and pieces never change, and the price fields are explicitly a snapshot (`fetched_at`). A TTL would only add a way to lose data and spend a request. |
-| **Cache the misses too** | Most obscure parts have no picture. Re-asking three CDNs on every page load would be slow and rude. `missing = 1` means "we looked". |
-| **Unconfigured is not a state** | There is nothing to configure, so there is no "integration off" path, no 503, and no way for a fresh install to be missing the feature. |
+| **Cache the misses too** | Most obscure parts have no picture. Re-asking three CDNs on every page load would be slow and rude. `missing = 1` means "we looked" — but only after a confirmed miss, never after a 429 or a transient network error. |
+| **Keys are optional, not required** | An unset key marks that provider unconfigured and the public route still answers, so a fresh install has the feature with no setup. |
 
 Money and catalog facts stay separate. A lookup fills in what the catalog knows
 and **never overwrites the retail price or notes you typed** — those are money you
 actually spent. The catalog's RRP is offered only into an empty price field.
 
-`bricklink.rs` is kept but is now optional: nothing in the app needs it.
-
 ### Part names
 
 The parts screen asks for a name and a category, and the part number is the one
 thing a collector reliably knows. `GET /api/catalog/part/3001` fills the rest
-from Rebrickable's public parts list.
+from the keyed Rebrickable API when configured, otherwise from Rebrickable's
+public parts list.
 
 That list is a 1 MB CSV (65,057 rows) and it is **fetched, never vendored**:
 Rebrickable's docs say to review the Terms for "restrictions/allowed use of the
@@ -123,8 +175,8 @@ redistribution. Two caches make that cheap, both permanent:
 One trap worth recording: the CDN serves the `.csv.gz` as
 `application/octet-stream` with **no** `Content-Encoding`, so nothing decompresses
 it. Reading it as text yields 1 MB of gzip bytes and every lookup answers "not
-found" — which is exactly what happened the first time. `partcatalog::inflate`
-now checks the `1f 8b` magic explicitly.
+found" — which is exactly what happened the first time.
+`integrations::rebrickable::public::inflate` now checks the `1f 8b` magic explicitly.
 
 Coverage is not total: Rebrickable's list has no row for some numbers that do
 exist (e.g. `4073`), so a miss is reported as a miss rather than guessed at.
@@ -154,12 +206,12 @@ sealed and opened, against what LEGO asked for it at launch?
 | **Sealed** | `New` from the source that answered |
 | **Opened** | `Used` / `New (Complete)` from the source that answered |
 
-The sources are asked **in a fixed order** and **every one of them is asked**:
-the shown figure is the **mean** of the values discovered, not one source's quote.
-Two marketplaces disagreeing about what a box is worth is information, so the
-aggregate keeps every figure and reports both their mean and its workings. Every
-source is a **public web page**: no account, no API key, no OAuth — the app must
-work on a fresh install with nothing configured.
+The sources are asked **in discovery priority order** and **every configured one
+is asked**: the shown figure is the **mean** of the values discovered, not one
+source's quote. Two marketplaces disagreeing about what a box is worth is
+information, so the aggregate keeps every figure and reports both their mean and
+its workings. These price sources are **public web-page scrapers**, behind the
+same `Provider` interface as any provider: no account, no API key, no OAuth.
 
 | Order | Source | Sealed | Opened | RRP |
 | --- | --- | --- | --- | --- |
@@ -186,10 +238,10 @@ figure contributes nothing to the mean, and the row names only the sources that
 did. `examples/price_probe.rs` is how you find out either has changed.
 
 A refusal is not hidden: `POST /pricing/refresh` returns `refused`, naming each
-source that answered with an error and how many sets it refused. Without it a
-blocked source would be invisible — the mean would quietly cover fewer figures
-than the screen's source list suggests, and nobody could tell a one-source mean
-from a three-source one.
+source that answered with an error and how many sets it refused, and a single-set
+refresh returns `refused_sources` on the row. Without it a blocked source would be
+invisible — the mean would quietly cover fewer figures than the screen's source
+list suggests, and nobody could tell a one-source mean from a three-source one.
 
 The **introduction price is never averaged**: it is a fact (LEGO's shelf price),
 so the first source that publishes one wins and a later source cannot overwrite
@@ -208,7 +260,7 @@ Five decisions are deliberate:
 | **Reading spends no request** | The table is answered entirely from `price_cache`. A screen that cost sixty requests per visit would be a scraper with a UI, and it would stop working offline. |
 | **The price cache is separate from the catalog cache** | `catalog_cache` holds a `SetPage` — what a set *is*. A quote is a different fact with different provenance and a different lifetime. One table would let a rescan overwrite the RRP the kit form relies on, and let one source's figure masquerade as another's. |
 | **A rescan is scoped to a set you own** | Otherwise `POST /pricing/{anything}/refresh` is an open proxy for hammering the sources, and the cache is keyed by set number rather than by owner — so serving another collector's row would leak a write path, not just a read. |
-| **A full rescan is sequential and gap-padded** | 400 ms between sets and 250 ms between sources is roughly a person clicking. A parallel burst is how a free public page starts answering 429 to everybody. |
+| **A full rescan is sequential, gap-padded and one-per-owner** | 400 ms between sets and 250 ms between sources is roughly a person clicking. A parallel burst is how a free public page starts answering 429 to everybody; `state::RescanGuard` refuses a concurrent run for the same owner with `409 rescan_in_progress`. |
 | **A failed set does not abort the run** | Three named failures out of sixty is a complete answer; an aborted run at set 3 leaves no record of where it stopped. The report carries the set number, the stable code and the message. |
 | **A set with no figure is not a refreshed set** | `refreshed` counts sets that now carry a market figure; a page that was read but had no price is counted in `unpriced`. Reporting the second as the first is how a screen claims a total the rows below it do not support. |
 
@@ -267,7 +319,7 @@ row. That is the whole reason selling is a column and not a delete.
 
 ## Export
 
-`GET /api/export.xlsx` → `services/export.rs` → one workbook, four sheets. It
+`GET /api/export.xlsx` → `services/export/` → one workbook, four sheets. It
 calls `stats::collection_stats`, `kits::list_kits`, `copies::list_copies`, and
 `parts::list_parts` — the identical functions the four screens call — so the file
 is a *view* of the collection, not a parallel calculation that can drift.
@@ -300,9 +352,12 @@ collection would otherwise hold a runtime worker.
     ├─ CurrentUser::from_request_parts   ← session cookie → sha256 → sessions row
     │      missing/expired → 401 {"error":{"code":"not_authenticated",…}}
     │
-    ├─ handler (api.rs)                  ← parse only
+    ├─ handler (api/)                  ← parse only
     │
-    ├─ services::kits::create_kit        ← rules: validate, dedupe, insert
+    ├─ services::kits::create_kit        ← rules: validate, dedupe
+    │      ├─ repositories::kits::find_listed_id_by_set_number
+    │      ├─ repositories::kits::insert_kit
+    │      └─ get_kit → repositories::kits::find_kit
     │      violation → ServiceError      → 400/409 {"error":{"code",…}}
     │
     └─ 201 KitOut
@@ -323,7 +378,14 @@ request.
 
 Passwords are Argon2id. Login answers the same message for "no such account" and
 "wrong password", and runs a dummy verification when the account is missing so
-the timing matches.
+the timing matches. Failed attempts are throttled per email (`state::LoginLimiter`,
+5 per 5 minutes, `429 too_many_attempts`). Expired sessions are purged at boot and
+every 6 hours while the server runs.
+
+Cacheable external lookups (catalog set, part and image) take a striped
+`state::KeyedLocks` stripe keyed by the request key, so two concurrent cold
+requests do not both hit the upstream; the second re-reads the cache after the
+first finishes.
 
 ## Single-account by design
 
@@ -339,3 +401,22 @@ No router library — `src/lib/router.ts` is 40 lines over `history` +
 mutations call `refresh()` rather than patching in place, because the totals are
 the backend's answer and recomputing them client-side is how the two views drift
 apart.
+
+### Bulk import
+
+`components/BulkImportModal.svelte` turns a pasted list of set numbers into kits.
+The work runs in the client, one set at a time, over the endpoints the single form
+already uses: `GET /catalog/set/<number>`, `POST /kits`, `POST /kits/<id>/copies`.
+That is a deliberate trade. A batch endpoint would answer once, at the end, and the
+useful property here is a row that finishes as it finishes — plus a retry that
+repeats only the step that failed (a kit that saved but whose copy did not is
+retried as a copy, never as a second kit).
+
+The rules worth knowing live in `lib/bulkImport.ts` and are unit-tested there:
+what can be a set number, when two pasted numbers are the same set (`10305` and
+`10305-1` are), which entries are skipped because you already own them, and the
+50-set ceiling that keeps a cold cache under a minute of requests. The plan is
+**frozen** when a run starts: the `refresh()` at the end puts the new kits into
+`$kits`, which would otherwise re-classify them as already owned and empty the
+results list as it filled.
+

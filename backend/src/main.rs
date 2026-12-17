@@ -5,10 +5,8 @@
  */
 use std::net::SocketAddr;
 
-use lego_tracker::{
-    api, bricklink::BrickLink, catalog, images, partcatalog, prices, services, session, state,
-};
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+use lego_tracker::{api, images, integrations, services, session, state};
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::state::{AppState, Config};
 
@@ -42,7 +40,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let db = state::connect(&database_url)
         .await
         .map_err(|e| e.message())?;
-    services::accounts::bootstrap(&db)
+    let bootstrap = services::accounts::BootstrapCredentials::from_env();
+    services::accounts::bootstrap(&db, bootstrap.as_ref())
         .await
         .map_err(|e| e.message())?;
 
@@ -50,31 +49,25 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|_| "0.0.0.0:8000".to_string())
         .parse()?;
 
-    // The catalog is keyless: it works on a fresh install with no configuration.
-    let catalog = catalog::Source::from_env();
-    let images = images::Sources::from_env();
-    tracing::info!(source = catalog.base_url(), "catalog lookups enabled");
-
-    // The price sources are keyless too, and asked in a fixed order. Logged at
-    // boot so an operator can see where prices will come from.
-    let prices = prices::Sources::from_env();
-    tracing::info!(first = prices.brickset_base(), "price sources enabled");
-
-    // BrickLink is optional and now redundant for catalog data; kept for the
-    // price and inventory detail its API alone provides.
-    let bricklink = BrickLink::from_env();
-    if bricklink.is_configured() {
-        tracing::info!("BrickLink API credentials present");
-    }
+    // Keyed APIs are used when their keys are set; public scrapers remain the
+    // keyless fallback, so a fresh install still has a catalog and prices.
+    let providers = integrations::Registry::from_env();
+    let images = images::Sources::from_env_with(providers.all_providers());
+    tracing::info!(
+        catalog = ?providers.catalog().configured_names(),
+        parts = ?providers.parts().configured_names(),
+        prices = ?providers.prices().configured_names(),
+        "external providers enabled"
+    );
 
     let app_state = AppState {
         db,
         config: std::sync::Arc::new(config),
-        catalog,
-        prices,
+        providers,
         images,
-        partcatalog: partcatalog::Source::from_env(),
-        bricklink,
+        key_locks: state::KeyedLocks::default(),
+        rescans: state::RescanGuard::default(),
+        login_limiter: state::LoginLimiter::default(),
     };
 
     // Expired sessions are dead weight no query will ever match again; clearing
@@ -84,6 +77,22 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Ok(n) => tracing::info!(purged = n, "removed expired sessions"),
         Err(err) => tracing::warn!(error = %err, "could not purge expired sessions"),
     }
+
+    // A long-lived process also needs to clear expired sessions it accumulates
+    // after boot.
+    let purge_state = app_state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
+        interval.tick().await; // the boot purge already ran; skip the immediate tick
+        loop {
+            interval.tick().await;
+            match session::purge_expired_sessions(&purge_state).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(purged = n, "removed expired sessions"),
+                Err(err) => tracing::warn!(error = %err, "could not purge expired sessions"),
+            }
+        }
+    });
 
     let app = api::router(app_state);
 

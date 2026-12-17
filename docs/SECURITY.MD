@@ -71,12 +71,33 @@ running the burst on a single-worker runtime and requiring health checks to keep
 flowing. It calibrates against one verify rather than a fixed threshold, because
 the KDF costs ~100 ms in a release build and several seconds in debug.
 
+## Login throttling
+
+Failed logins are counted per normalised email in an in-memory limiter
+(`state::LoginLimiter`): five failures in five minutes produce `429
+too_many_attempts` before Argon2 runs, so repeated guesses cannot burn CPU or
+keep guessing. A successful login clears the counter. Restarting clears
+lockouts, which is an acceptable trade for a single-user instance; only
+credential failures are counted, not database/configuration errors.
+
+## Image keys
+
+The public `/api/catalog/image/{kind}/{key}` route validates the key before any
+CDN URL or SQLite write (`images::normalize_image_key`): set keys use the same
+normalised set-number rule as catalog lookups, part numbers are restricted to
+LDraw-safe characters, and unknown colours collapse to the neutral `9999` cache
+key instead of creating a permanent row per arbitrary spelling. Cache lookups
+and stores also reject invalid keys directly, so a caller cannot grow the
+permanent `images` table with junk.
+
 ## SQL
 
 Every value is bound. The single interpolated fragment in the codebase is the
 `ORDER BY` clause in `services/kits.rs`, chosen from a closed set of match arms —
 an unknown `sort` parameter falls through to the default, so the request string
-never reaches the query.
+never reaches the query. Search `LIKE` patterns escape `%`, `_` and `\` before
+binding with `ESCAPE '\'`, so user text matches literally rather than acting as
+a wildcard.
 
 ## Static file serving
 

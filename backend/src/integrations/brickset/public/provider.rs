@@ -1,0 +1,117 @@
+//! Public Brickset provider: keyless set page, price and image capability.
+use crate::error::ApiResult;
+use crate::integrations::brickset::public::images::set_image_url;
+use crate::integrations::brickset::public::model::normalize_set_number;
+use crate::integrations::brickset::public::parse::parse_set_page;
+use crate::integrations::brickset::public::source::Source;
+use crate::integrations::http::get_html;
+use crate::integrations::model::{ImageKind, Quote, SetPage};
+use crate::integrations::pacing::Pacer;
+use crate::integrations::traits::Provider;
+
+pub const PROVIDER_ID: &str = "brickset";
+pub const PROVIDER_LABEL: &str = "Brickset";
+
+/// The public Brickset page, kept as the keyless catalog/price fallback.
+/// Shares one base URL and pacer across every capability it supplies.
+#[derive(Clone)]
+pub struct BricksetPublic {
+    source: Source,
+    pacer: Pacer,
+}
+
+impl BricksetPublic {
+    pub fn new(base_url: impl Into<String>) -> Self {
+        Self {
+            source: Source::new(base_url),
+            pacer: Pacer::new(0),
+        }
+    }
+
+    pub fn from_env() -> Self {
+        Self {
+            source: Source::from_env(),
+            pacer: Pacer::new(750),
+        }
+    }
+
+    pub fn with_gap(mut self, gap_ms: u64) -> Self {
+        self.pacer = Pacer::new(gap_ms);
+        self
+    }
+
+    pub fn base_url(&self) -> &str {
+        self.source.base_url()
+    }
+
+    /// Fetch and parse one set page through the shared pacer.
+    pub fn fetch_set_page(&self, set_number: &str) -> ApiResult<SetPage> {
+        self.pacer.wait();
+        self.source.fetch_set_page(set_number)
+    }
+
+    /// The same page the kit form's public fallback reads, so the two features
+    /// cannot disagree about a set's RRP. Keeps the pricing error codes
+    /// (`price_not_found`, etc.) distinct from the catalog lookup's.
+    fn ask(&self, normalized: &str) -> ApiResult<Quote> {
+        let url = format!("{}/{normalized}", self.source.base_url());
+        let body = get_html(&self.pacer, &url, "text/html,application/xhtml+xml")?;
+        let page = parse_set_page(normalized, &body)?;
+        let mut quote = Quote {
+            intro_cents: page.retail_price_cents,
+            intro_is_estimate: page.retail_is_estimate,
+            ..Quote::default()
+        };
+        quote.add(
+            self.id(),
+            self.label(),
+            page.value_new_cents,
+            page.value_used_cents,
+        );
+        Ok(quote)
+    }
+}
+
+impl Provider for BricksetPublic {
+    fn id(&self) -> &'static str {
+        PROVIDER_ID
+    }
+
+    fn label(&self) -> &'static str {
+        PROVIDER_LABEL
+    }
+
+    fn supports_catalog(&self) -> bool {
+        true
+    }
+
+    fn supports_prices(&self) -> bool {
+        true
+    }
+
+    fn supports_images(&self) -> bool {
+        true
+    }
+
+    fn canonical_image_key(&self, kind: ImageKind, raw: &str) -> Option<String> {
+        match kind {
+            ImageKind::Set => normalize_set_number(raw),
+            ImageKind::Part => None,
+        }
+    }
+
+    fn image_urls(&self, kind: ImageKind, canonical_key: &str) -> Vec<String> {
+        match kind {
+            ImageKind::Set => vec![set_image_url(canonical_key)],
+            ImageKind::Part => Vec::new(),
+        }
+    }
+
+    fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
+        self.fetch_set_page(normalized_set_number)
+    }
+
+    fn fetch_quote(&self, normalized_set_number: &str, _set_name: &str) -> ApiResult<Quote> {
+        self.ask(normalized_set_number)
+    }
+}

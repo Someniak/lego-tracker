@@ -3,37 +3,185 @@
  * One `AppState` is cloned into every handler (it is `Arc`-backed internally),
  * so nothing reaches for a global.
  */
-use std::sync::Arc;
-
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use axum::http::StatusCode;
 use axum_extra::extract::cookie::SameSite;
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-use crate::bricklink::BrickLink;
-use crate::catalog;
-use crate::error::ServiceError;
+use crate::error::{ApiResult, ServiceError};
 use crate::images;
-use crate::partcatalog;
-use crate::prices;
+use crate::integrations::Registry;
+use crate::models::OwnerId;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
     pub config: Arc<Config>,
-    /// The keyless catalog source. No credentials, always available.
-    pub catalog: catalog::Source,
-    /// The public price sources, in the order they are asked. Also keyless:
-    /// Brickset, BrickOwl and (listed, not asked) BrickLink.
-    pub prices: prices::Sources,
-    /// Where set and part pictures come from. Also keyless.
+    /// Keyed API providers with keyless public fallbacks, running through one
+    /// registry. A fresh install with no keys still uses the public routes.
+    pub providers: Registry,
+    /// Where set and part pictures come from. Keyless CDNs.
     pub images: images::Sources,
-    /// Where part names come from. Also keyless, and cached in the database.
-    pub partcatalog: partcatalog::Source,
-    /// The optional BrickLink client. Carries credentials, so it never derives
-    /// `Debug`. Not needed for the default catalog path.
-    pub bricklink: BrickLink,
+    /// Single-flight locks for cacheable external lookups, so two concurrent
+    /// requests for the same cold key do not both hit the upstream.
+    pub key_locks: KeyedLocks,
+    /// One full price rescan per owner at a time.
+    pub rescans: RescanGuard,
+    /// Per-email throttle for failed login attempts.
+    pub login_limiter: LoginLimiter,
+}
+
+/// A fixed set of striped async locks keyed by a string.
+///
+/// The stripes are hashed rather than mapped one-to-one to avoid an unbounded
+/// map of dead keys. A hash collision only serialises two unrelated lookups; it
+/// can never deadlock because handlers acquire one stripe at a time.
+#[derive(Clone)]
+pub struct KeyedLocks {
+    stripes: Arc<Vec<tokio::sync::Mutex<()>>>,
+}
+
+impl Default for KeyedLocks {
+    fn default() -> Self {
+        Self {
+            stripes: Arc::new((0..64).map(|_| tokio::sync::Mutex::new(())).collect()),
+        }
+    }
+}
+
+impl KeyedLocks {
+    pub async fn lock(&self, key: &str) -> tokio::sync::MutexGuard<'_, ()> {
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        let index = (hasher.finish() as usize) % self.stripes.len();
+        self.stripes[index].lock().await
+    }
+}
+
+/// Tracks which owners currently have a full rescan in flight.
+#[derive(Clone, Default)]
+pub struct RescanGuard {
+    active: Arc<Mutex<HashSet<OwnerId>>>,
+}
+
+impl RescanGuard {
+    /// Reserve the owner's rescan slot. `None` means one is already running.
+    pub fn try_start(&self, owner_id: OwnerId) -> Option<RescanPermit> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.insert(owner_id).then(|| RescanPermit {
+            guard: self.clone(),
+            owner_id,
+        })
+    }
+}
+
+/// Releases the rescan slot when dropped, including on early return or panic.
+#[must_use = "dropping the permit immediately releases the rescan slot"]
+pub struct RescanPermit {
+    guard: RescanGuard,
+    owner_id: OwnerId,
+}
+
+impl Drop for RescanPermit {
+    fn drop(&mut self) {
+        let mut active = self
+            .guard
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.remove(&self.owner_id);
+    }
+}
+
+const LOGIN_MAX_FAILURES: usize = 5;
+const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
+const LOGIN_MAX_KEYS: usize = 1024;
+
+/// Sliding-window-ish throttle for failed logins, keyed by normalised email.
+///
+/// Only failures are counted, so a valid login clears the counter. Kept in
+/// memory: a restart clears lockouts, which is preferable to a persisted table
+/// for a single-user tracker.
+#[derive(Clone, Default)]
+pub struct LoginLimiter {
+    attempts: Arc<Mutex<HashMap<String, Attempts>>>,
+}
+
+struct Attempts {
+    count: usize,
+    first_at: Instant,
+}
+
+impl LoginLimiter {
+    /// Reject a login before hashing if this address has exhausted its window.
+    pub fn check(&self, email: &str) -> ApiResult<()> {
+        let now = Instant::now();
+        let mut attempts = self
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        prune_expired(&mut attempts, now);
+        if attempts
+            .get(email)
+            .is_some_and(|entry| entry.count >= LOGIN_MAX_FAILURES)
+        {
+            return Err(ServiceError::domain(
+                "too_many_attempts",
+                "Too many failed sign-in attempts. Try again shortly.",
+                StatusCode::TOO_MANY_REQUESTS,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Count one failed credential check.
+    pub fn record_failure(&self, email: &str) {
+        let now = Instant::now();
+        let mut attempts = self
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        prune_expired(&mut attempts, now);
+        let entry = attempts.entry(email.to_string()).or_insert(Attempts {
+            count: 0,
+            first_at: now,
+        });
+        entry.count += 1;
+    }
+
+    /// A successful login clears the failure window for that address.
+    pub fn reset(&self, email: &str) {
+        let mut attempts = self
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        attempts.remove(email);
+    }
+}
+
+fn prune_expired(attempts: &mut HashMap<String, Attempts>, now: Instant) {
+    if attempts.len() >= LOGIN_MAX_KEYS {
+        attempts.retain(|_, entry| now.duration_since(entry.first_at) < LOGIN_WINDOW);
+    }
+    // An entry whose window elapsed is stale even if the map is small.
+    let expired: Vec<String> = attempts
+        .iter()
+        .filter(|(_, entry)| now.duration_since(entry.first_at) >= LOGIN_WINDOW)
+        .map(|(email, _)| email.clone())
+        .collect();
+    for email in expired {
+        attempts.remove(&email);
+    }
 }
 
 pub struct Config {

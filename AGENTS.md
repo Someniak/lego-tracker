@@ -29,11 +29,11 @@ Human overview: [`README.md`](README.md).
 
 ## Conventions
 
-- **Backend** — handlers in `src/api.rs` stay thin: parse, call one function in `src/services/`, return a type from `src/models.rs`. Every rule that is not "the client sent nonsense" belongs in `services/`.
+- **Backend** — handlers in `src/api/` stay thin: parse, call one function in `src/services/`, return a type from `src/models.rs`. Every rule that is not "the client sent nonsense" belongs in `services/`.
 - **Ownership** — every collection query is scoped by `owner_id`, which comes from the session via the `CurrentUser` extractor. Never accept an owner id from the request body or a query parameter.
 - **Money** — integer cents, end to end. Parse and format only at the edge (`frontend/src/lib/format.ts`). A float anywhere in the middle loses cents.
 - **Deleting** — soft delete only (`is_deleted`). Nothing cascades; a removed row stays readable so past totals and the sold ledger remain true.
-- **Optional integrations degrade, they never block.** The catalog is keyless, so a fresh install has it. BrickLink credentials unset is also a supported state. Never make a third party a boot requirement, and never make a feature depend on an account the user must create.
+- **Optional integrations degrade, they never block.** The catalog works keyless, so a fresh install has it. Optional Rebrickable/Brickset API keys are preferred when set, with the public pages as fallback; BrickLink credentials unset is also a supported state. Never make a third party a boot requirement, and never make a feature depend on an account the user must create.
 - **Migrations** — append a new file to `backend/migrations/`; never edit one that has shipped. They are embedded in the binary and run on boot.
 - **Frontend** — never use native `confirm()` / `alert()` / `prompt()`: use `ConfirmModal` and `flash`. Copy is literal English (the app is English-only); do not add an i18n layer nobody asked for.
 - **Dependencies** — Renovate (`renovate.json`) proposes every bump; nothing is automerged because there is no CI to prove the suites still pass. Do not hand-edit a version that Renovate manages, and do not merge a dependency PR without running `make test` and `make lint`. Actions stay pinned to full SHAs. See [`docs/OPS.MD`](docs/OPS.MD#dependency-updates-renovate).

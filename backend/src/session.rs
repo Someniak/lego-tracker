@@ -10,12 +10,14 @@ use axum_extra::extract::cookie::{Cookie, CookieJar};
 use chrono::Utc;
 
 use crate::error::ServiceError;
+use crate::models::OwnerId;
+use crate::repositories::sessions as repo;
 use crate::state::AppState;
 
 /// The authenticated collector. `id` is all a handler needs to scope queries.
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
-    pub id: i64,
+    pub id: OwnerId,
     pub email: String,
     pub name: String,
 }
@@ -37,21 +39,16 @@ impl FromRequestParts<AppState> for CurrentUser {
         let hash = crate::auth::hash_session_token(&token);
         let now = Utc::now().timestamp();
 
-        let row: Option<(i64, String, String)> = sqlx::query_as(
-            "SELECT u.id, u.email, u.name
-               FROM sessions s
-               JOIN users u ON u.id = s.user_id
-              WHERE s.token_hash = ? AND s.expires_at > ?",
-        )
-        .bind(&hash)
-        .bind(now)
-        .fetch_optional(&state.db)
-        .await?;
+        let row = repo::find_user_by_session(&state.db, &hash, now)
+            .await?
+            .ok_or_else(|| ServiceError::Unauthorized("Please log in.".into()))?;
+        let (id, email, name) = row;
 
-        let (id, email, name) =
-            row.ok_or_else(|| ServiceError::Unauthorized("Please log in.".into()))?;
-
-        Ok(CurrentUser { id, email, name })
+        Ok(CurrentUser {
+            id: OwnerId::new(id),
+            email,
+            name,
+        })
     }
 }
 
@@ -80,29 +77,18 @@ pub fn cleared_cookie(state: &AppState) -> Cookie<'static> {
 }
 
 /// Create a session row and return the raw token for the cookie.
-pub async fn create_session(state: &AppState, user_id: i64) -> Result<String, ServiceError> {
+pub async fn create_session(state: &AppState, user_id: OwnerId) -> Result<String, ServiceError> {
     let (token, hash) = crate::auth::new_session_token();
     let now = Utc::now();
     let expires = now.timestamp() + state.config.session_ttl_secs;
-    sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-    )
-    .bind(&hash)
-    .bind(user_id)
-    .bind(now.to_rfc3339())
-    .bind(expires)
-    .execute(&state.db)
-    .await?;
+    repo::insert_session(&state.db, &hash, user_id, &now.to_rfc3339(), expires).await?;
     Ok(token)
 }
 
 /// Drop the session row behind this cookie value (logout).
 pub async fn delete_session(state: &AppState, token: &str) -> Result<(), ServiceError> {
     let hash = crate::auth::hash_session_token(token);
-    sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
-        .bind(hash)
-        .execute(&state.db)
-        .await?;
+    repo::delete_session(&state.db, &hash).await?;
     Ok(())
 }
 
@@ -116,9 +102,5 @@ pub fn token_from_jar(state: &AppState, jar: &CookieJar) -> Option<String> {
 /// long-lived database does not accumulate dead rows.
 pub async fn purge_expired_sessions(state: &AppState) -> Result<u64, ServiceError> {
     let now = Utc::now().timestamp();
-    let result = sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
-        .bind(now)
-        .execute(&state.db)
-        .await?;
-    Ok(result.rows_affected())
+    repo::purge_expired(&state.db, now).await
 }

@@ -4,6 +4,7 @@
   import { count, euro, euroCompact } from "../lib/format";
   import { conditionClasses, conditionLabel, filterKits } from "../lib/collection";
   import KitFormModal from "../components/KitFormModal.svelte";
+  import BulkImportModal from "../components/BulkImportModal.svelte";
   import SetThumb from "../components/SetThumb.svelte";
 
   // The home screen: every kit you own, searchable and sortable. Filtering runs
@@ -13,6 +14,7 @@
   let theme = $state("");
   let sort = $state("set");
   let showForm = $state(false);
+  let showImport = $state(false);
 
   const visible = $derived(filterKits($kits, { search, theme, sort }));
   const hasFilters = $derived(search.trim() !== "" || theme !== "");
@@ -32,12 +34,23 @@
       {/if}
     </p>
   </div>
-  <button class="btn-primary" onclick={() => (showForm = true)}>
-    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" stroke-linecap="round" />
-    </svg>
-    Add kit
-  </button>
+  <div class="flex flex-wrap items-center gap-2">
+    <!-- Importing a list is the other way a collection starts: a haul, a wish
+         list, a spreadsheet column. Secondary to "Add kit", which is the one-off. -->
+    <button class="btn-ghost" onclick={() => (showImport = true)}>
+      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+        <path d="M4 7h10M4 12h10M4 17h7" stroke-linecap="round" />
+        <path d="M18 12v6M15 15h6" stroke-linecap="round" />
+      </svg>
+      Import sets
+    </button>
+    <button class="btn-primary" onclick={() => (showForm = true)}>
+      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+      </svg>
+      Add kit
+    </button>
+  </div>
 </div>
 
 <!-- Search + filters. One row on wide screens, wrapping on a phone. -->
@@ -121,6 +134,17 @@
       what you paid and what they are worth now. The totals follow automatically.
     </p>
     <button class="btn-primary mt-4" onclick={() => (showForm = true)}>Add your first kit</button>
+    <p class="mt-3 text-xs text-steel">
+      Bought a haul? You can
+      <button
+        type="button"
+        class="font-semibold text-brick underline"
+        onclick={() => (showImport = true)}
+      >
+        paste a list of set numbers
+      </button>
+      instead.
+    </p>
   </div>
 {:else if visible.length === 0}
   <div class="card mt-5 text-center">
@@ -206,6 +230,7 @@
 {/if}
 
 <KitFormModal open={showForm} kit={null} onclose={() => (showForm = false)} />
+<BulkImportModal open={showImport} onclose={() => (showImport = false)} />
 
 <!-- Shared suggestions, populated from what is already in the collection. -->
 <datalist id="theme-suggestions">

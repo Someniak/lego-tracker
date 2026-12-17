@@ -8,11 +8,9 @@
  *   * `api`      — the route table and the SPA fallback
  *   * `auth`     — password hashing + session tokens
  *   * `session`  — the `CurrentUser` extractor and cookie helpers
- *   * `bricklink` — the optional BrickLink API client (OAuth 1.0a + cache)
- *   * `catalog`  — keyless set lookup: parses the public Brickset page
- *   * `prices`   — the public price sources, and the order they are asked in
+ *   * `integrations` — provider folders, discovery, public scrapers and APIs
  *   * `images`   — permanent image cache (set and part pictures, stored as bytes)
- *   * `partcatalog` — keyless part names: reads Rebrickable's public parts list
+ *   * `repositories` — persistence: every SQL query and row mapping
  *   * `models`   — row + wire types
  *   * `services` — domain logic (kits, copies, parts, stats, accounts)
  *   * `state`    — the pool + configuration
@@ -26,13 +24,11 @@
  */
 pub mod api;
 pub mod auth;
-pub mod bricklink;
-pub mod catalog;
 pub mod error;
 pub mod images;
+pub mod integrations;
 pub mod models;
-pub mod partcatalog;
-pub mod prices;
+pub mod repositories;
 pub mod services;
 pub mod session;
 pub mod state;

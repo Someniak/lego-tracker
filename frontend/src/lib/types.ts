@@ -162,10 +162,6 @@ export type CatalogSet = {
   suggested_theme: string;
   piece_count: number;
   minifig_count: number;
-  distinct_parts: number;
-  category_name: string;
-  /** Always empty for the keyless source: a set page carries no parts list. */
-  parts: CatalogPart[];
   /** True when the answer came from the permanent cache, not the network. */
   from_cache: boolean;
   /** The catalog's launch RRP, offered as a suggestion. Never written over
@@ -179,15 +175,6 @@ export type CatalogSet = {
   image_url: string | null;
   /** When the catalog was last read, for "as of <date>". */
   fetched_at: string;
-};
-
-/** One line of a set's contents. Retained for the optional BrickLink source. */
-export type CatalogPart = {
-  part_number: string;
-  name: string;
-  color: string;
-  quantity: number;
-  kind: string;
 };
 
 /** A part number resolved to its name, from the keyless parts list. */
@@ -207,14 +194,16 @@ export type PartLookup = {
 export type IntroSource = "catalog" | "recorded" | "none";
 
 /**
- * The public page a market figure came from. A stable lowercase string the UI
- * switches on.
+ * A provider-supplied market source id. Dynamic: the backend discovers
+ * providers and sends each provider's own `id()`, so no fixed union is kept.
  */
-export type MarketSource = "brickset" | "brickowl" | "bricklink";
+export type MarketSource = string;
 
 /** One source's own figure for one condition, so a mean can show its workings. */
 export type SourceValue = {
   source: MarketSource;
+  /** Display label supplied by the provider; old cached payloads may omit it. */
+  label?: string;
   cents: number;
 };
 
@@ -253,6 +242,8 @@ export type PriceRow = {
   is_stale: boolean;
   /** False when this set has no cached catalog page at all. */
   has_price: boolean;
+  /** Sources that refused during an explicit refresh of this set. */
+  refused_sources: RefusedSource[];
 };
 
 /** What the collection would fetch at today's prices, in cents. */

@@ -1,0 +1,316 @@
+//! Provider discovery and capability-filtered registry views.
+//!
+//! `discover_providers` collects every provider instance from the provider
+//! folders, ordered by provider priority. The registry views (`catalog`,
+//! `prices`, `parts`) all share that one discovered list and filter it
+//! dynamically by capability flags instead of hard-coding provider names.
+use std::sync::Arc;
+
+use crate::error::{ApiResult, ServiceError};
+use crate::integrations::model::{Quote, SetPage};
+use crate::integrations::traits::Provider;
+
+/// Collect every provider exposed by the discovered provider folders and order
+/// keyed providers ahead of public fallbacks (stable within each priority).
+pub fn discover_providers() -> Vec<Arc<dyn Provider>> {
+    let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+    for (_, folder) in super::provider_folders() {
+        providers.extend(folder);
+    }
+    sort_providers(&mut providers);
+    providers
+}
+
+fn sort_providers(providers: &mut [Arc<dyn Provider>]) {
+    providers.sort_by_key(|provider| provider.priority());
+}
+
+/// Ordered catalog providers. The first configured provider that answers wins;
+/// a failed provider falls through to the next one.
+#[derive(Clone)]
+pub struct CatalogRegistry {
+    providers: Arc<Vec<Arc<dyn Provider>>>,
+}
+
+impl CatalogRegistry {
+    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
+        sort_providers(&mut providers);
+        Self {
+            providers: Arc::new(providers),
+        }
+    }
+
+    fn from_shared(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
+        Self { providers }
+    }
+
+    pub fn empty() -> Self {
+        Self::new(Vec::new())
+    }
+
+    pub fn providers(&self) -> &[Arc<dyn Provider>] {
+        &self.providers
+    }
+
+    /// The first configured catalog provider's human label, for `/api/catalog/status`.
+    pub fn source_label(&self) -> &'static str {
+        self.providers
+            .iter()
+            .find(|p| p.configured() && p.supports_catalog())
+            .map(|p| p.label())
+            .unwrap_or("none")
+    }
+
+    pub fn configured_names(&self) -> Vec<&'static str> {
+        self.providers
+            .iter()
+            .filter(|p| p.configured() && p.supports_catalog())
+            .map(|p| p.id())
+            .collect()
+    }
+}
+
+impl Provider for CatalogRegistry {
+    fn id(&self) -> &'static str {
+        "catalog-registry"
+    }
+
+    fn supports_catalog(&self) -> bool {
+        true
+    }
+
+    fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
+        let mut first_error: Option<ServiceError> = None;
+        let mut not_found: Option<ServiceError> = None;
+
+        for provider in self.providers.iter() {
+            if !provider.configured() || !provider.supports_catalog() {
+                continue;
+            }
+            match provider.fetch_set(normalized_set_number) {
+                Ok(page) => return Ok(page),
+                Err(err) => {
+                    tracing::debug!(
+                        provider = provider.id(),
+                        code = err.code(),
+                        "catalog provider did not answer"
+                    );
+                    if err.code() == "set_not_found" {
+                        not_found.get_or_insert(err);
+                    } else {
+                        first_error.get_or_insert(err);
+                    }
+                }
+            }
+        }
+
+        if let Some(err) = first_error {
+            return Err(err);
+        }
+        if let Some(err) = not_found {
+            return Err(err);
+        }
+        Err(ServiceError::domain(
+            "catalog_unavailable",
+            "No catalog provider is configured.",
+            axum::http::StatusCode::BAD_GATEWAY,
+        ))
+    }
+}
+
+/// Ordered price providers. Every configured provider is asked; the pricing
+/// service combines their quotes into a mean with provenance.
+#[derive(Clone)]
+pub struct PriceRegistry {
+    providers: Arc<Vec<Arc<dyn Provider>>>,
+}
+
+impl PriceRegistry {
+    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
+        sort_providers(&mut providers);
+        Self {
+            providers: Arc::new(providers),
+        }
+    }
+
+    fn from_shared(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
+        Self { providers }
+    }
+
+    pub fn providers(&self) -> &[Arc<dyn Provider>] {
+        &self.providers
+    }
+
+    /// The configured price provider ids in ask order, for boot logs.
+    pub fn configured_names(&self) -> Vec<&'static str> {
+        self.providers
+            .iter()
+            .filter(|p| p.configured() && p.supports_prices())
+            .map(|p| p.id())
+            .collect()
+    }
+
+    /// Ask one source by its provider id. Split out so callers that need
+    /// per-source refusal reporting can observe each failure separately.
+    pub fn ask_one(&self, source: &str, set_number: &str, name: &str) -> ApiResult<Quote> {
+        let normalized =
+            crate::integrations::model::normalize_set_number(set_number).ok_or_else(|| {
+                ServiceError::bad_request(
+                    "invalid_set_number",
+                    "A set number is letters and digits, like 10305.",
+                )
+            })?;
+        let provider = self
+            .providers
+            .iter()
+            .find(|p| p.configured() && p.supports_prices() && p.id() == source)
+            .ok_or_else(|| {
+                ServiceError::domain(
+                    "price_unavailable",
+                    "That price source is not configured.",
+                    axum::http::StatusCode::BAD_GATEWAY,
+                )
+            })?;
+        provider.fetch_quote(&normalized, name)
+    }
+
+    /// Ask every configured source and return the mean of the figures found.
+    pub fn quote(&self, set_number: &str, name: &str) -> ApiResult<Quote> {
+        let normalized =
+            crate::integrations::model::normalize_set_number(set_number).ok_or_else(|| {
+                ServiceError::bad_request(
+                    "invalid_set_number",
+                    "A set number is letters and digits, like 10305.",
+                )
+            })?;
+
+        let mut first_error: Option<ServiceError> = None;
+        let mut answered = 0usize;
+        let mut combined = Quote::default();
+
+        for provider in self
+            .providers
+            .iter()
+            .filter(|p| p.configured() && p.supports_prices())
+        {
+            match provider.fetch_quote(&normalized, name) {
+                Ok(quote) => {
+                    answered += 1;
+                    combined.absorb(quote);
+                }
+                Err(err) => {
+                    tracing::debug!(
+                        source = provider.id(),
+                        %normalized,
+                        code = err.code(),
+                        "price source did not answer"
+                    );
+                    if first_error.is_none() {
+                        first_error = Some(err);
+                    }
+                }
+            }
+        }
+
+        if answered == 0 {
+            return Err(first_error.unwrap_or_else(|| {
+                ServiceError::domain(
+                    "price_unavailable",
+                    "No price source could be read for that set.",
+                    axum::http::StatusCode::BAD_GATEWAY,
+                )
+            }));
+        }
+        Ok(combined)
+    }
+}
+
+/// Ordered keyed part providers. The keyless CSV remains the fallback in
+/// `services::partcatalog` when none is configured or all fail transiently.
+#[derive(Clone)]
+pub struct PartRegistry {
+    providers: Arc<Vec<Arc<dyn Provider>>>,
+}
+
+impl PartRegistry {
+    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
+        sort_providers(&mut providers);
+        Self {
+            providers: Arc::new(providers),
+        }
+    }
+
+    fn from_shared(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
+        Self { providers }
+    }
+
+    pub fn empty() -> Self {
+        Self::new(Vec::new())
+    }
+
+    pub fn first_configured(&self) -> Option<Arc<dyn Provider>> {
+        self.providers
+            .iter()
+            .find(|p| p.configured() && p.supports_parts())
+            .cloned()
+    }
+
+    /// The configured keyless parts-list provider used as the CSV fallback.
+    pub fn part_list_provider(&self) -> Option<Arc<dyn Provider>> {
+        self.providers
+            .iter()
+            .find(|p| p.configured() && p.supports_part_list())
+            .cloned()
+    }
+
+    pub fn configured_names(&self) -> Vec<&'static str> {
+        self.providers
+            .iter()
+            .filter(|p| p.configured() && p.supports_parts())
+            .map(|p| p.id())
+            .collect()
+    }
+}
+
+/// Every provider the app can use, discovered from the provider folders and
+/// exposed through capability-filtered views.
+#[derive(Clone)]
+pub struct Registry {
+    providers: Arc<Vec<Arc<dyn Provider>>>,
+    catalog: CatalogRegistry,
+    prices: PriceRegistry,
+    parts: PartRegistry,
+}
+
+impl Registry {
+    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
+        sort_providers(&mut providers);
+        let shared = Arc::new(providers);
+        Self {
+            providers: shared.clone(),
+            catalog: CatalogRegistry::from_shared(shared.clone()),
+            prices: PriceRegistry::from_shared(shared.clone()),
+            parts: PartRegistry::from_shared(shared),
+        }
+    }
+
+    pub fn from_env() -> Self {
+        Self::new(discover_providers())
+    }
+
+    pub fn all_providers(&self) -> Arc<Vec<Arc<dyn Provider>>> {
+        self.providers.clone()
+    }
+
+    pub fn catalog(&self) -> &CatalogRegistry {
+        &self.catalog
+    }
+
+    pub fn prices(&self) -> &PriceRegistry {
+        &self.prices
+    }
+
+    pub fn parts(&self) -> &PartRegistry {
+        &self.parts
+    }
+}

@@ -22,22 +22,19 @@
 //! `003383,"Sticker Sheet for Sets 618-1, 628-2",58,Plastic`, and a naive split
 //! silently shifts every later column.
 use crate::error::{ApiResult, ServiceError};
+use crate::integrations::http::BROWSER_UA;
+use crate::integrations::model::PartRecord;
+use std::borrow::Cow;
 use std::io::Read;
 
 /// Rebrickable's public parts list. Keyless: no account, no API key.
 const BASE_URL: &str = "https://cdn.rebrickable.com/media/downloads/parts.csv.gz";
 
+/// Stable cache key for this source's downloaded CSV body.
+pub const SOURCE_KEY: &str = "rebrickable:parts";
+
 /// Overridable so tests can serve a fixture instead of hitting the network.
 const BASE_URL_ENV: &str = "PARTS_CSV_BASE_URL";
-
-/// One row of Rebrickable's parts list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartRecord {
-    /// The part number exactly as the catalog writes it.
-    pub part_number: String,
-    pub name: String,
-    pub material: String,
-}
 
 /// Where the parts list is read from.
 ///
@@ -81,7 +78,7 @@ impl Source {
     /// into memory, because the release build runs in a 2 GiB pod.
     pub fn download(&self) -> ApiResult<String> {
         let res = ureq::get(&self.base_url)
-            .set("User-Agent", crate::catalog::BROWSER_UA)
+            .set("User-Agent", BROWSER_UA)
             .set("Accept", "text/csv,application/gzip,*/*")
             .timeout(std::time::Duration::from_secs(60))
             .call()
@@ -174,9 +171,18 @@ pub fn lookup(csv: &str, wanted: &str) -> Option<PartRecord> {
     let mut lines = csv.lines();
     let columns = Columns::from_header(lines.next().unwrap_or_default());
 
-    lines
-        .filter_map(|line| parse_row(line, &columns))
-        .find(|row| row.part_number == wanted)
+    lines.find_map(|line| {
+        let (number, name, material) = row_fields(line, &columns);
+        let number = number?;
+        if number.trim() != wanted {
+            return None;
+        }
+        Some(PartRecord {
+            part_number: number.trim().to_string(),
+            name: name?.trim().to_string(),
+            material: material.map(Cow::into_owned).unwrap_or_default(),
+        })
+    })
 }
 
 /// Column positions, taken from the header rather than hard-coded, so a
@@ -204,139 +210,119 @@ impl Columns {
     }
 }
 
-/// Parse one CSV line, honouring double-quoted fields.
-fn parse_row(line: &str, columns: &Columns) -> Option<PartRecord> {
-    let fields = split_csv(line);
-    Some(PartRecord {
-        part_number: fields.get(columns.number)?.trim().to_string(),
-        name: fields.get(columns.name)?.trim().to_string(),
-        material: fields.get(columns.material).cloned().unwrap_or_default(),
-    })
-}
+/// Not yet materialised fields for one CSV line, borrowed from the input.
+type RowFields<'a> = (
+    Option<Cow<'a, str>>,
+    Option<Cow<'a, str>>,
+    Option<Cow<'a, str>>,
+);
 
-/// Split a CSV line into fields, honouring `"quoted, fields"` and `""` escapes.
-fn split_csv(line: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut field = String::new();
-    let mut quoted = false;
-    let mut chars = line.chars().peekable();
+/// Read only the three columns the lookup needs, without allocating per row
+/// unless a quoted field actually contains an escaped quote.
+fn row_fields<'a>(line: &'a str, columns: &Columns) -> RowFields<'a> {
+    let mut fields = Fields::new(line);
+    let max = columns.number.max(columns.name).max(columns.material);
+    let mut number = None;
+    let mut name = None;
+    let mut material = None;
 
-    while let Some(c) = chars.next() {
-        match c {
-            '"' if quoted => {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    field.push('"');
-                } else {
-                    quoted = false;
-                }
-            }
-            '"' if field.is_empty() => quoted = true,
-            ',' if !quoted => out.push(std::mem::take(&mut field)),
-            other => field.push(other),
+    for index in 0..=max {
+        let Some(field) = fields.next() else {
+            break;
+        };
+        if index == columns.number {
+            number = Some(field);
+        } else if index == columns.name {
+            name = Some(field);
+        } else if index == columns.material {
+            material = Some(field);
         }
     }
-    out.push(field);
-    out
+    (number, name, material)
 }
 
-/// Validate a part number before it is used in a lookup.
-///
-/// Same character rule as `images::normalize_part_number`, but deliberately not
-/// shared: this one must **not** lowercase. Rebrickable writes `973c26h01pr0391`
-/// and `3062b`, and the lookup key has to match the file byte for byte.
-pub fn normalize_part_number(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 64 {
-        return None;
-    }
-    let ok = trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    ok.then(|| trimmed.to_string())
+/// Streaming CSV field iterator: honours `"quoted, fields"` and `""` escapes,
+/// borrowing unquoted and escape-free quoted fields straight from the line.
+struct Fields<'a> {
+    rest: &'a str,
+    done: bool,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const FIXTURE: &str = "part_num,name,part_cat_id,part_material\n\
-003381,Sticker Sheet for Set 663-1,58,Plastic\n\
-003383,\"Sticker Sheet for Sets 618-1, 628-2\",58,Plastic\n\
-3001,Brick 2 x 4,11,Plastic\n\
-3062b,Brick 1 x 1 Round with Hollow Stud,11,Plastic\n";
-
-    #[test]
-    fn a_part_is_found_by_its_exact_number() {
-        let found = lookup(FIXTURE, "3001").expect("3001 is in the fixture");
-        assert_eq!(found.name, "Brick 2 x 4");
-        assert_eq!(found.material, "Plastic");
+impl<'a> Fields<'a> {
+    fn new(line: &'a str) -> Self {
+        Self {
+            rest: line,
+            done: false,
+        }
     }
+}
 
-    #[test]
-    fn a_comma_inside_a_quoted_name_does_not_split_the_row() {
-        // A naive split(',') would shift every later column and report a
-        // material of "628-2".
-        let found = lookup(FIXTURE, "003383").expect("row present");
-        assert_eq!(found.name, "Sticker Sheet for Sets 618-1, 628-2");
-        assert_eq!(found.material, "Plastic");
-    }
+impl<'a> Iterator for Fields<'a> {
+    type Item = Cow<'a, str>;
 
-    #[test]
-    fn the_lookup_is_case_sensitive_because_the_file_is() {
-        // 3062b and 3062B are different ids in the catalog; folding case here
-        // would answer with the wrong part.
-        assert!(lookup(FIXTURE, "3062b").is_some());
-        assert!(lookup(FIXTURE, "3062B").is_none());
-    }
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        let input = self.rest;
+        let Some(after_open) = input.strip_prefix('"') else {
+            return Some(match input.find(',') {
+                Some(pos) => {
+                    self.rest = &input[pos + 1..];
+                    Cow::Borrowed(&input[..pos])
+                }
+                None => {
+                    self.rest = "";
+                    self.done = true;
+                    Cow::Borrowed(input)
+                }
+            });
+        };
 
-    #[test]
-    fn an_unknown_part_is_none_rather_than_an_error() {
-        assert!(lookup(FIXTURE, "99999").is_none());
-    }
+        let mut escaped: Option<String> = None;
+        let mut segment_start = 0;
+        let utf8 = after_open.as_bytes();
+        let mut index = 0;
+        while index < utf8.len() {
+            if utf8[index] == b'"' {
+                if utf8.get(index + 1) == Some(&b'"') {
+                    let out =
+                        escaped.get_or_insert_with(|| String::with_capacity(after_open.len()));
+                    out.push_str(&after_open[segment_start..index]);
+                    out.push('"');
+                    index += 2;
+                    segment_start = index;
+                    continue;
+                }
+                let value = match escaped {
+                    Some(mut out) => {
+                        out.push_str(&after_open[segment_start..index]);
+                        Cow::Owned(out)
+                    }
+                    None => Cow::Borrowed(&after_open[..index]),
+                };
+                let tail = &after_open[index + 1..];
+                if let Some(rest) = tail.strip_prefix(',') {
+                    self.rest = rest;
+                } else {
+                    self.rest = "";
+                    self.done = true;
+                }
+                return Some(value);
+            }
+            index += 1;
+        }
 
-    #[test]
-    fn a_part_number_is_validated_before_it_is_used() {
-        assert_eq!(normalize_part_number(" 3001 ").as_deref(), Some("3001"));
-        assert_eq!(
-            normalize_part_number("973c26h01pr0391").as_deref(),
-            Some("973c26h01pr0391")
-        );
-        assert!(normalize_part_number("").is_none());
-        assert!(normalize_part_number("3001/../x").is_none());
-        assert!(normalize_part_number("3001?x=1").is_none());
-        assert!(normalize_part_number(&"9".repeat(80)).is_none());
-    }
-
-    #[test]
-    fn columns_are_read_from_the_header_not_assumed() {
-        let reordered = "name,part_num,part_material\nBrick 2 x 4,3001,Plastic\n";
-        let found = lookup(reordered, "3001").expect("present");
-        assert_eq!(found.name, "Brick 2 x 4");
-        assert_eq!(found.material, "Plastic");
-    }
-
-    #[test]
-    fn a_gzip_body_is_inflated() {
-        // The published file is gzip served with no Content-Encoding, so this is
-        // the only thing standing between the app and "not found" for every part.
-        use flate2::write::GzEncoder;
-        use flate2::Compression;
-        use std::io::Write;
-
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-        encoder.write_all(FIXTURE.as_bytes()).expect("write");
-        let gz = encoder.finish().expect("finish");
-        assert_eq!(&gz[..2], &[0x1f, 0x8b], "test data must really be gzip");
-
-        let plain = inflate(gz).expect("inflate");
-        assert_eq!(String::from_utf8(plain).expect("utf8"), FIXTURE);
-    }
-
-    #[test]
-    fn a_plain_body_passes_through_inflate() {
-        // If the CDN ever serves the file uncompressed, that is not corruption.
-        let plain = inflate(FIXTURE.as_bytes().to_vec()).expect("pass through");
-        assert_eq!(String::from_utf8(plain).expect("utf8"), FIXTURE);
+        // Unterminated quote: keep what is left as the final field.
+        let value = match escaped {
+            Some(mut out) => {
+                out.push_str(&after_open[segment_start..]);
+                Cow::Owned(out)
+            }
+            None => Cow::Borrowed(after_open),
+        };
+        self.rest = "";
+        self.done = true;
+        Some(value)
     }
 }

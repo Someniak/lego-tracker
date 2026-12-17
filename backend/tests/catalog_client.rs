@@ -7,10 +7,11 @@
 //! missing image is remembered as a miss rather than retried forever.
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use lego_tracker::{catalog, images};
+use lego_tracker::images;
+use lego_tracker::integrations::brickset::public::BricksetPublic;
 
 /// A fake catalog server. `paths` maps a request path to a canned response.
 struct FakeCatalog {
@@ -141,7 +142,7 @@ async fn a_set_is_fetched_once_and_kept_forever() {
     // Point the client at the fake explicitly. Never `std::env::set_var`: these
     // tests run in parallel threads, and a shared variable would let one test's
     // fake server answer another test's request.
-    let source = catalog::Source::new(&fake.base_url);
+    let source = BricksetPublic::new(&fake.base_url);
     let (pool, _dir) = temp_pool().await;
 
     // The bare number must be normalised to `-1`, or the fake would 404.
@@ -161,12 +162,20 @@ async fn a_set_is_fetched_once_and_kept_forever() {
     );
 
     // Now go through the service, which owns the permanent cache.
-    let owner = 1i64;
+    let owner = lego_tracker::models::OwnerId::new(1);
     let first =
         lego_tracker::services::catalog::lookup(&pool, &source, owner, "10305", None, false)
             .await
             .expect("lookup");
     assert!(!first.from_cache, "the first service lookup is live");
+    let (cache_key,): (String,) = sqlx::query_as("SELECT cache_key FROM catalog_cache")
+        .fetch_one(&pool)
+        .await
+        .expect("catalog cache row");
+    assert_eq!(
+        cache_key, "catalog:10305-1",
+        "catalog cache keys must use the provider-neutral prefix"
+    );
 
     let second =
         lego_tracker::services::catalog::lookup(&pool, &source, owner, "10305", None, false)
@@ -193,7 +202,7 @@ async fn a_set_is_fetched_once_and_kept_forever() {
 #[tokio::test]
 async fn the_cache_survives_a_restart() {
     let fake = start_fake(vec![("/10305-1", 200, "text/html", set_page_html())]);
-    let source = catalog::Source::new(&fake.base_url);
+    let source = BricksetPublic::new(&fake.base_url);
 
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("cat.db");
@@ -209,9 +218,16 @@ async fn the_cache_survives_a_restart() {
             .run(&pool)
             .await
             .expect("migrate");
-        lego_tracker::services::catalog::lookup(&pool, &source, 1, "10305", None, false)
-            .await
-            .expect("lookup");
+        lego_tracker::services::catalog::lookup(
+            &pool,
+            &source,
+            lego_tracker::models::OwnerId::new(1),
+            "10305",
+            None,
+            false,
+        )
+        .await
+        .expect("lookup");
         assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
         pool.close().await;
     }
@@ -223,10 +239,16 @@ async fn the_cache_survives_a_restart() {
         let pool = sqlx::SqlitePool::connect_with(opts.create_if_missing(true))
             .await
             .expect("pool");
-        let again =
-            lego_tracker::services::catalog::lookup(&pool, &source, 1, "10305", None, false)
-                .await
-                .expect("lookup after restart");
+        let again = lego_tracker::services::catalog::lookup(
+            &pool,
+            &source,
+            lego_tracker::models::OwnerId::new(1),
+            "10305",
+            None,
+            false,
+        )
+        .await
+        .expect("lookup after restart");
         assert!(again.from_cache);
         assert_eq!(again.piece_count, 4514);
         assert_eq!(
@@ -241,7 +263,7 @@ async fn the_cache_survives_a_restart() {
 #[tokio::test]
 async fn an_unknown_set_is_a_404_not_an_empty_kit() {
     let fake = start_fake(vec![]); // everything 404s
-    let source = catalog::Source::new(&fake.base_url);
+    let source = BricksetPublic::new(&fake.base_url);
 
     let err = source.fetch_set_page("99999").unwrap_err();
     assert_eq!(err.code(), "set_not_found");
@@ -288,6 +310,31 @@ async fn an_image_is_stored_once_and_served_from_sqlite_afterwards() {
         .expect("present");
     assert_eq!(cached.content_type, "image/png");
     assert_eq!(cached.bytes, png);
+}
+
+#[tokio::test]
+async fn a_rate_limited_image_is_not_remembered_as_permanently_missing() {
+    let fake = start_fake(vec![(
+        "/sets/images/10305-1.jpg",
+        429,
+        "text/html",
+        b"slow down".to_vec(),
+    )]);
+    let sources = images::Sources::fixed(&fake.base_url);
+    let (pool, _dir) = temp_pool().await;
+
+    let err = match images::fetch_and_store(&pool, &sources, images::Kind::Set, "10305-1").await {
+        Ok(_) => panic!("a rate-limited CDN is a transient failure"),
+        Err(err) => err,
+    };
+    assert_eq!(err.code(), "image_rate_limited");
+
+    // It must stay unknown, not become a permanent negative cache entry: the
+    // next request should be allowed to try again.
+    let cached = images::read(&pool, images::Kind::Set, "10305-1")
+        .await
+        .expect("read");
+    assert!(cached.is_none(), "no missing row may be written for a 429");
 }
 
 #[tokio::test]

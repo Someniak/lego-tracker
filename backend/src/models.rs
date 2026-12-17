@@ -7,6 +7,40 @@
  */
 use serde::{Deserialize, Serialize};
 
+// ---------------------------------------------------------------- ids
+
+/// The authenticated collector's id, taken from the session.
+///
+/// A bare `i64` can be passed as either an owner or a record id; the newtype
+/// makes the ownership boundary visible in every service and repository call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OwnerId(i64);
+
+impl OwnerId {
+    pub const fn new(value: i64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
+/// A kit row's id, always paired with an [`OwnerId`] when it is used for a
+/// collection query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct KitId(i64);
+
+impl KitId {
+    pub const fn new(value: i64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
 // ---------------------------------------------------------------- auth
 
 #[derive(Debug, Serialize)]

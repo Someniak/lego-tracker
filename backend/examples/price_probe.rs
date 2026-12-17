@@ -14,7 +14,7 @@
 //!
 //! The name matters: BrickOwl's URL is built from it, so a wrong name is a 404
 //! that looks like a broken source.
-use lego_tracker::prices::{SourceId, SourceValue, Sources};
+use lego_tracker::integrations::{Registry, model::SourceValue};
 
 #[tokio::main]
 async fn main() {
@@ -22,9 +22,12 @@ async fn main() {
     let number = args.next().unwrap_or_else(|| "10305".into());
     let name = args.next().unwrap_or_else(|| "Lion Knights' Castle".into());
 
-    let sources = Sources::from_env();
+    let registry = Registry::from_env();
+    let sources = registry.prices();
     println!("set {number} — {name}");
-    println!("brickset: {}\n", sources.brickset_base());
+    let brickset_base = std::env::var("CATALOG_BASE_URL")
+        .unwrap_or_else(|_| "https://brickset.com/sets".to_string());
+    println!("brickset: {brickset_base}\n");
 
     // The aggregate first: what the app would actually show, mean and provenance.
     match sources.quote(&number, &name) {
@@ -40,13 +43,19 @@ async fn main() {
     }
 
     // Then every source on its own, so each contribution to the mean is visible
-    // rather than inferred from the total.
-    for id in [SourceId::Brickset, SourceId::BrickOwl, SourceId::BrickLink] {
+    // rather than inferred from the total. Identities come from discovery, not
+    // from a fixed list.
+    let price_sources: Vec<(&str, &str)> = sources
+        .providers()
+        .iter()
+        .filter(|provider| provider.configured() && provider.supports_prices())
+        .map(|provider| (provider.id(), provider.label()))
+        .collect();
+    for (id, label) in price_sources {
         match sources.ask_one(id, &number, &name) {
             Ok(quote) => {
                 println!(
-                    "{}: sealed={:?} opened={:?} intro={:?} estimate={} listings={:?} market={}",
-                    id.label(),
+                    "{label}: sealed={:?} opened={:?} intro={:?} estimate={} listings={:?} market={}",
                     quote.sealed_cents,
                     quote.opened_cents,
                     quote.intro_cents,
@@ -55,7 +64,7 @@ async fn main() {
                     quote.has_market()
                 );
             }
-            Err(err) => println!("{}: ERR [{}] {}", id.label(), err.code(), err.message()),
+            Err(err) => println!("{label}: ERR [{}] {}", err.code(), err.message()),
         }
     }
 }
@@ -67,7 +76,7 @@ fn workings(values: &[SourceValue]) -> String {
     }
     values
         .iter()
-        .map(|v| format!("{}={}", v.source.label(), v.cents))
+        .map(|v| format!("{}={}", v.label_text(), v.cents))
         .collect::<Vec<_>>()
         .join(" ")
 }

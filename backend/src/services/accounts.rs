@@ -11,6 +11,7 @@ use sqlx::SqlitePool;
 use crate::auth::{hash_password, verify_password};
 use crate::error::{ApiResult, ServiceError};
 use crate::models::{LoginIn, RegisterIn, UserOut};
+use crate::repositories::accounts as repo;
 
 pub const MIN_PASSWORD_LEN: usize = 8;
 
@@ -68,10 +69,7 @@ fn validate_email(email: &str) -> ApiResult<()> {
 }
 
 pub async fn count_users(pool: &SqlitePool) -> ApiResult<i64> {
-    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
-        .fetch_one(pool)
-        .await?;
-    Ok(n)
+    repo::count_users(pool).await
 }
 
 /// Register a collector. Open only while the instance has no accounts: after
@@ -104,17 +102,7 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
     let password = input.password;
     let hash = offload(move || hash_password(&password)).await??;
     let now = Utc::now().to_rfc3339();
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO users (email, name, password_hash, created_at)
-         VALUES (?, ?, ?, ?)
-         RETURNING id",
-    )
-    .bind(&email)
-    .bind(&name)
-    .bind(&hash)
-    .bind(&now)
-    .fetch_one(pool)
-    .await?;
+    let id = repo::insert_user(pool, &email, &name, &hash, &now).await?;
 
     Ok(UserOut { id, email, name })
 }
@@ -124,13 +112,7 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
 /// unauthenticated caller which addresses exist.
 pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOut> {
     let email = normalise_email(&input.email);
-    let row: Option<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, email, name, password_hash FROM users WHERE email = ?")
-            .bind(&email)
-            .fetch_optional(pool)
-            .await?;
-
-    let Some((id, email, name, hash)) = row else {
+    let Some(user) = repo::find_auth_user(pool, &email).await? else {
         // Still run a verification against a dummy hash so a missing account and
         // a wrong password take comparable time. Offloaded like the real one, or
         // this branch would be the fast one and leak which addresses exist.
@@ -142,6 +124,7 @@ pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOu
     };
 
     let password = input.password;
+    let hash = user.password_hash;
     let verified = offload(move || verify_password(&password, &hash)).await?;
     if !verified {
         return Err(ServiceError::Unauthorized(
@@ -149,7 +132,11 @@ pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOu
         ));
     }
 
-    Ok(UserOut { id, email, name })
+    Ok(UserOut {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+    })
 }
 
 /// A hash of a fixed string, used only to spend the same time when the account
@@ -164,31 +151,60 @@ fn dummy_hash() -> &'static str {
     })
 }
 
-/// Create the first account from the environment when the database is empty.
+/// The first account to create from `BOOTSTRAP_*` when the database is empty.
+#[derive(Debug, Clone)]
+pub struct BootstrapCredentials {
+    pub email: String,
+    pub password: String,
+    pub name: String,
+}
+
+impl BootstrapCredentials {
+    /// Read `BOOTSTRAP_EMAIL` + `BOOTSTRAP_PASSWORD` (+ optional
+    /// `BOOTSTRAP_NAME`) from the environment. `None` when bootstrap is not
+    /// configured or either required value is empty.
+    pub fn from_env() -> Option<Self> {
+        let email = std::env::var("BOOTSTRAP_EMAIL").ok()?;
+        let password = std::env::var("BOOTSTRAP_PASSWORD").ok()?;
+        if email.trim().is_empty() || password.is_empty() {
+            return None;
+        }
+        let name = std::env::var("BOOTSTRAP_NAME").unwrap_or_else(|_| "Collector".into());
+        Some(Self {
+            email,
+            password,
+            name,
+        })
+    }
+}
+
+/// Create the first account from explicit credentials when the database is
+/// empty.
 ///
-/// Lets a fresh container come up usable without a sign-up round trip:
-/// `BOOTSTRAP_EMAIL` + `BOOTSTRAP_PASSWORD`. A no-op once any user exists, so a
-/// restart never resurrects a deleted account or resets a changed password.
-pub async fn bootstrap(pool: &SqlitePool) -> ApiResult<()> {
-    let (Ok(email), Ok(password)) = (
-        std::env::var("BOOTSTRAP_EMAIL"),
-        std::env::var("BOOTSTRAP_PASSWORD"),
-    ) else {
+/// Lets a fresh container come up usable without a sign-up round trip. Taking
+/// the values as an argument keeps the rule testable without mutating the
+/// process environment (which races across parallel test threads). A no-op once
+/// any user exists, so a restart never resurrects a deleted account or resets a
+/// changed password.
+pub async fn bootstrap(
+    pool: &SqlitePool,
+    credentials: Option<&BootstrapCredentials>,
+) -> ApiResult<()> {
+    let Some(credentials) = credentials else {
         return Ok(());
     };
-    if email.trim().is_empty() || password.is_empty() {
+    if credentials.email.trim().is_empty() || credentials.password.is_empty() {
         return Ok(());
     }
     if count_users(pool).await? > 0 {
         return Ok(());
     }
-    let name = std::env::var("BOOTSTRAP_NAME").unwrap_or_else(|_| "Collector".into());
     let created = register(
         pool,
         RegisterIn {
-            email,
-            name,
-            password,
+            email: credentials.email.clone(),
+            name: credentials.name.clone(),
+            password: credentials.password.clone(),
         },
     )
     .await?;

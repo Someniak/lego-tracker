@@ -9,7 +9,8 @@
 //! cargo run --example catalog_probe -- 10305
 //! cargo run --example catalog_probe -- 75192 10276 42115
 //! ```
-use lego_tracker::{catalog, images};
+use lego_tracker::images;
+use lego_tracker::integrations::brickset::public::BricksetPublic;
 
 #[tokio::main]
 async fn main() {
@@ -22,7 +23,7 @@ async fn main() {
         }
     };
 
-    let source = catalog::Source::from_env();
+    let source = BricksetPublic::from_env();
     println!("source: {}\n", source.base_url());
 
     for number in numbers {
