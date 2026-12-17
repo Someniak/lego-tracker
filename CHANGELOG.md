@@ -116,6 +116,10 @@ current work sits under **Unreleased**.
   toolchain bumps, pins Actions to full SHAs and never automerges.
 - **Form controls** — numeric count inputs hide platform spinner arrows and
   selects use one consistent chevron.
+- **Provider discovery and cache cleanup** — discover provider folders at build
+  time, carry provider-supplied ids and labels through price provenance and the
+  UI, drop legacy module aliases, and remove the unused BrickLink client and
+  always-empty catalog fields.
 
 ### Fixed
 
