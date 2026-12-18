@@ -88,15 +88,24 @@ collection grid/list and the kit page. Two rules:
 
 ## The price tool
 
-`src/routes/Prices.svelte` is the **Prices** screen and `src/lib/pricing.ts` holds
-the rules it uses. Six things there are deliberate:
+`components/PriceModal.svelte` is the **Current prices** popup, opened from the
+Collection **Actions** menu (there is no standalone Prices route/tab), and
+`src/lib/pricing.ts` holds the rules it uses. Things there are deliberate:
 
 - **Opening it must never spend a request.** `GET /api/pricing` answers from the
-  price cache; the screen only calls the two POSTs when the user presses a
-  button. Do not add an on-mount rescan.
+  price cache; the popup only calls the two POSTs when the user presses a button.
+  Do not add an on-open rescan; the **Update prices** action is the explicit
+  opt-in that opens it with `autostart`.
 - **A full rescan gets its own timeout.** `api.post` aborts at 30 s, which is right
   for a page read and wrong for one fetch per set. Use `requestWithTimeout`
   (2 minutes) for `/pricing/refresh`, or the button strands mid-run.
+- **Scan progress is live, not simulated.** While the full rescan POST is in
+  flight, poll `GET /api/pricing/refresh-status` (~600 ms) for the owner-scoped
+  `running/total/completed/refreshed/unpriced/failed/current_set` counts. Show
+  an indeterminate bar while preparing and a determinate one once `total > 0`,
+  name the current set and counts, keep the modal open while running, and cancel
+  the poll timer on completion. Refresh the stores after a scan because rescan
+  data feeds collection worth.
 - **A missing price is `null`, never 0.** Render `—` and let `estimateCaption` say
   how many sets the estimate covers. A zero would read as "worthless".
 - **Every price names its source, per condition.** Use `sourceList(row.sealed_sources)` / `sourceList(row.opened_sources)`; never hard-code a source name or label table. Each `SourceValue` carries the provider-supplied dynamic id and display label, and sealed/opened are averaged over different sets of sources, so a single label for both would be wrong. `meanWorkings` produces the per-source figures for a title attribute.
@@ -110,7 +119,8 @@ the rules it uses. Six things there are deliberate:
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).
-- A component test (there is one, `components/BulkImportModal.test.ts`) needs
+- A component test (`components/PriceModal.test.ts`,
+  `components/BulkImportModal.test.ts`, `routes/Collection.test.ts`) needs
   two things the unit tests never did: `svelte` resolved to its browser build —
   `vitest.config.ts` sets `resolve.conditions: ["browser"]`, without which
   `mount()` reports "not available on the server" — and a `window.matchMedia`

@@ -106,4 +106,23 @@ describe("collection list view", () => {
     expect(localStorage.getItem("lego-collection-view")).toBe("grid");
     expect(target.querySelector("ul")).toBeNull();
   });
+
+  it("keeps price actions in the Actions menu", () => {
+    mountCollection();
+    const actions = target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    expect(actions).not.toBeNull();
+    expect(actions!.getAttribute("aria-expanded")).toBe("false");
+
+    actions!.click();
+    flushSync();
+    expect(actions!.getAttribute("aria-expanded")).toBe("true");
+    const menu = target.querySelector('[role="menu"]');
+    expect(menu).not.toBeNull();
+    expect(menu!.textContent).toContain("View current prices");
+    expect(menu!.textContent).toContain("Update prices");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    flushSync();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+  });
 });

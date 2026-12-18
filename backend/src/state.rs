@@ -1,9 +1,9 @@
-use std::collections::HashMap;
 /** Application state: the SQLite pool + cookie-session configuration.
  *
  * One `AppState` is cloned into every handler (it is `Arc`-backed internally),
  * so nothing reaches for a global.
  */
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::str::FromStr;

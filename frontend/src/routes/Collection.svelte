@@ -5,6 +5,7 @@
   import { conditionClasses, conditionLabel, filterKits } from "../lib/collection";
   import KitFormModal from "../components/KitFormModal.svelte";
   import BulkImportModal from "../components/BulkImportModal.svelte";
+  import PriceModal from "../components/PriceModal.svelte";
   import SetThumb from "../components/SetThumb.svelte";
 
   // The home screen: every kit you own, searchable and sortable. Filtering runs
@@ -26,6 +27,12 @@
   let view = $state<ViewMode>(savedView());
   let showForm = $state(false);
   let showImport = $state(false);
+  let actionsOpen = $state(false);
+  let actionsWrap = $state<HTMLDivElement>();
+  let priceDialog = $state<{ open: boolean; autostart: boolean }>({
+    open: false,
+    autostart: false,
+  });
 
   const visible = $derived(filterKits($kits, { search, theme, sort }));
   const hasFilters = $derived(search.trim() !== "" || theme !== "");
@@ -39,7 +46,28 @@
       // Private mode / storage disabled: the toggle still works for this visit.
     }
   }
+
+  function openPrices(startScan: boolean) {
+    actionsOpen = false;
+    priceDialog = { open: true, autostart: startScan };
+  }
+
+  function closePrices() {
+    priceDialog = { open: false, autostart: false };
+  }
+
+  function onWindowClick(event: MouseEvent) {
+    if (actionsOpen && actionsWrap && !actionsWrap.contains(event.target as Node)) {
+      actionsOpen = false;
+    }
+  }
+
+  function onWindowKey(event: KeyboardEvent) {
+    if (actionsOpen && event.key === "Escape") actionsOpen = false;
+  }
 </script>
+
+<svelte:window onclick={onWindowClick} onkeydown={onWindowKey} />
 
 <div class="flex flex-wrap items-end justify-between gap-3">
   <div>
@@ -70,6 +98,94 @@
       </svg>
       Add kit
     </button>
+
+    <!-- Collection-level actions that do not deserve their own nav section. -->
+    <div class="relative" bind:this={actionsWrap}>
+      <button
+        type="button"
+        class="btn-ghost"
+        aria-haspopup="menu"
+        aria-expanded={actionsOpen}
+        onclick={() => (actionsOpen = !actionsOpen)}
+      >
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="12" r="1.5" />
+          <circle cx="12" cy="12" r="1.5" />
+          <circle cx="19" cy="12" r="1.5" />
+        </svg>
+        Actions
+        <svg
+          viewBox="0 0 24 24"
+          class="h-3.5 w-3.5 transition-transform {actionsOpen ? 'rotate-180' : ''}"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+
+      {#if actionsOpen}
+        <div
+          class="absolute right-0 z-30 mt-2 w-72 rounded-stud border-2 border-plate bg-white p-1.5 shadow-crisp"
+          role="menu"
+          aria-label="Collection actions"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            class="flex w-full items-start gap-3 rounded-stud px-2.5 py-2 text-left transition hover:bg-stud/70"
+            onclick={() => openPrices(false)}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              class="mt-0.5 h-4 w-4 shrink-0 text-brick"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="M20 12 12 20 4 12V4h8l8 8Z" stroke-linejoin="round" />
+              <circle cx="9" cy="9" r="1.25" />
+            </svg>
+            <span class="min-w-0">
+              <span class="block text-sm font-semibold text-night">View current prices</span>
+              <span class="mt-0.5 block text-xs text-steel">
+                Sealed and opened values, with their sources
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            class="flex w-full items-start gap-3 rounded-stud px-2.5 py-2 text-left transition hover:bg-stud/70 disabled:pointer-events-none disabled:opacity-50"
+            disabled={$kits.length === 0}
+            title={$kits.length === 0 ? "Add a kit first" : undefined}
+            onclick={() => openPrices(true)}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              class="mt-0.5 h-4 w-4 shrink-0 text-brick"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
+              <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="min-w-0">
+              <span class="block text-sm font-semibold text-night">Update prices</span>
+              <span class="mt-0.5 block text-xs text-steel">
+                Rescan every set and watch the progress
+              </span>
+            </span>
+          </button>
+        </div>
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -398,6 +514,7 @@
 
 <KitFormModal open={showForm} kit={null} onclose={() => (showForm = false)} />
 <BulkImportModal open={showImport} onclose={() => (showImport = false)} />
+<PriceModal open={priceDialog.open} autostart={priceDialog.autostart} onclose={closePrices} />
 
 <!-- Shared suggestions, populated from what is already in the collection. -->
 <datalist id="theme-suggestions">

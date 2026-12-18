@@ -212,9 +212,19 @@ sealed and opened, against what LEGO asked for it at launch?
         │
         └─ PriceList { rows, sources, totals, stale_after_days }
 
+  GET /api/pricing/refresh-status       ← owner's live full-scan progress, 0 requests
   POST /api/pricing/{set}/refresh       ← 1 request per source tried, set must be owned
   POST /api/pricing/refresh             ← 1 per owned set, sequential, 400 ms apart
 ```
+
+The UI is a popup opened from the Collection **Actions** menu, not a separate
+navigation destination: **View current prices** opens it; **Update prices** opens
+it and starts the full scan. While that scan runs, the popup polls
+`refresh-status` for a determinate progress bar (or an indeterminate preparing
+state), the current set and the refreshed/unpriced/failed counts, then renders
+the final report. The status is read from the same per-owner `RescanGuard` permit
+that holds the one-per-owner lock, so it is owner-scoped and disappears when the
+permit drops.
 
 | Column | Where it comes from |
 | --- | --- |
@@ -278,7 +288,7 @@ Five decisions are deliberate:
 | **Reading spends no request** | The table is answered entirely from `price_cache`. A screen that cost sixty requests per visit would be a scraper with a UI, and it would stop working offline. |
 | **The price cache is separate from the catalog cache** | `catalog_cache` holds a `SetPage` — what a set *is*. A quote is a different fact with different provenance and a different lifetime. One table would let a rescan overwrite the RRP the kit form relies on, and let one source's figure masquerade as another's. |
 | **A rescan is scoped to a set you own** | Otherwise `POST /pricing/{anything}/refresh` is an open proxy for hammering the sources, and the cache is keyed by set number rather than by owner — so serving another collector's row would leak a write path, not just a read. |
-| **A full rescan is sequential, gap-padded and one-per-owner** | 400 ms between sets and 250 ms between sources is roughly a person clicking. A parallel burst is how a free public page starts answering 429 to everybody; `state::RescanGuard` refuses a concurrent run for the same owner with `409 rescan_in_progress`. |
+| **A full rescan is sequential, gap-padded and one-per-owner** | 400 ms between sets and 250 ms between sources is roughly a person clicking. A parallel burst is how a free public page starts answering 429 to everybody; `state::RescanGuard` refuses a concurrent run for the same owner with `409 rescan_in_progress`, and its permit also carries live, owner-scoped progress for the popup. |
 | **A failed set does not abort the run** | Three named failures out of sixty is a complete answer; an aborted run at set 3 leaves no record of where it stopped. The report carries the set number, the stable code and the message. |
 | **A set with no figure is not a refreshed set** | `refreshed` counts sets that now carry a market figure; a page that was read but had no price is counted in `unpriced`. Reporting the second as the first is how a screen claims a total the rows below it do not support. |
 
@@ -438,7 +448,8 @@ whichever happens first.
 ## Frontend
 
 No router library — `src/lib/router.ts` is 40 lines over `history` +
-`popstate`, which is all four screens need. Data lives in `src/lib/stores.ts`:
+`popstate`, which is all the screens need. Prices are a `PriceModal` popup opened
+from the Collection **Actions** menu, not a route. Data lives in `src/lib/stores.ts`:
 mutations call `refresh()` rather than patching in place, because the totals are
 the backend's answer and recomputing them client-side is how the two views drift
 apart.

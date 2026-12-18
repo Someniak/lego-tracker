@@ -6,8 +6,15 @@
  * without a DOM. Money stays integer cents throughout; formatting happens in the
  * component, at the edge.
  */
-import { euro } from "./format";
-import type { PriceRow, PriceTotals, RefusedSource, RescanReport, SourceValue } from "./types";
+import { count, euro } from "./format";
+import type {
+  PriceRow,
+  PriceTotals,
+  RefusedSource,
+  RescanReport,
+  RescanStatus,
+  SourceValue,
+} from "./types";
 
 /**
  * How a source is named on screen.
@@ -86,6 +93,20 @@ export function rescanSummary(report: RescanReport): string {
   if (report.unpriced > 0) parts.push(`${report.unpriced} had no price`);
   if (report.failed.length > 0) parts.push(`${report.failed.length} failed`);
   return `${parts.join(" · ")}.`;
+}
+
+/** A determinate percentage for the live scan bar, or null while preparing. */
+export function scanProgressPct(status: RescanStatus | null): number | null {
+  if (!status || !status.running || status.total <= 0) return null;
+  return Math.min(100, Math.max(0, Math.round((status.completed / status.total) * 100)));
+}
+
+/** One live-status line for the price update, naming the current set when known. */
+export function scanStatusLabel(status: RescanStatus | null): string {
+  if (!status || !status.running) return "Preparing price update…";
+  if (status.total <= 0) return "Preparing price update…";
+  const base = `Scanning ${count(status.completed)} of ${count(status.total)} sets`;
+  return status.current_set ? `${base} · ${status.current_set}` : `${base}…`;
 }
 
 /**

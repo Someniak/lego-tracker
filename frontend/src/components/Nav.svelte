@@ -3,14 +3,14 @@
   import { link, path } from "../lib/router";
 
   // Primary navigation. The collection screen is the home; the dashboard is the
-  // worth/pieces view; parts is the bulk inventory.
+  // worth/pieces view; parts is the bulk inventory. Prices live in the
+  // Collection actions menu as a popup, not a separate destination.
   //
   // Labels are literal rather than i18n keys: the app is English-only, and a
   // translation layer nobody uses is one more thing to keep in sync.
   const links = [
     { href: "/", label: "Collection" },
     { href: "/dashboard", label: "Dashboard" },
-    { href: "/prices", label: "Prices" },
     { href: "/parts", label: "Loose parts" },
   ] as const;
 
@@ -19,11 +19,9 @@
   const activeHref = $derived(
     $path === "/dashboard" || $path.startsWith("/dashboard")
       ? "/dashboard"
-      : $path === "/prices" || $path.startsWith("/prices")
-        ? "/prices"
-        : $path === "/parts" || $path.startsWith("/parts")
-          ? "/parts"
-          : "/",
+      : $path === "/parts" || $path.startsWith("/parts")
+        ? "/parts"
+        : "/",
   );
 </script>
 

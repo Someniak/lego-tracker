@@ -1,10 +1,12 @@
-# The Prices screen, in pictures
+# The current prices popup, in pictures
 
 Screenshots of the price estimator, taken against the live public sources with a
-small seeded collection (eight sets, one sealed and one complete box each). They
-exist because the numbers on this screen are only trustworthy if you can see what
-they are made of — and because "the price is the mean of every source" is easier
-to check against a picture than against a paragraph.
+small seeded collection (eight sets, one sealed and one complete box each). The
+popup opens from Collection → **Actions** → **View current prices**, or **Update
+prices** starts a scan from the same menu. These pictures exist because the
+numbers it shows are only trustworthy if you can see what they are made of — and
+because "the price is the mean of every source" is easier to check against a
+picture than against a paragraph.
 
 Set the scene: **7 of 8 sets carry a price.** The eighth is a retired set whose
 Brickset page publishes an RRP but no market block at all, so it reads as "no
@@ -82,7 +84,7 @@ a browser to get past it; the refusal is reported instead. See
 
 ## On a phone
 
-![The Prices screen at phone width: the three headline cards stacked](screenshots/prices-phone.png)
+![The current prices popup at phone width: the three headline cards stacked](screenshots/prices-phone.png)
 
 The three headline cards stack, still carrying their own movement.
 

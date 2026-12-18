@@ -66,18 +66,22 @@ current work sits under **Unreleased**.
   app’s own origin. All 273 Rebrickable colours resolve, `grey`/`gray` are
   treated as the same spelling, and unknown or renderless colours fall back to
   the neutral render instead of guessing a colour.
-- **Current prices** — the Prices screen shows introduction, sealed and opened
-  values per set plus three headline figures (sealed today, opened today and
-  sealed + opened), each with its own gain and percentage against the same
-  boxes’ introduction price. Brickset, BrickOwl and BrickLink are all asked and
-  the shown price is the mean of the figures they provide; introduction is never
-  averaged, and each figure names the sources behind it.
-- **Price cache, provenance and rescans** — opening the Prices screen spends no
-  requests and works offline. Missing prices read as “no price”, never €0; quotes
-  older than 30 days are still shown but flagged stale. A row rescan and
-  **Rescan all** are explicit actions; a full rescan is sequential with pauses
-  and has a two-minute timeout. Results keep `refreshed`, `unpriced`, `failed`
-  and `refused` separate so a blocked source visibly narrows the mean.
+- **Current prices** — the Current prices popup (Collection → **Actions** →
+  **View current prices**) shows introduction, sealed and opened values per set
+  plus three headline figures (sealed today, opened today and sealed + opened),
+  each with its own gain and percentage against the same boxes’ introduction
+  price. Brickset, BrickOwl and BrickLink are all asked and the shown price is
+  the mean of the figures they provide; introduction is never averaged, and each
+  figure names the sources behind it.
+- **Price cache, provenance and rescans** — opening the popup spends no requests
+  and works offline. Missing prices read as “no price”, never €0; quotes older
+  than 30 days are still shown but flagged stale. A row rescan and **Update
+  prices** (also in the Actions menu) are explicit actions; a full rescan is
+  sequential with pauses and has a two-minute timeout. While it runs the popup
+  shows live progress from `/api/pricing/refresh-status` (progress bar, completed
+  and total sets, current set, refreshed/no-price/failed counts), then the final
+  report. Results keep `refreshed`, `unpriced`, `failed` and `refused` separate
+  so a blocked source visibly narrows the mean.
 - **Pasted list import** — paste set numbers separated by commas, semicolons,
   spaces or newlines. The preview splits the list, normalises variants, flags
   repeats, invalid entries and sets you already own before spending a lookup,
@@ -93,6 +97,11 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Prices moved into a Collection action menu** — removed the standalone Prices
+  navigation tab/route. Collection → **Actions** now opens the prices popup or
+  starts **Update prices** with a visual scan status, and the new owner-scoped
+  `/api/pricing/refresh-status` endpoint reports real progress while a full
+  rescan is running.
 - **Modular backend** — split the API into per-resource handler modules, pricing
   into models/rules/store/list/refresh, images into cache/sources/colours,
   catalog and prices into parser/source modules, kept every `mod.rs` as a thin

@@ -226,7 +226,17 @@ curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/refresh
 #  "failed":[{"set_number":"75192","code":"price_not_found",
 #             "message":"That set is not on this price source."}],
 #  "refused":[{"id":"brickowl","label":"BrickOwl","sets":61}]}
+
+# live progress of the caller's running full rescan (the popup polls this)
+curl -s -b cookies.txt http://localhost:5001/api/pricing/refresh-status
+# {"running":true,"total":61,"completed":12,"refreshed":10,"unpriced":1,
+#  "failed":1,"current_set":"10305"}
 ```
+
+`refresh-status` is owner-scoped and costs no request. When no scan is running
+for that owner it answers `{"running":false,"total":0,"completed":0,"refreshed":0,
+"unpriced":0,"failed":0,"current_set":null}`; after completion, errors or drop the
+permit's progress is removed.
 
 The counts mean different things and are reported separately, because collapsing
 them is how a screen claims a total its rows do not support:

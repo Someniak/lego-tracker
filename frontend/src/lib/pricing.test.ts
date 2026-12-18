@@ -12,11 +12,13 @@ import {
   priceDeltaPct,
   refusedLine,
   rescanSummary,
+  scanProgressPct,
+  scanStatusLabel,
   signedPct,
   sortPrices,
   sourceList,
 } from "./pricing";
-import type { PriceRow, PriceTotals, RescanReport } from "./types";
+import type { PriceRow, PriceTotals, RescanReport, RescanStatus } from "./types";
 
 function row(over: Partial<PriceRow> = {}): PriceRow {
   return {
@@ -301,6 +303,33 @@ describe("rescanSummary", () => {
 
   it("reads as one set when there is only one", () => {
     expect(rescanSummary(report())).toBe("Rescanned 1 of 1 set.");
+  });
+});
+
+describe("scan progress helpers", () => {
+  const status = (over: Partial<RescanStatus> = {}): RescanStatus => ({
+    running: true,
+    total: 27,
+    completed: 5,
+    refreshed: 3,
+    unpriced: 1,
+    failed: 1,
+    current_set: "75192",
+    ...over,
+  });
+
+  it("is indeterminate while preparing and determinate once the total is known", () => {
+    expect(scanProgressPct(null)).toBeNull();
+    expect(scanProgressPct(status({ total: 0, completed: 0 }))).toBeNull();
+    expect(scanProgressPct(status())).toBe(19);
+    expect(scanProgressPct(status({ running: false }))).toBeNull();
+  });
+
+  it("names the current set while scanning", () => {
+    expect(scanStatusLabel(status())).toBe("Scanning 5 of 27 sets · 75192");
+    expect(scanStatusLabel(status({ current_set: null }))).toBe("Scanning 5 of 27 sets…");
+    expect(scanStatusLabel(status({ total: 0 }))).toBe("Preparing price update…");
+    expect(scanStatusLabel(status({ running: false }))).toBe("Preparing price update…");
   });
 });
 

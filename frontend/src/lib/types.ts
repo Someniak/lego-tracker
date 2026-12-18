@@ -337,6 +337,17 @@ export type RefusedSource = {
   sets: number;
 };
 
+/** Live progress for the owner's full price scan. */
+export type RescanStatus = {
+  running: boolean;
+  total: number;
+  completed: number;
+  refreshed: number;
+  unpriced: number;
+  failed: number;
+  current_set: string | null;
+};
+
 /** What a full rescan did. */
 export type RescanReport = {
   /** Sets that now carry a market figure — at least one source answered. */
