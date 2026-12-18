@@ -32,6 +32,24 @@ fn cache_key(normalized_set_number: &str) -> String {
     format!("{CACHE_PREFIX}{normalized_set_number}")
 }
 
+/// Validate and canonicalise a set number before it is locked or looked up.
+///
+/// The cache key is built from this same canonical form, so aliases such as
+/// `10305` and `10305-1` share one single-flight lock.
+pub fn canonical_set_number(raw: &str) -> ApiResult<String> {
+    normalize_set_number(raw).ok_or_else(|| {
+        ServiceError::bad_request(
+            "invalid_set_number",
+            "A set number is letters and digits, like 10305.",
+        )
+    })
+}
+
+/// Canonical single-flight lock key for a catalog set lookup.
+pub fn lock_key(raw_set_number: &str) -> ApiResult<String> {
+    Ok(format!("catalog:{}", canonical_set_number(raw_set_number)?))
+}
+
 /// What the app knows about the catalog, for the UI to decide what to offer.
 #[derive(Debug, serde::Serialize)]
 pub struct CatalogStatus {
@@ -74,21 +92,16 @@ pub async fn lookup<P: Provider + Clone + 'static>(
 ) -> ApiResult<ImportedKit> {
     // Validate before anything else: a malformed number must not reach a URL,
     // and must not read as "not configured" or "not found".
-    let number = normalize_set_number(set_number).ok_or_else(|| {
-        crate::error::ServiceError::bad_request(
-            "invalid_set_number",
-            "A set number is letters and digits, like 10305.",
-        )
-    })?;
+    let number = canonical_set_number(set_number)?;
 
-    let (page, from_cache) = read_through(pool, source, &number, refresh).await?;
+    let (page, from_cache, fetched_at) = read_through_timed(pool, source, &number, refresh).await?;
 
     let existing = match kit_id {
         Some(id) => Some(kits::get_kit(pool, owner_id, id).await?),
         None => None,
     };
 
-    let mut imported = to_import(page, existing);
+    let mut imported = to_import_at(page, existing, fetched_at);
     imported.from_cache = from_cache;
     Ok(imported)
 }
@@ -105,12 +118,24 @@ pub async fn read_through<P: Provider + Clone + 'static>(
     number: &str,
     refresh: bool,
 ) -> ApiResult<(SetPage, bool)> {
+    let (page, from_cache, _fetched_at) = read_through_timed(pool, source, number, refresh).await?;
+    Ok((page, from_cache))
+}
+
+/// Read through the cache while keeping the stored timestamp, so the caller
+/// can report `as of <date>` honestly on cache hits.
+async fn read_through_timed<P: Provider + Clone + 'static>(
+    pool: &SqlitePool,
+    source: &P,
+    number: &str,
+    refresh: bool,
+) -> ApiResult<(SetPage, bool, String)> {
     let key = cache_key(number);
 
     if !refresh {
-        if let Some(payload) = catalog_cache::load_page(pool, &key).await? {
+        if let Some((payload, fetched_at)) = catalog_cache::load_page(pool, &key).await? {
             match serde_json::from_str::<SetPage>(&payload) {
-                Ok(page) => return Ok((page, true)),
+                Ok(page) => return Ok((page, true, fetched_at)),
                 // A cached row that no longer parses (the struct changed) is
                 // worse than no cache: drop it and refetch.
                 Err(err) => {
@@ -134,9 +159,12 @@ pub async fn read_through<P: Provider + Clone + 'static>(
         crate::error::ServiceError::Internal("The catalog lookup failed.".into())
     })?;
 
-    catalog_cache::save_page(pool, &key, &payload, &chrono::Utc::now().to_rfc3339()).await?;
+    // Use the same timestamp for the stored row and the response, so a live
+    // read and an immediate cache hit report the same instant.
+    let fetched_at = chrono::Utc::now().to_rfc3339();
+    catalog_cache::save_page(pool, &key, &payload, &fetched_at).await?;
 
-    Ok((page, false))
+    Ok((page, false, fetched_at))
 }
 
 /// The catalog result shaped as a kit the form can populate.
@@ -166,6 +194,10 @@ pub struct ImportedKit {
 }
 
 pub fn to_import(page: SetPage, existing: Option<KitOut>) -> ImportedKit {
+    to_import_at(page, existing, chrono::Utc::now().to_rfc3339())
+}
+
+fn to_import_at(page: SetPage, existing: Option<KitOut>, fetched_at: String) -> ImportedKit {
     // Editing an existing kit: keep the collector's own retail price and notes.
     // They are the two fields the catalog cannot know — and the retail price is
     // money you actually spent, not a market figure.
@@ -215,6 +247,6 @@ pub fn to_import(page: SetPage, existing: Option<KitOut>) -> ImportedKit {
         market_value_used_cents: page.value_used_cents,
         retail_is_estimate: page.retail_is_estimate,
         image_url: page.image_url,
-        fetched_at: chrono::Utc::now().to_rfc3339(),
+        fetched_at,
     }
 }

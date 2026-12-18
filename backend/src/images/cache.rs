@@ -12,6 +12,28 @@ pub struct StoredImage {
     pub bytes: Vec<u8>,
 }
 
+/// Normalise a media type and accept only raster image types.
+///
+/// The images are served from our own origin, so allowing SVG (or any other
+/// active content) would let cached bytes run script in the app's origin.
+/// Parameters are dropped and `image/jpg` is folded into `image/jpeg`; every
+/// unrecognised type — including `image/svg+xml` — is rejected.
+fn raster_content_type(raw: &str) -> Option<String> {
+    let media_type = raw.split(';').next()?.trim().to_ascii_lowercase();
+    let canonical = match media_type.as_str() {
+        "image/png" => "image/png",
+        "image/jpeg" | "image/jpg" => "image/jpeg",
+        "image/gif" => "image/gif",
+        "image/webp" => "image/webp",
+        "image/bmp" => "image/bmp",
+        "image/avif" => "image/avif",
+        "image/tiff" => "image/tiff",
+        "image/x-icon" | "image/vnd.microsoft.icon" => "image/x-icon",
+        _ => return None,
+    };
+    Some(canonical.to_string())
+}
+
 /// Read a stored image. `Ok(None)` means we have never looked.
 pub async fn read(
     pool: &SqlitePool,
@@ -35,12 +57,21 @@ async fn read_canonical(
     Ok(row.map(|(content_type, bytes, missing)| {
         if missing == 1 {
             // Known to have no image. Distinct from "unknown".
-            None
-        } else {
-            Some(StoredImage {
+            return None;
+        }
+        // Legacy rows may carry a non-raster type such as image/svg+xml from
+        // before the fetch allowlist existed. Never serve those from our
+        // origin; treat them as a known miss so they are not refetched on
+        // every request either.
+        match raster_content_type(&content_type) {
+            Some(content_type) => Some(StoredImage {
                 content_type,
                 bytes,
-            })
+            }),
+            None => {
+                tracing::warn!(%content_type, "ignoring non-raster image cache row");
+                None
+            }
         }
     }))
 }
@@ -79,14 +110,14 @@ async fn fetch_and_store_canonical(
                 .call()
             {
                 Ok(res) => {
-                    let content_type = res
-                        .header("Content-Type")
-                        .unwrap_or("image/png")
-                        .to_string();
-                    // Guard against an HTML error page served with 200.
-                    if !content_type.starts_with("image/") {
+                    let Some(content_type) =
+                        raster_content_type(res.header("Content-Type").unwrap_or("image/png"))
+                    else {
+                        // Guard against HTML error pages or SVG served with
+                        // 200: only raster image types are ever cached.
+                        tracing::debug!(%url, "skipping non-raster image response");
                         continue;
-                    }
+                    };
                     // `into_reader` is a `dyn Read`, so use `Read::read_to_end`
                     // rather than the `bytes()` extension method.
                     let mut bytes = Vec::new();

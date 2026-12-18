@@ -1,6 +1,6 @@
 //! Catalog lookup and image routes.
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -44,7 +44,9 @@ async fn catalog_set(
     Path(set_number): Path<String>,
     Query(q): Query<CatalogQuery>,
 ) -> ApiResult<impl IntoResponse> {
-    let lock_key = format!("catalog:{}", set_number.trim().to_ascii_lowercase());
+    // Normalise before locking: "10305" and "10305-1" are the same cache key
+    // and must share one single-flight guard.
+    let lock_key = catalog::lock_key(&set_number)?;
     let _guard = state.key_locks.lock(&lock_key).await;
     let imported = catalog::lookup(
         &state.db,
@@ -63,7 +65,9 @@ async fn catalog_part(
     _user: CurrentUser,
     Path(part_number): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
-    let lock_key = format!("part:{}", part_number.trim().to_ascii_lowercase());
+    // The cache key is case-preserving, so the lock key must be too, after
+    // trimming and validation.
+    let lock_key = partcatalog::lock_key(&part_number)?;
     let _guard = state.key_locks.lock(&lock_key).await;
     let found =
         partcatalog::lookup_with_providers(&state.db, state.providers.parts(), &part_number)
@@ -71,10 +75,18 @@ async fn catalog_part(
     Ok(Json(found))
 }
 
-/// Serve a cached image. Public and keyless: an `<img src>` cannot usefully
-/// carry a session cookie, and these are catalog pictures, not your data.
+/// Serve a cached image.
+///
+/// Authentication tradeoff: catalog pictures are not private, and an `<img>`
+/// request can carry the same-origin session cookie (SameSite=Lax is still
+/// sent for same-site subresources). Requiring `CurrentUser` keeps anonymous
+/// callers from using this route to trigger outbound CDN fetches or grow the
+/// permanent `images` table with arbitrary valid keys. If the session has
+/// expired the browser gets the normal 401 envelope and a broken image, with
+/// no data exposed.
 async fn catalog_image(
     State(state): State<AppState>,
+    _user: CurrentUser,
     Path((kind, key)): Path<(String, String)>,
 ) -> ApiResult<axum::response::Response> {
     let (kind_label, kind) = match kind.as_str() {
@@ -82,28 +94,50 @@ async fn catalog_image(
         "part" => ("part", images::Kind::Part),
         _ => return Err(ServiceError::not_found("not_found", "Not found.")),
     };
-    if state.images.canonical_key(kind, &key).is_none() {
+    let Some(canonical) = state.images.canonical_key(kind, &key) else {
         return Err(ServiceError::bad_request(
             "invalid_image_key",
             "That image key is not valid.",
         ));
-    }
-    let lock_key = format!("image:{kind_label}:{key}");
+    };
+    // Canonical keys collapse aliases of the same picture onto one lock so
+    // concurrent spellings cannot both miss the cache and fetch upstream.
+    let lock_key = format!("image:{kind_label}:{canonical}");
     let _guard = state.key_locks.lock(&lock_key).await;
 
-    match images::get(&state.db, &state.images, kind, &key).await? {
-        Some(image) => Ok((
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, image.content_type),
-                (
-                    header::CACHE_CONTROL,
-                    "public, max-age=31536000, immutable".to_string(),
-                ),
-            ],
-            image.bytes,
-        )
-            .into_response()),
-        None => Ok(StatusCode::NOT_FOUND.into_response()),
+    match images::get(&state.db, &state.images, kind, &canonical).await? {
+        Some(image) => {
+            let mut response = (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, image.content_type),
+                    (
+                        header::CACHE_CONTROL,
+                        "public, max-age=31536000, immutable".to_string(),
+                    ),
+                ],
+                image.bytes,
+            )
+                .into_response();
+            response.headers_mut().insert(
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            );
+            Ok(response)
+        }
+        None => {
+            // A known miss is cached permanently in SQLite; tell the browser
+            // not to re-request it on every page load either.
+            let mut response = StatusCode::NOT_FOUND.into_response();
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, max-age=86400"),
+            );
+            response.headers_mut().insert(
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            );
+            Ok(response)
+        }
     }
 }

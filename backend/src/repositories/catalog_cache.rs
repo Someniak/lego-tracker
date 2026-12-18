@@ -10,13 +10,17 @@ pub async fn count_pages(pool: &SqlitePool) -> ApiResult<i64> {
     Ok(count)
 }
 
-pub async fn load_page(pool: &SqlitePool, cache_key: &str) -> ApiResult<Option<String>> {
-    let row: Option<(String,)> =
-        sqlx::query_as("SELECT payload FROM catalog_cache WHERE cache_key = ?")
+/// Load a cached page together with the timestamp it was stored at.
+///
+/// The timestamp travels with the payload so a cache hit reports when the
+/// catalog was actually read rather than pretending it was read now.
+pub async fn load_page(pool: &SqlitePool, cache_key: &str) -> ApiResult<Option<(String, String)>> {
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT payload, fetched_at FROM catalog_cache WHERE cache_key = ?")
             .bind(cache_key)
             .fetch_optional(pool)
             .await?;
-    Ok(row.map(|(payload,)| payload))
+    Ok(row)
 }
 
 pub async fn save_page(
