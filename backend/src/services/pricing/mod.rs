@@ -8,12 +8,14 @@ mod list;
 pub mod models;
 mod refresh;
 pub mod rules;
+mod status;
 mod store;
 
 pub use list::list;
 pub use models::{
-    PriceList, PriceRow, PriceTotals, RefusedSource, RescanFailure, RescanReport, STALE_AFTER_DAYS,
-    SourceInfo, TotalSource,
+    PriceList, PriceRow, PriceTotals, RefreshStatus, RefusedSource, RescanFailure, RescanReport,
+    STALE_AFTER_DAYS, SourceInfo, TotalSource,
 };
 pub use refresh::{refresh, refresh_all};
+pub use status::refresh_status;
 pub(crate) use store::cached_quote;

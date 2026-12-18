@@ -13,6 +13,7 @@ pub(super) fn router() -> Router<AppState> {
     Router::new()
         // GET is a pure database read; the two POSTs are cache writes.
         .route("/pricing", get(price_list))
+        .route("/pricing/refresh-status", get(refresh_status))
         .route("/pricing/{set_number}/refresh", post(refresh_price))
         .route("/pricing/refresh", post(refresh_all_prices))
 }
@@ -24,6 +25,13 @@ async fn price_list(
     Ok(Json(
         pricing::list(&state.db, user.id, state.providers.prices()).await?,
     ))
+}
+
+async fn refresh_status(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(pricing::refresh_status(&state.rescans, user.id)))
 }
 
 async fn refresh_price(
@@ -39,13 +47,13 @@ async fn refresh_all_prices(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<impl IntoResponse> {
-    let _permit = state.rescans.try_start(user.id).ok_or_else(|| {
+    let permit = state.rescans.try_start(user.id).ok_or_else(|| {
         crate::error::ServiceError::conflict(
             "rescan_in_progress",
             "A full price rescan is already running.",
         )
     })?;
     Ok(Json(
-        pricing::refresh_all(&state.db, state.providers.prices(), user.id).await?,
+        pricing::refresh_all(&state.db, state.providers.prices(), user.id, &permit).await?,
     ))
 }

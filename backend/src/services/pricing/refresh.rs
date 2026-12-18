@@ -11,6 +11,7 @@ use crate::integrations::PriceRegistry as Sources;
 use crate::integrations::model::{Quote, normalize_set_number};
 use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
+use crate::state::{RescanOutcome, RescanPermit};
 
 /// Re-ask the price sources for one set and answer the row it now produces.
 ///
@@ -222,10 +223,12 @@ pub async fn refresh_all(
     pool: &SqlitePool,
     sources: &Sources,
     owner_id: OwnerId,
+    progress: &RescanPermit,
 ) -> ApiResult<RescanReport> {
     let numbers: Vec<String> = repo::list_owned_set_numbers(pool, owner_id).await?;
 
     let total = numbers.len() as i64;
+    progress.set_total(total);
     let mut refreshed = 0i64;
     let mut unpriced = 0i64;
     let mut failed = Vec::new();
@@ -241,14 +244,17 @@ pub async fn refresh_all(
             tokio::time::sleep(RESCAN_GAP).await;
         }
 
+        progress.begin_set(number);
         match refresh_tracked(pool, sources, owner_id, number).await {
             // A row read without error but with no figure is not "refreshed" in
             // the sense the report implies. It is its own outcome.
             Ok((row, refused_now)) => {
                 if row.has_price {
                     refreshed += 1;
+                    progress.finish_set(RescanOutcome::Refreshed);
                 } else {
                     unpriced += 1;
+                    progress.finish_set(RescanOutcome::Unpriced);
                 }
                 add_refusals(&mut refused, refused_now);
             }
@@ -262,6 +268,7 @@ pub async fn refresh_all(
                     code: error.code().to_string(),
                     message: error.message(),
                 });
+                progress.finish_set(RescanOutcome::Failed);
                 add_refusals(&mut refused, refused_now);
             }
         }
