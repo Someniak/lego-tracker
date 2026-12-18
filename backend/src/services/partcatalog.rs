@@ -38,6 +38,24 @@ pub struct PartLookup {
     pub from_cache: bool,
 }
 
+/// Validate and canonicalise a part number before it is locked or looked up.
+///
+/// Part numbers are case-preserving because the parts-list CSV matches them
+/// byte for byte; trimming and validation are still shared with the cache key.
+pub fn canonical_part_number(raw: &str) -> ApiResult<String> {
+    normalize_part_number(raw).ok_or_else(|| {
+        ServiceError::bad_request(
+            "invalid_part_number",
+            "A part number is letters and digits, like 3001.",
+        )
+    })
+}
+
+/// Canonical single-flight lock key for a part lookup.
+pub fn lock_key(raw_part_number: &str) -> ApiResult<String> {
+    Ok(format!("part:{}", canonical_part_number(raw_part_number)?))
+}
+
 /// Resolve one part number, reading through both caches.
 ///
 /// Kept for the keyless-CSV tests and probes; the HTTP layer uses
@@ -59,12 +77,7 @@ pub async fn lookup_with_providers(
     providers: &PartRegistry,
     part_number: &str,
 ) -> ApiResult<PartLookup> {
-    let number = normalize_part_number(part_number).ok_or_else(|| {
-        ServiceError::bad_request(
-            "invalid_part_number",
-            "A part number is letters and digits, like 3001.",
-        )
-    })?;
+    let number = canonical_part_number(part_number)?;
 
     // 1. The per-part cache. This is the path taken for every part after the
     //    first, and for every known miss.
