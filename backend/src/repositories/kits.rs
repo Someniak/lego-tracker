@@ -2,16 +2,18 @@
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
-use crate::models::{KitId, KitIn, KitOut, KitRow, OwnerId};
+use crate::models::{KitId, KitIn, KitOut, KitRow, MarketSnapshot, OwnerId};
 
 /// The aggregates every kit read needs, written once because the collection
 /// screen, the kit detail and the storage overview must agree on what "owned"
 /// means: a live copy multiplied by its quantity, valued at the appraised price
-/// when there is one and at the set's retail price otherwise.
+/// when there is one, else the latest collected market figure for its condition,
+/// else the set's retail price.
 const KIT_SELECT: &str = r#"
 SELECT k.id, k.set_number, k.name, k.theme, k.release_year,
        k.piece_count, k.minifig_count, k.retail_price_cents, k.notes,
        k.created_at, k.updated_at,
+       k.market_new_cents, k.market_used_cents, k.market_fetched_at,
        COALESCE(agg.copies, 0)                        AS owned_count,
        COALESCE(agg.copies, 0) * k.piece_count        AS owned_pieces,
        COALESCE(agg.value, 0)                         AS owned_value_cents,
@@ -27,7 +29,13 @@ SELECT k.id, k.set_number, k.name, k.theme, k.release_year,
   LEFT JOIN (
       SELECT c.kit_id,
              SUM(c.quantity)                                          AS copies,
-             SUM(c.quantity * COALESCE(c.value_cents, k2.retail_price_cents)) AS value,
+             SUM(c.quantity * COALESCE(
+                     c.value_cents,
+                     CASE WHEN c.condition = 'sealed'
+                          THEN k2.market_new_cents
+                          ELSE k2.market_used_cents END,
+                     NULLIF(k2.retail_price_cents, 0)
+                 ))                                                   AS value,
              SUM(c.quantity * c.purchase_price_cents)                 AS spent,
              MIN(CASE c.condition
                      WHEN 'complete'   THEN 0
@@ -61,6 +69,9 @@ struct KitOutRow {
     owned_value_cents: i64,
     spent_cents: i64,
     condition: String,
+    market_new_cents: Option<i64>,
+    market_used_cents: Option<i64>,
+    market_fetched_at: Option<String>,
 }
 
 impl From<KitOutRow> for KitOut {
@@ -84,6 +95,10 @@ impl From<KitOutRow> for KitOut {
             owned_value_cents: r.owned_value_cents,
             spent_cents: r.spent_cents,
             condition: r.condition,
+            market_new_cents: r.market_new_cents,
+            market_used_cents: r.market_used_cents,
+            market_fetched_at: r.market_fetched_at,
+            market_is_stale: false,
         }
     }
 }
@@ -200,11 +215,13 @@ pub async fn insert_kit(
     input: &KitIn,
     set_number: &str,
     now: &str,
+    market: Option<&MarketSnapshot>,
 ) -> ApiResult<KitId> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO kits (owner_id, set_number, name, theme, release_year, piece_count,
-                           minifig_count, retail_price_cents, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           minifig_count, retail_price_cents, notes, created_at, updated_at,
+                           market_new_cents, market_used_cents, market_fetched_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id",
     )
     .bind(owner_id.get())
@@ -218,6 +235,9 @@ pub async fn insert_kit(
     .bind(input.notes.trim())
     .bind(now)
     .bind(now)
+    .bind(market.and_then(|m| m.new_cents))
+    .bind(market.and_then(|m| m.used_cents))
+    .bind(market.map(|m| m.fetched_at.as_str()))
     .fetch_one(pool)
     .await?;
     Ok(KitId::new(id))
@@ -248,6 +268,85 @@ pub async fn update_kit(
     .bind(now)
     .bind(kit_id.get())
     .bind(owner_id.get())
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(affected)
+}
+
+/// Replace a kit's market snapshot from the newest data available in the two
+/// caches. Used when a kit's set number is corrected.
+pub async fn replace_market_snapshot_for_kit(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+    kit_id: KitId,
+    market: Option<&MarketSnapshot>,
+) -> ApiResult<u64> {
+    let affected = sqlx::query(
+        "UPDATE kits
+            SET market_new_cents = ?, market_used_cents = ?, market_fetched_at = ?
+          WHERE id = ? AND owner_id = ? AND is_deleted = 0",
+    )
+    .bind(market.and_then(|m| m.new_cents))
+    .bind(market.and_then(|m| m.used_cents))
+    .bind(market.map(|m| m.fetched_at.as_str()))
+    .bind(kit_id.get())
+    .bind(owner_id.get())
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(affected)
+}
+
+/// Store a collected catalog snapshot on the owner's kit for that normalised set
+/// number, unless the kit already carries newer market data.
+pub async fn update_market_snapshot_for_set(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+    normalized_set_number: &str,
+    market: &MarketSnapshot,
+) -> ApiResult<u64> {
+    let affected = sqlx::query(
+        "UPDATE kits
+            SET market_new_cents = ?, market_used_cents = ?, market_fetched_at = ?
+          WHERE owner_id = ? AND is_deleted = 0
+            AND CASE WHEN instr(trim(set_number), '-') = 0
+                     THEN trim(set_number) || '-1'
+                     ELSE trim(set_number) END = ?
+            AND (market_fetched_at IS NULL OR market_fetched_at < ?)",
+    )
+    .bind(market.new_cents)
+    .bind(market.used_cents)
+    .bind(&market.fetched_at)
+    .bind(owner_id.get())
+    .bind(normalized_set_number)
+    .bind(&market.fetched_at)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(affected)
+}
+
+/// Store a collected rescan snapshot on one kit unless it already has newer
+/// market data.
+pub async fn update_market_snapshot_for_kit(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+    kit_id: KitId,
+    market: &MarketSnapshot,
+) -> ApiResult<u64> {
+    let affected = sqlx::query(
+        "UPDATE kits
+            SET market_new_cents = ?, market_used_cents = ?, market_fetched_at = ?
+          WHERE id = ? AND owner_id = ? AND is_deleted = 0
+            AND (market_fetched_at IS NULL OR market_fetched_at < ?)",
+    )
+    .bind(market.new_cents)
+    .bind(market.used_cents)
+    .bind(&market.fetched_at)
+    .bind(kit_id.get())
+    .bind(owner_id.get())
+    .bind(&market.fetched_at)
     .execute(pool)
     .await?
     .rows_affected();

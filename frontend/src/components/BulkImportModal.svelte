@@ -419,7 +419,7 @@
               {/each}
             </div>
             <p class="mt-1 text-xs text-steel">
-              One copy each. Its worth falls back to the set's retail price until you appraise it.
+              One copy each. Its worth uses the latest collected market estimate for the chosen condition, else the set's retail price, until you appraise it.
             </p>
           </div>
 

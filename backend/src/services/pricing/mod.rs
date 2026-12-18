@@ -16,3 +16,4 @@ pub use models::{
     SourceInfo, TotalSource,
 };
 pub use refresh::{refresh, refresh_all};
+pub(crate) use store::cached_quote;

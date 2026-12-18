@@ -678,6 +678,48 @@ async fn the_response_lists_the_source_chain_and_marks_the_primary() {
     assert_eq!(body["source"], "BrickOwl");
 }
 
+/// A rescan's quote is the newest collected market data, so it updates the
+/// kit and its copies' worth immediately — not just the Prices screen.
+#[tokio::test]
+async fn a_price_rescan_updates_the_kits_latest_market_snapshot() {
+    let fake = start_fake(vec![(
+        "/10305-1",
+        200,
+        set_page("10305", "&euro;399.99", Some("362"), Some("387")),
+    )]);
+    let mut app = TestApp::new(&fake).await;
+    app.register().await;
+    let kit_id = app
+        .own_as("10305", 39_999, &[("sealed", 1), ("complete", 1)])
+        .await;
+
+    let (status, row) = app.call("POST", "/api/pricing/10305/refresh", None).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+
+    let (_, kit) = app.call("GET", &format!("/api/kits/{kit_id}"), None).await;
+    assert_eq!(kit["market_new_cents"], 36_200);
+    assert_eq!(kit["market_used_cents"], 38_700);
+    assert_eq!(kit["market_fetched_at"], row["fetched_at"]);
+
+    let (_, copies) = app
+        .call("GET", &format!("/api/kits/{kit_id}/copies"), None)
+        .await;
+    let copies = copies.as_array().unwrap();
+    let sealed = copies.iter().find(|c| c["condition"] == "sealed").unwrap();
+    assert_eq!(sealed["value_source"], "market");
+    assert_eq!(sealed["effective_value_cents"], 36_200);
+    assert_eq!(sealed["value_fetched_at"], row["fetched_at"]);
+    let opened = copies
+        .iter()
+        .find(|c| c["condition"] == "complete")
+        .unwrap();
+    assert_eq!(opened["value_source"], "market");
+    assert_eq!(opened["effective_value_cents"], 38_700);
+
+    let (_, stats) = app.call("GET", "/api/stats", None).await;
+    assert_eq!(stats["total_value_cents"], 36_200 + 38_700);
+}
+
 /// The price table is collection data: it requires a session like every other
 /// read, and the rescan endpoints likewise.
 #[tokio::test]

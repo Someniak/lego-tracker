@@ -318,12 +318,22 @@ fn write_copy_row(
             .write_string_with_format(row, 6, d, style)
             .map_err(xlsx_err)?;
     }
-    sheet
-        .write_number_with_format(row, 7, money(c.effective_value_cents), num)
-        .map_err(xlsx_err)?;
-    sheet
-        .write_number_with_format(row, 8, money(c.total_value_cents), num)
-        .map_err(xlsx_err)?;
+    match c.effective_value_cents {
+        Some(cents) => sheet
+            .write_number_with_format(row, 7, money(cents), num)
+            .map_err(xlsx_err)?,
+        None => sheet
+            .write_string_with_format(row, 7, "—", style)
+            .map_err(xlsx_err)?,
+    };
+    match c.total_value_cents {
+        Some(cents) => sheet
+            .write_number_with_format(row, 8, money(cents), num)
+            .map_err(xlsx_err)?,
+        None => sheet
+            .write_string_with_format(row, 8, "—", style)
+            .map_err(xlsx_err)?,
+    };
     sheet
         .write_string_with_format(row, 9, &c.copy.storage_location, style)
         .map_err(xlsx_err)?;

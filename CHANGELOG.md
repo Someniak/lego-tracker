@@ -123,6 +123,11 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Worth now follows the latest collected market data** — catalog New/Used
+  figures and explicit price rescans are stored as a timestamped kit snapshot;
+  a copy uses its manual appraisal, else the latest figure for its condition,
+  else the set's retail price. Unknown worth shows `—` instead of €0.00, and the
+  newest snapshot wins when catalog and rescan data disagree.
 - **Part colour cache correctness** — part images are keyed by colour name and
   resolved through the LDraw colour namespace instead of mixing BrickLink and
   Rebrickable ids, which could permanently cache a correctly rendered photo of

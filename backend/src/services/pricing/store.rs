@@ -33,6 +33,22 @@ pub(super) async fn store_quote(
     Ok(fetched_at)
 }
 
+/// One cached quote, if present and readable.
+pub(crate) async fn cached_quote(
+    pool: &SqlitePool,
+    number: &str,
+) -> ApiResult<Option<(Quote, String)>> {
+    let rows = repo::load_quote_rows(pool, &[number.to_string()]).await?;
+    let Some((number, payload, fetched_at)) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    let Ok(quote) = serde_json::from_str::<Quote>(&payload) else {
+        tracing::warn!(%number, "discarding unreadable price row");
+        return Ok(None);
+    };
+    Ok(Some((quote, fetched_at)))
+}
+
 /// The cached quotes for the set numbers asked for, parsed into domain quotes.
 pub(super) async fn cached_quotes(
     pool: &SqlitePool,

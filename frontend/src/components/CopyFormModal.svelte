@@ -2,7 +2,7 @@
   import { fade, scale } from "svelte/transition";
   import { ApiError, api } from "../lib/api";
   import { flash, refresh } from "../lib/stores";
-  import { centsToInput, parseEuroToCents } from "../lib/format";
+  import { centsToInput, parseEuroToCents, shortDate } from "../lib/format";
   import { CONDITIONS, type Condition, type Copy, type CopyInput, type Kit } from "../lib/types";
 
   // Add or edit one physical box. This is where money is recorded: what you paid,
@@ -31,6 +31,14 @@
   let busy = $state(false);
 
   const editing = $derived(!!copy);
+
+  // What a blank "Worth now" will resolve to: the latest collected market
+  // estimate for this condition, else the set's retail price.
+  const fallbackValue = $derived(
+    condition === "sealed"
+      ? (kit?.market_new_cents ?? kit?.retail_price_cents ?? null)
+      : (kit?.market_used_cents ?? kit?.retail_price_cents ?? null),
+  );
 
   const CONDITION_HINTS: Record<Condition, string> = {
     sealed: "Never opened, in the box.",
@@ -77,8 +85,8 @@
       return;
     }
     // An empty "worth" field means "not appraised yet", which is different from
-    // zero: the backend falls back to the set's retail price. Sending 0 would
-    // claim the collection is worthless.
+    // zero: the backend falls back to the latest market estimate for the
+    // condition, else the set's retail price. Sending 0 would claim it is worthless.
     const valueCents = value.trim() === "" ? null : parseEuroToCents(value);
     if (value.trim() !== "" && valueCents === null) {
       error = "That current value is not a valid amount.";
@@ -174,12 +182,16 @@
                 class="field"
                 inputmode="decimal"
                 bind:value={value}
-                placeholder={kit.retail_price_cents ? centsToInput(kit.retail_price_cents) : "—"}
+                placeholder={fallbackValue === null ? "—" : centsToInput(fallbackValue)}
               />
             </div>
           </div>
           <p class="-mt-1 text-xs text-steel">
-            Leave “worth now” blank to value it at the set's retail price.
+            Leave “worth now” blank to use the latest collected market estimate for this condition,
+            else the set's retail price.
+            {#if kit.market_fetched_at}
+              Market data as of {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " (stale)" : ""}.
+            {/if}
             {#if quantity !== "1"}Every amount here is per copy; the totals multiply by {quantity}.{/if}
           </p>
 

@@ -82,6 +82,19 @@ pub struct KitRow {
     pub updated_at: String,
 }
 
+/// The newest market figures collected for one set, and when they were read.
+///
+/// Written from a catalog lookup or an explicit price rescan, and used as the
+/// fallback worth for copies when they have no manual appraisal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarketSnapshot {
+    /// What a sealed copy is worth now (catalog `New` / rescan sealed mean).
+    pub new_cents: Option<i64>,
+    /// What an opened copy is worth now (catalog `Used` / rescan opened mean).
+    pub used_cents: Option<i64>,
+    pub fetched_at: String,
+}
+
 /// A kit as the collection screen sees it: the catalog row plus the aggregates
 /// over the copies you own.
 #[derive(Debug, Serialize)]
@@ -99,6 +112,14 @@ pub struct KitOut {
     pub spent_cents: i64,
     /// Preferred condition to show on the card when there are several copies.
     pub condition: String,
+    /// Newest collected market estimate for a sealed copy, when known.
+    pub market_new_cents: Option<i64>,
+    /// Newest collected market estimate for an opened copy, when known.
+    pub market_used_cents: Option<i64>,
+    /// When the market snapshot above was collected.
+    pub market_fetched_at: Option<String>,
+    /// True when `market_fetched_at` is older than the stale window.
+    pub market_is_stale: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -147,10 +168,19 @@ pub struct CopyOut {
     pub copy: CopyRow,
     pub kit_name: String,
     pub set_number: String,
-    /// Value of the whole row: `quantity × effective_unit_value`.
-    pub total_value_cents: i64,
-    /// The per-copy value actually used for totals (appraised, else retail).
-    pub effective_value_cents: i64,
+    /// Value of the whole row: `quantity × effective_value_cents`, or `None`
+    /// when no market value, appraisal or retail price is known.
+    pub total_value_cents: Option<i64>,
+    /// Per-copy value: manual appraisal, else the latest collected market
+    /// estimate for the copy's condition, else the set's retail price.
+    pub effective_value_cents: Option<i64>,
+    /// Where `effective_value_cents` came from: `"manual"`, `"market"`,
+    /// `"retail"` or `"none"`.
+    pub value_source: String,
+    /// When the market snapshot behind a `"market"` value was collected.
+    pub value_fetched_at: Option<String>,
+    /// True when that market snapshot is older than the stale window.
+    pub value_is_stale: bool,
     pub is_sold: bool,
 }
 

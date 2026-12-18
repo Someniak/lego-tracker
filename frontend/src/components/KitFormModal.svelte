@@ -56,8 +56,16 @@
   let copyPurchased = $state("");
   let copyLocation = $state("");
   let copyNotes = $state("");
+  // Latest collected market hints, used only for the copy-worth placeholder.
+  let marketNewCents = $state<number | null>(null);
+  let marketUsedCents = $state<number | null>(null);
 
   const editing = $derived(!!kit);
+  const copyWorthPlaceholder = $derived.by(() => {
+    const market = copyCondition === "sealed" ? marketNewCents : marketUsedCents;
+    if (market !== null) return (market / 100).toFixed(2);
+    return retail || "Retail";
+  });
   // Say what the button will do: a kit plus its first copy is one action here,
   // even though it is two requests.
   const submitLabel = $derived(
@@ -84,6 +92,8 @@
       minifigCount = String(kit.minifig_count || "");
       retail = centsToInput(kit.retail_price_cents);
       notes = kit.notes;
+      marketNewCents = kit.market_new_cents;
+      marketUsedCents = kit.market_used_cents;
     } else {
       setNumber = "";
       name = "";
@@ -102,6 +112,8 @@
       copyPurchased = "";
       copyLocation = "";
       copyNotes = "";
+      marketNewCents = null;
+      marketUsedCents = null;
     }
   });
 
@@ -126,6 +138,8 @@
     if (!retail.trim() && result.suggested_retail_cents) {
       retail = (result.suggested_retail_cents / 100).toFixed(2);
     }
+    marketNewCents = result.market_value_new_cents;
+    marketUsedCents = result.market_value_used_cents;
     error = "";
   }
 
@@ -385,7 +399,7 @@
                           class="field"
                           inputmode="decimal"
                           bind:value={copyWorth}
-                          placeholder={retail || "Retail"}
+                          placeholder={copyWorthPlaceholder}
                         />
                       </div>
                       <div>
@@ -411,7 +425,8 @@
                   {/if}
 
                   <p class="text-xs text-steel">
-                    Leave “worth now” blank to value the copy at the set's retail price.
+                    Leave “worth now” blank to use the latest collected market estimate for the
+                    chosen condition, else the set's retail price.
                   </p>
                 </div>
               {/if}

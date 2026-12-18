@@ -82,6 +82,20 @@ async fn refresh_tracked(
     // come from the kit rather than the request.
     let (quote, refused) = ask_every_source(sources, &normalized, &kit.name).await?;
     let fetched_at = store_quote(pool, &normalized, &quote).await?;
+    if quote.has_market() {
+        let snapshot = crate::models::MarketSnapshot {
+            new_cents: quote.sealed_cents,
+            used_cents: quote.opened_cents,
+            fetched_at: fetched_at.clone(),
+        };
+        crate::repositories::kits::update_market_snapshot_for_kit(
+            pool,
+            owner_id,
+            crate::models::KitId::new(kit.id),
+            &snapshot,
+        )
+        .await?;
+    }
 
     let mut row = row_from(
         kit,

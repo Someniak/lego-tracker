@@ -9,6 +9,12 @@ use sqlx::SqlitePool;
 use crate::error::{ApiResult, ServiceError};
 use crate::models::{KitId, KitIn, KitOut, OwnerId};
 use crate::repositories::kits as repo;
+use crate::services::market;
+
+fn with_market_status(mut kit: KitOut) -> KitOut {
+    kit.market_is_stale = market::is_stale_now(kit.market_fetched_at.as_deref());
+    kit
+}
 
 /// Kits the user still lists. Soft-deleted kits never appear.
 pub async fn list_kits(
@@ -18,12 +24,14 @@ pub async fn list_kits(
     theme: Option<&str>,
     sort: &str,
 ) -> ApiResult<Vec<KitOut>> {
-    repo::list_kits(pool, owner_id, search, theme, sort).await
+    let kits = repo::list_kits(pool, owner_id, search, theme, sort).await?;
+    Ok(kits.into_iter().map(with_market_status).collect())
 }
 
 pub async fn get_kit(pool: &SqlitePool, owner_id: OwnerId, kit_id: KitId) -> ApiResult<KitOut> {
     repo::find_kit(pool, owner_id, kit_id)
         .await?
+        .map(with_market_status)
         .ok_or_else(|| ServiceError::not_found("kit_not_found", "No such kit."))
 }
 
@@ -93,7 +101,8 @@ pub async fn create_kit(pool: &SqlitePool, owner_id: OwnerId, input: KitIn) -> A
     }
 
     let now = Utc::now().to_rfc3339();
-    let id = repo::insert_kit(pool, owner_id, &input, &set_number, &now).await?;
+    let snapshot = market::latest_snapshot(pool, &set_number).await?;
+    let id = repo::insert_kit(pool, owner_id, &input, &set_number, &now, snapshot.as_ref()).await?;
     get_kit(pool, owner_id, id).await
 }
 
@@ -122,6 +131,11 @@ pub async fn update_kit(
     if affected == 0 {
         return Err(ServiceError::not_found("kit_not_found", "No such kit."));
     }
+    // A corrected set number may point at a different catalog page. Re-derive
+    // the market snapshot from the caches rather than leaving the old set's
+    // figures attached to this kit.
+    let snapshot = market::latest_snapshot(pool, &set_number).await?;
+    repo::replace_market_snapshot_for_kit(pool, owner_id, kit_id, snapshot.as_ref()).await?;
     get_kit(pool, owner_id, kit_id).await
 }
 

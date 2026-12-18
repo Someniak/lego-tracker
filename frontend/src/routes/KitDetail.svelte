@@ -3,7 +3,7 @@
   import { ApiError, api } from "../lib/api";
   import { flash, parts, refresh, loading } from "../lib/stores";
   import { centsToInput, count, euro, parseEuroToCents, shortDate } from "../lib/format";
-  import { conditionClasses, conditionLabel, gain } from "../lib/collection";
+  import { conditionClasses, conditionLabel, copyValueCaption, gain } from "../lib/collection";
   import { link, navigate } from "../lib/router";
   import type { Copy, Kit } from "../lib/types";
   import ConfirmModal from "../components/ConfirmModal.svelte";
@@ -60,8 +60,14 @@
   const soldCopies = $derived(copies.filter((c) => c.is_sold));
   const ownedCount = $derived(liveCopies.reduce((sum, c) => sum + c.quantity, 0));
   const ownedPieces = $derived(ownedCount * (kit?.piece_count ?? 0));
-  const liveValue = $derived(liveCopies.reduce((sum, c) => sum + c.total_value_cents, 0));
+  const liveValue = $derived.by(() => {
+    const known = liveCopies
+      .map((c) => c.total_value_cents)
+      .filter((v): v is number => v !== null);
+    return known.length > 0 ? known.reduce((sum, v) => sum + v, 0) : null;
+  });
   const spent = $derived(liveCopies.reduce((sum, c) => sum + c.quantity * c.purchase_price_cents, 0));
+  const gainValue = $derived(liveValue === null ? null : gain(liveValue, spent));
   const soldTotal = $derived(soldCopies.reduce((sum, c) => sum + c.quantity * (c.sold_price_cents ?? 0), 0));
 
   async function runPending() {
@@ -134,7 +140,8 @@
     selling = copy;
     // Pre-fill with what it is worth now: an unedited sale should be an easy
     // accept, not a blank field.
-    salePrice = centsToInput(copy.effective_value_cents);
+    salePrice =
+      copy.effective_value_cents === null ? "" : centsToInput(copy.effective_value_cents);
   }
 
   async function confirmSell() {
@@ -212,15 +219,17 @@
     </div>
     <div class="rounded-stud border-2 border-plate bg-white p-3">
       <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Worth</dt>
-      <dd class="price text-lg font-bold text-night">{euro(liveValue)}</dd>
+      <dd class="price text-lg font-bold text-night">
+        {liveValue === null ? "—" : euro(liveValue)}
+      </dd>
     </div>
     <div class="rounded-stud border-2 border-plate bg-white p-3">
       <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Paid</dt>
       <dd class="price text-lg font-bold text-night">{euro(spent)}</dd>
-      {#if ownedCount > 0}
+      {#if ownedCount > 0 && gainValue !== null}
         <!-- The comparison is the reason someone records a purchase price. -->
-        <dd class="text-xs font-semibold {gain(liveValue, spent) >= 0 ? 'text-condSealed' : 'text-brick'}">
-          {gain(liveValue, spent) >= 0 ? "+" : ""}{euro(gain(liveValue, spent))}
+        <dd class="text-xs font-semibold {gainValue >= 0 ? 'text-condSealed' : 'text-brick'}">
+          {gainValue >= 0 ? "+" : ""}{euro(gainValue)}
         </dd>
       {/if}
     </div>
@@ -254,17 +263,15 @@
                 {/if}
               </div>
               <p class="mt-1 text-xs text-steel">
-                {#if copy.value_cents !== null}
-                  Valued at {euro(copy.value_cents)} each by you
-                {:else}
-                  Valued at retail ({euro(copy.effective_value_cents)} each)
-                {/if}
+                {copyValueCaption(copy)}
                 {#if copy.purchase_price_cents > 0}· paid {euro(copy.purchase_price_cents)} each{/if}
                 {#if copy.purchase_date}· {shortDate(copy.purchase_date)}{/if}
               </p>
               {#if copy.notes}<p class="mt-1 text-xs text-night/70">{copy.notes}</p>{/if}
             </div>
-            <p class="price text-sm font-bold text-night">{euro(copy.total_value_cents)}</p>
+            <p class="price text-sm font-bold text-night">
+              {copy.total_value_cents === null ? "—" : euro(copy.total_value_cents)}
+            </p>
           </div>
 
           <div class="mt-2 flex flex-wrap gap-1.5 border-t border-plate pt-2">

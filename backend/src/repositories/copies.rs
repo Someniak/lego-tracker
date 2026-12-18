@@ -10,8 +10,39 @@ SELECT c.id, c.kit_id, c.condition, c.quantity, c.purchase_price_cents,
        c.sold_at, c.sold_price_cents, c.created_at, c.updated_at,
        k.name       AS kit_name,
        k.set_number AS set_number,
-       COALESCE(c.value_cents, k.retail_price_cents)               AS effective_value_cents,
-       c.quantity * COALESCE(c.value_cents, k.retail_price_cents)  AS total_value_cents,
+       COALESCE(
+           c.value_cents,
+           CASE WHEN c.condition = 'sealed'
+                THEN k.market_new_cents
+                ELSE k.market_used_cents END,
+           NULLIF(k.retail_price_cents, 0)
+       )                                                            AS effective_value_cents,
+       CASE WHEN COALESCE(
+                     c.value_cents,
+                     CASE WHEN c.condition = 'sealed'
+                          THEN k.market_new_cents
+                          ELSE k.market_used_cents END,
+                     NULLIF(k.retail_price_cents, 0)
+                 ) IS NULL THEN NULL
+            ELSE c.quantity * COALESCE(
+                     c.value_cents,
+                     CASE WHEN c.condition = 'sealed'
+                          THEN k.market_new_cents
+                          ELSE k.market_used_cents END,
+                     NULLIF(k.retail_price_cents, 0)
+                 ) END                                             AS total_value_cents,
+       CASE WHEN c.value_cents IS NOT NULL THEN 'manual'
+            WHEN (CASE WHEN c.condition = 'sealed'
+                       THEN k.market_new_cents
+                       ELSE k.market_used_cents END) IS NOT NULL THEN 'market'
+            WHEN k.retail_price_cents > 0 THEN 'retail'
+            ELSE 'none' END                                        AS value_source,
+       CASE WHEN c.value_cents IS NULL
+                 AND (CASE WHEN c.condition = 'sealed'
+                           THEN k.market_new_cents
+                           ELSE k.market_used_cents END) IS NOT NULL
+            THEN k.market_fetched_at
+            ELSE NULL END                                          AS value_fetched_at,
        CASE WHEN c.sold_at IS NULL THEN 0 ELSE 1 END                AS is_sold
   FROM copies c
   JOIN kits k ON k.id = c.kit_id AND k.is_deleted = 0
@@ -34,8 +65,10 @@ struct CopyOutRow {
     updated_at: String,
     kit_name: String,
     set_number: String,
-    effective_value_cents: i64,
-    total_value_cents: i64,
+    effective_value_cents: Option<i64>,
+    total_value_cents: Option<i64>,
+    value_source: String,
+    value_fetched_at: Option<String>,
     is_sold: i64,
 }
 
@@ -61,6 +94,9 @@ impl From<CopyOutRow> for CopyOut {
             set_number: r.set_number,
             total_value_cents: r.total_value_cents,
             effective_value_cents: r.effective_value_cents,
+            value_source: r.value_source,
+            value_fetched_at: r.value_fetched_at,
+            value_is_stale: false,
             is_sold: r.is_sold != 0,
         }
     }

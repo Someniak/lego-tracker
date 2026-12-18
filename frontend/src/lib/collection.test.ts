@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copiesForKit, conditionLabel, filterKits, gain, themeShares } from "./collection";
+import { copiesForKit, conditionLabel, copyValueCaption, filterKits, gain, themeShares } from "./collection";
 import type { Copy, Kit } from "./types";
 
 function kit(overrides: Partial<Kit>): Kit {
@@ -20,6 +20,10 @@ function kit(overrides: Partial<Kit>): Kit {
     owned_value_cents: 39999,
     spent_cents: 30000,
     condition: "complete",
+    market_new_cents: null,
+    market_used_cents: null,
+    market_fetched_at: null,
+    market_is_stale: false,
     ...overrides,
   };
 }
@@ -87,8 +91,11 @@ describe("copiesForKit", () => {
       updated_at: "",
       kit_name: "",
       set_number: "",
-      total_value_cents: 0,
-      effective_value_cents: 0,
+      total_value_cents: null,
+      effective_value_cents: null,
+      value_source: "none",
+      value_fetched_at: null,
+      value_is_stale: false,
     }) as Copy;
 
   it("returns only that kit's copies", () => {
@@ -99,6 +106,48 @@ describe("copiesForKit", () => {
   it("puts live copies before sold ones", () => {
     const out = copiesForKit([copy(1, 10, true), copy(2, 10, false)], 10);
     expect(out.map((c) => c.is_sold)).toEqual([false, true]);
+  });
+});
+
+describe("copyValueCaption", () => {
+  it("names manual, market, retail and unknown sources without faking zero", () => {
+    expect(
+      copyValueCaption({
+        value_source: "manual",
+        value_cents: 60000,
+        effective_value_cents: 60000,
+        value_fetched_at: null,
+        value_is_stale: false,
+      }),
+    ).toBe("Valued at €600.00 each by you");
+    const market = copyValueCaption({
+      value_source: "market",
+      value_cents: null,
+      effective_value_cents: 50000,
+      value_fetched_at: "2026-12-01T00:00:00Z",
+      value_is_stale: true,
+    });
+    expect(market).toContain("Market estimate €500.00 each");
+    expect(market).toContain("as of 1 Dec 2026");
+    expect(market).toContain("stale");
+    expect(
+      copyValueCaption({
+        value_source: "retail",
+        value_cents: null,
+        effective_value_cents: 30000,
+        value_fetched_at: null,
+        value_is_stale: false,
+      }),
+    ).toBe("Valued at retail (€300.00 each)");
+    expect(
+      copyValueCaption({
+        value_source: "none",
+        value_cents: null,
+        effective_value_cents: null,
+        value_fetched_at: null,
+        value_is_stale: false,
+      }),
+    ).toBe("Not valued yet — no market data");
   });
 });
 

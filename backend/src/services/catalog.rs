@@ -96,6 +96,21 @@ pub async fn lookup<P: Provider + Clone + 'static>(
 
     let (page, from_cache, fetched_at) = read_through_timed(pool, source, &number, refresh).await?;
 
+    // Carry the collected market figures onto any matching kit this owner
+    // already has. The repository only replaces older snapshots, so an older
+    // cached page cannot overwrite a newer rescan and vice versa.
+    if page.value_new_cents.is_some() || page.value_used_cents.is_some() {
+        let snapshot = crate::models::MarketSnapshot {
+            new_cents: page.value_new_cents,
+            used_cents: page.value_used_cents,
+            fetched_at: fetched_at.clone(),
+        };
+        crate::repositories::kits::update_market_snapshot_for_set(
+            pool, owner_id, &number, &snapshot,
+        )
+        .await?;
+    }
+
     let existing = match kit_id {
         Some(id) => Some(kits::get_kit(pool, owner_id, id).await?),
         None => None,
@@ -122,6 +137,26 @@ pub async fn read_through<P: Provider + Clone + 'static>(
     Ok((page, from_cache))
 }
 
+/// Load the cached catalog page for an already-normalised set number,
+/// including the timestamp it was stored at. An unreadable legacy row is
+/// treated as absent, so callers refetch rather than trusting garbage.
+pub async fn cached_page(
+    pool: &SqlitePool,
+    normalized_set_number: &str,
+) -> ApiResult<Option<(SetPage, String)>> {
+    let key = cache_key(normalized_set_number);
+    let Some((payload, fetched_at)) = catalog_cache::load_page(pool, &key).await? else {
+        return Ok(None);
+    };
+    match serde_json::from_str::<SetPage>(&payload) {
+        Ok(page) => Ok(Some((page, fetched_at))),
+        Err(err) => {
+            tracing::warn!(%normalized_set_number, error = %err, "discarding unreadable catalog row");
+            Ok(None)
+        }
+    }
+}
+
 /// Read through the cache while keeping the stored timestamp, so the caller
 /// can report `as of <date>` honestly on cache hits.
 async fn read_through_timed<P: Provider + Clone + 'static>(
@@ -133,15 +168,8 @@ async fn read_through_timed<P: Provider + Clone + 'static>(
     let key = cache_key(number);
 
     if !refresh {
-        if let Some((payload, fetched_at)) = catalog_cache::load_page(pool, &key).await? {
-            match serde_json::from_str::<SetPage>(&payload) {
-                Ok(page) => return Ok((page, true, fetched_at)),
-                // A cached row that no longer parses (the struct changed) is
-                // worse than no cache: drop it and refetch.
-                Err(err) => {
-                    tracing::warn!(%number, error = %err, "discarding unreadable catalog row");
-                }
-            }
+        if let Some((page, fetched_at)) = cached_page(pool, number).await? {
+            return Ok((page, true, fetched_at));
         }
     }
 

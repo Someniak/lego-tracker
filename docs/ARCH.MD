@@ -154,6 +154,15 @@ Money and catalog facts stay separate. A lookup fills in what the catalog knows
 and **never overwrites the retail price or notes you typed** — those are money you
 actually spent. The catalog's RRP is offered only into an empty price field.
 
+The catalog's New and Used snapshots are kept as the kit's latest market data,
+with the stored `fetched_at`. An explicit price rescan writes the same snapshot
+shape (sealed mean / opened mean); whichever cache has the later `fetched_at`
+wins. A copy's **Worth now** resolves in one order: its manual appraisal, else
+the latest market snapshot for its condition (sealed → New, opened → Used), else
+the kit's retail price, else unknown (`null`, shown as `—`) — never a fabricated
+€0.00. The copy row reports where that value came from and whether the market
+snapshot is stale. Paid is always manual.
+
 Pictures are served only to a `CurrentUser` session, even though they are not
 collection data: the route can trigger an outbound CDN fetch and write a
 permanent cache row, so anonymous callers must not be able to grow it. Pixels
@@ -321,11 +330,16 @@ aggregate query so the dashboard and the list can never disagree:
 | A **live** copy is not deleted and not sold | both |
 | A copy whose kit is soft-deleted is unreadable, unwritable and uncounted | `copies.rs`, `stats.rs` |
 | **Pieces** = Σ(copy qty × set pieces) + Σ(part qty) | `stats.rs` |
-| A copy is worth its **appraised value, else the set's retail price**, × qty | both |
+| A copy is worth its **appraised value, else latest market for its condition, else retail**, × qty | both |
 | **Worth** = live kit copies + loose parts | `stats.rs` |
 
 `sold_at IS NOT NULL` is what removes a copy from the worth without deleting its
-row. That is the whole reason selling is a column and not a delete. Soft-deleting
+row. That is the whole reason selling is a column and not a delete. Unknown copy
+values are `null` in the response and shown as `—`; totals sum only known values.
+The latest market snapshot is stored on the kit (`market_new_cents`,
+`market_used_cents`, `market_fetched_at`) and is written by catalog lookups and
+price rescans only when its `fetched_at` is newer, so the two caches cannot move
+worth backwards. Soft-deleting
 a kit hides every copy under it consistently: list/detail queries omit them,
 updates and sales reject them, the export leaves them out, and `sold_totals`
 excludes sold copies of deleted kits so the sold ledger agrees with the rest of
