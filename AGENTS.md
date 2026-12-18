@@ -23,9 +23,9 @@ Human overview: [`README.md`](README.md).
 
 ## Checks (these are the gate — all must pass)
 
-- `make test-backend` — `cargo test`: unit tests plus the HTTP integration suite in `backend/tests/`.
+- `make test-backend` — `cargo test --locked`: unit tests plus the HTTP integration suite in `backend/tests/`.
 - `make test-frontend` — `npm run check` (**0 errors, 0 warnings**) then `npm run test:unit`.
-- `make lint` — `cargo clippy --all-targets -- -D warnings`. Warnings are errors here; do not add `#[allow]` to silence one, fix the cause.
+- `make lint` — `cargo fmt --check` then `cargo clippy --all-targets --locked -- -D warnings`. Warnings are errors here; do not add `#[allow]` to silence one, fix the cause.
 
 ## Conventions
 
@@ -36,5 +36,5 @@ Human overview: [`README.md`](README.md).
 - **Optional integrations degrade, they never block.** The catalog works keyless, so a fresh install has it. Optional Rebrickable/Brickset API keys are preferred when set, with the public pages as fallback; BrickLink credentials unset is also a supported state. Never make a third party a boot requirement, and never make a feature depend on an account the user must create.
 - **Migrations** — append a new file to `backend/migrations/`; never edit one that has shipped. They are embedded in the binary and run on boot.
 - **Frontend** — never use native `confirm()` / `alert()` / `prompt()`: use `ConfirmModal` and `flash`. Copy is literal English (the app is English-only); do not add an i18n layer nobody asked for.
-- **Dependencies** — Renovate (`renovate.json`) proposes every bump; nothing is automerged because there is no CI to prove the suites still pass. Do not hand-edit a version that Renovate manages, and do not merge a dependency PR without running `make test` and `make lint`. Actions stay pinned to full SHAs. See [`docs/OPS.MD`](docs/OPS.MD#dependency-updates-renovate).
+- **Dependencies** — Renovate (`renovate.json`) proposes every bump; nothing is automerged, so every bump is reviewed and merged by hand after CI passes. Do not hand-edit a version that Renovate manages, and do not merge a dependency PR without a green CI run (or running `make test` and `make lint` locally). Actions stay pinned to full SHAs. See [`docs/OPS.MD`](docs/OPS.MD#dependency-updates-renovate).
 - **Docs stay current** — [`docs/ARCH.MD`](docs/ARCH.MD) is the doc most prone to drift. On any change that touches behaviour, data or UI, update it **and re-check it against the implementation** — don't assume it still matches.
