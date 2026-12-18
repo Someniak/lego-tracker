@@ -183,6 +183,22 @@ pub struct RescanReport {
     pub refused: Vec<RefusedSource>,
 }
 
+/// A full rescan's live progress for the owner that started it.
+///
+/// Idle status is all zeros with `current_set: null`; while running, `total` is
+/// the number of owned sets to walk and `completed` is how many already have an
+/// outcome (so `refreshed + unpriced + failed == completed`).
+#[derive(Debug, serde::Serialize)]
+pub struct RefreshStatus {
+    pub running: bool,
+    pub total: i64,
+    pub completed: i64,
+    pub refreshed: i64,
+    pub unpriced: i64,
+    pub failed: i64,
+    pub current_set: Option<String>,
+}
+
 /// A source that refused requests during a rescan.
 #[derive(Debug, serde::Serialize)]
 pub struct RefusedSource {

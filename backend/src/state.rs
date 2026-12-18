@@ -1,10 +1,10 @@
+use std::collections::HashMap;
 /** Application state: the SQLite pool + cookie-session configuration.
  *
  * One `AppState` is cloned into every handler (it is `Arc`-backed internally),
  * so nothing reaches for a global.
  */
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -65,10 +65,30 @@ impl KeyedLocks {
     }
 }
 
-/// Tracks which owners currently have a full rescan in flight.
+/// Snapshot of one owner's full rescan: how far it is and how its finished sets
+/// were classified.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RescanProgress {
+    pub total: i64,
+    pub completed: i64,
+    pub refreshed: i64,
+    pub unpriced: i64,
+    pub failed: i64,
+    pub current_set: Option<String>,
+}
+
+/// How one finished set in a full rescan is counted toward progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RescanOutcome {
+    Refreshed,
+    Unpriced,
+    Failed,
+}
+
+/// Tracks which owners currently have a full rescan in flight, and its progress.
 #[derive(Clone, Default)]
 pub struct RescanGuard {
-    active: Arc<Mutex<HashSet<OwnerId>>>,
+    active: Arc<Mutex<HashMap<OwnerId, RescanProgress>>>,
 }
 
 impl RescanGuard {
@@ -78,18 +98,67 @@ impl RescanGuard {
             .active
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        active.insert(owner_id).then(|| RescanPermit {
+        if active.contains_key(&owner_id) {
+            return None;
+        }
+        active.insert(owner_id, RescanProgress::default());
+        Some(RescanPermit {
             guard: self.clone(),
             owner_id,
         })
     }
+
+    /// The owner's in-flight rescan progress, or `None` when none is running.
+    pub fn progress(&self, owner_id: OwnerId) -> Option<RescanProgress> {
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.get(&owner_id).cloned()
+    }
 }
 
-/// Releases the rescan slot when dropped, including on early return or panic.
+/// Releasing the permit also removes its progress, including on early return or panic.
 #[must_use = "dropping the permit immediately releases the rescan slot"]
 pub struct RescanPermit {
     guard: RescanGuard,
     owner_id: OwnerId,
+}
+
+impl RescanPermit {
+    /// Record how many owned sets the run will walk.
+    pub fn set_total(&self, total: i64) {
+        self.update(|progress| progress.total = total);
+    }
+
+    /// Mark the set whose source lookup is currently in flight.
+    pub fn begin_set(&self, set_number: &str) {
+        self.update(|progress| progress.current_set = Some(set_number.to_string()));
+    }
+
+    /// Count one finished set and clear the in-flight marker between phases.
+    pub fn finish_set(&self, outcome: RescanOutcome) {
+        self.update(|progress| {
+            progress.completed += 1;
+            match outcome {
+                RescanOutcome::Refreshed => progress.refreshed += 1,
+                RescanOutcome::Unpriced => progress.unpriced += 1,
+                RescanOutcome::Failed => progress.failed += 1,
+            }
+            progress.current_set = None;
+        });
+    }
+
+    fn update(&self, change: impl FnOnce(&mut RescanProgress)) {
+        let mut active = self
+            .guard
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(progress) = active.get_mut(&self.owner_id) {
+            change(progress);
+        }
+    }
 }
 
 impl Drop for RescanPermit {
