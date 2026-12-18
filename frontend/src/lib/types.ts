@@ -78,22 +78,6 @@ export type Copy = {
   is_sold: boolean;
 };
 
-/** A row of bulk loose pieces. */
-export type Part = {
-  id: number;
-  part_number: string;
-  name: string;
-  color: string;
-  category: string;
-  quantity: number;
-  unit_value_cents: number;
-  storage_location: string;
-  notes: string;
-  created_at: string;
-  updated_at: string;
-  total_value_cents: number;
-};
-
 export type ThemeStat = {
   theme: string;
   kits: number;
@@ -111,12 +95,9 @@ export type ConditionStat = {
 export type Stats = {
   kits: number;
   copies: number;
-  parts_rows: number;
   kit_pieces: number;
-  part_pieces: number;
   total_pieces: number;
   kits_value_cents: number;
-  parts_value_cents: number;
   total_value_cents: number;
   total_spent_cents: number;
   sold_count: number;
@@ -142,17 +123,6 @@ export type CopyInput = {
   purchase_price_cents: number;
   purchase_date: string | null;
   value_cents: number | null;
-  storage_location: string;
-  notes: string;
-};
-
-export type PartInput = {
-  part_number: string;
-  name: string;
-  color: string;
-  category: string;
-  quantity: number;
-  unit_value_cents: number;
   storage_location: string;
   notes: string;
 };
@@ -189,17 +159,6 @@ export type CatalogSet = {
   image_url: string | null;
   /** When the catalog was last read, for "as of <date>". */
   fetched_at: string;
-};
-
-/** A part number resolved to its name, from the keyless parts list. */
-export type PartLookup = {
-  part_number: string;
-  name: string;
-  material: string;
-  /** False when the catalog has no such number. */
-  found: boolean;
-  /** True when the answer came from the local cache rather than the network. */
-  from_cache: boolean;
 };
 
 // ------------------------------------------------------------------ pricing

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { link } from "../lib/router";
-  import { kits, parts, stats, themes } from "../lib/stores";
+  import { kits, stats, themes } from "../lib/stores";
   import { count, euro, euroCompact, shortDate } from "../lib/format";
   import { conditionClasses, conditionLabel, filterKits } from "../lib/collection";
   import KitFormModal from "../components/KitFormModal.svelte";
@@ -506,9 +506,6 @@
   <p class="mt-4 text-center text-xs text-steel">
     Showing {count(visible.length)} of {count($kits.length)} sets ·
     {euro($stats?.total_value_cents ?? 0)} total collection worth
-    {#if ($stats?.parts_value_cents ?? 0) > 0}
-      (incl. {euro($stats?.parts_value_cents ?? 0)} in loose parts)
-    {/if}
   </p>
 {/if}
 
@@ -519,11 +516,6 @@
 <!-- Shared suggestions, populated from what is already in the collection. -->
 <datalist id="theme-suggestions">
   {#each $themes as option (option)}
-    <option value={option}></option>
-  {/each}
-</datalist>
-<datalist id="storage-suggestions">
-  {#each [...new Set($parts.map((p) => p.storage_location).filter(Boolean))] as option (option)}
     <option value={option}></option>
   {/each}
 </datalist>

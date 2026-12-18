@@ -23,7 +23,7 @@
       {#if !s || s.total_pieces === 0}
         Nothing to total yet.
       {:else}
-        {count(s.total_pieces)} pieces across {count(s.kits)} sets and {count(s.parts_rows)} loose-part rows.
+        {count(s.total_pieces)} pieces across {count(s.kits)} set{s.kits === 1 ? "" : "s"}.
       {/if}
     </p>
   </div>
@@ -57,7 +57,6 @@
       <p class="mt-1 text-4xl leading-none font-bold tabular-nums">{euro(s.total_value_cents)}</p>
       <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-white/85">
         <span>{euro(s.kits_value_cents)} in kits</span>
-        <span>{euro(s.parts_value_cents)} in loose parts</span>
       </div>
     </div>
 
@@ -66,14 +65,12 @@
       <p class="mt-1 text-4xl leading-none font-bold tabular-nums text-night">{count(s.total_pieces)}</p>
       <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-steel">
         <span>{count(s.kit_pieces)} in kits</span>
-        <span>{count(s.part_pieces)} loose</span>
       </div>
     </div>
   </div>
 
-  <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+  <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
     <StatTile value={count(s.kits)} label="Sets" hint={`${count(s.copies)} boxes owned`} />
-    <StatTile value={count(s.parts_rows)} label="Loose-part rows" hint={`${count(s.part_pieces)} pieces`} />
     <StatTile
       value={euroCompact(s.total_spent_cents)}
       label="Spent on kits"
@@ -90,7 +87,7 @@
   {#if s.total_pieces === 0}
     <div class="card mt-5 text-center">
       <p class="text-sm text-steel">
-        Add a kit or some loose parts and this page fills itself in.
+        Add a kit and this page fills itself in.
       </p>
       <a href="/" use:link class="btn-primary mt-3">Go to the collection</a>
     </div>

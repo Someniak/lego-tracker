@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import Collection from "./Collection.svelte";
-import { kits, parts, stats, themes } from "../lib/stores";
+import { kits, stats, themes } from "../lib/stores";
 import type { Kit } from "../lib/types";
 
 const sampleKit: Kit = {
@@ -33,7 +33,6 @@ let app: ReturnType<typeof mount> | null = null;
 beforeEach(() => {
   localStorage.clear();
   kits.set([sampleKit]);
-  parts.set([]);
   stats.set(null);
   themes.set([]);
   // jsdom implements no matchMedia, which the modal child reads for reduced motion.

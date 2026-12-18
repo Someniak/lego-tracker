@@ -19,7 +19,7 @@ the host (default 5001).
 ## Memory
 
 Measured on the release binary, not estimated. A realistic collection (14 sets,
-15 copies, 10 loose-part rows, 24 cached images):
+15 copies, 24 cached images):
 
 | Stage | RSS | Peak RSS |
 | --- | --- | --- |
@@ -35,26 +35,17 @@ allocator policy keeps it. It is flat after that — six more logins, five faile
 ones, and eight simultaneous logins all sit at ~28 MB, so concurrency does not
 multiply it. Peak RSS returns to 8.4 MB only on restart.
 
-**The collection size is almost irrelevant.** 1,000 kits + 1,000 copies + 500
-parts (a 341 KB `/api/kits` payload) sat at 9.4 MB, against 8.8 MB for the small
-one. Memory tracks the *request*, not the row count: nothing is cached in RAM, and
-both permanent caches are bytes in SQLite.
-
-**One real spike, once, ever.** The first part lookup downloads a 5.8 MB CSV,
-gunzips it, and stores it whole:
-
-| | RSS |
-| --- | --- |
-| Before the first part lookup | 27.7 MB |
-| After it | **51.6 MB** |
-| A second, different part afterwards | 51.6 MB — flat |
+**The collection size is almost irrelevant.** 1,000 kits + 1,000 copies (a 341 KB
+`/api/kits` payload) sat at 9.4 MB, against 8.8 MB for the small one. Memory
+tracks the *request*, not the row count: nothing is cached in RAM, and the
+permanent caches are bytes in SQLite.
 
 Worst case observed: **68 MB** under 64 concurrent mixed requests with all 8 pool
 connections open and 23 threads. Virtual size reaches ~1.9 GB, but that is thread
 stacks and glibc arenas, not resident.
 
-So: **budget 128 MB, expect 9 MB**, and 52 MB after the parts catalog is used. A
-`mem_limit` of 128 MB on the `web` service would be generous and safe.
+So: **budget 128 MB, expect 9 MB**. A `mem_limit` of 128 MB on the `web` service
+would be generous and safe.
 
 ### What was tried, and what did not work
 
@@ -85,7 +76,7 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 | `COOKIE_SECURE` | `false` | **Must be `true` in production** |
 | `SESSION_TTL_SECS` | `2592000` (30 days) | |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
-| `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for part names and set-fact fallback |
+| `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for set-fact fallback |
 | `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and images |
 | `REBRICKABLE_BASE_URL` | `https://rebrickable.com/api/v3` | Dev-only override for a fixture or mock |
 | `BRICKSET_API_BASE_URL` | `https://brickset.com/api/v3.asmx` | Dev-only override for a fixture or mock |
@@ -93,7 +84,6 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 | `BRICKOWL_BASE_URL` | `https://www.brickowl.com/catalog` | Only for local development. The second price source |
 | `BRICKLINK_BASE_URL` | BrickLink's catalog page | Only for local development. The third price source |
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
-| `PARTS_CSV_BASE_URL` | Rebrickable's `parts.csv.gz` | Only for local development against a saved file. The keyless part fallback |
 | `RUST_LOG` | `info` | |
 
 `/api/healthz` answers `{"status":"ok"}` only after a real `SELECT 1`, so it
@@ -112,21 +102,6 @@ curl -s http://localhost:5001/api/catalog/status
 # {"configured":true,"source":"Brickset","cached_sets":2,"cached_images":3,"cached_image_bytes":240707}
 ```
 
-Part names need no keys either. With `REBRICKABLE_API_KEY` the lookup goes
-straight to the Rebrickable API; without it the public CSV fallback is used:
-
-```bash
-curl -s -b cookies.txt http://localhost:5001/api/catalog/part/3001
-# {"part_number":"3001","name":"Brick 2 x 4","material":"Plastic","found":true,"from_cache":false}
-```
-
-On the keyless path, the **first** part lookup downloads Rebrickable's parts list
-(1.0 MB gzipped, 5.5 MB of CSV) and stores it in the database; after that every
-lookup is local. Measured: the database grows from ~4 KB to ~5.7 MB on the first
-lookup, and the parts screen then works with no network. If you would rather not
-fetch it at all, set `REBRICKABLE_API_KEY` or do not press the button — nothing
-else in the app depends on it.
-
 ### Where the data comes from
 
 The catalog uses one provider interface (`backend/src/integrations/`). Provider
@@ -134,27 +109,17 @@ folders are discovered at build time (`build.rs`) and identify themselves by
 their own id and label, so swapping an integration needs no central provider
 list or enum edit. Set facts prefer the Brickset API, then Rebrickable's API,
 then the public Brickset set page (`brickset.com/sets/10305-1`, parsed as a
-`<dl>` of `<dt>`/`<dd>` pairs rather than as prose). Part names prefer the
-Rebrickable API and fall back to its CSV list. Keys are optional; a missing or
-failing API provider falls through rather than blocking the form.
+`<dl>` of `<dt>`/`<dd>` pairs rather than as prose). Keys are optional; a missing
+or failing API provider falls through rather than blocking the form.
 
 Public scrapers are paced (750 ms between calls; keyed APIs use 100 ms) so bulk
 imports do not burst the sites. A rate-limited image is not cached as permanently
 missing; only confirmed image misses are remembered.
 
-Pictures come from whichever keyless CDN answers first, in this order:
-Brickset, Rebrickable, BrickLink.
-
-Part pictures are colour-aware, and deliberately use **only** Rebrickable's LDraw
-render (`media/parts/ldraw/{colour}/{part}.png`), keyed by colour *name* resolved
-through the table in `integrations::colours` (re-exported as
-`images::colour_id`). BrickLink's `ItemImage/PN/` is not asked
-at all: the two sites number colours differently (`4` is Orange on one and Red on
-the other), and because the bytes are kept forever, an id used in the wrong
-namespace would cache a real photo of the wrong colour *permanently*. An unknown
-colour falls back to the neutral `9999` render rather than a guess, and all
-unknown colours share one canonical cache key. Raw route keys are validated with
-`images::normalize_image_key` before any URL or cache write.
+Set pictures come from whichever keyless CDN answers first, in this order:
+Brickset, Rebrickable, BrickLink. Raw route keys are validated with
+`images::normalize_image_key` before any URL or cache write; only authenticated
+raster images are cached/served, and the image route requires a session.
 
 ### Caching, and why there is no expiry
 
@@ -174,8 +139,8 @@ no TTL, no background refresh, and no way for a cache miss to slow down a page
 you have visited before. The only thing that spends a request on a known set is
 the **Refresh** button.
 
-A **missing** image is cached too (`missing = 1`). Most obscure parts have no
-picture; re-asking three CDNs on every page load would be slow and rude.
+A **missing** image is cached too (`missing = 1`). Some obscure or promo sets
+have no picture; re-asking three CDNs on every page load would be slow and rude.
 
 ### Set numbers are normalised
 
@@ -441,9 +406,9 @@ curl -s -b cookies.txt -OJ http://localhost:5001/api/export.xlsx
 # saved as lego-collection-2026-12-06.xlsx
 ```
 
-Four sheets: **Summary** (the dashboard totals), **Sets** (every set you have
+Three sheets: **Summary** (the dashboard totals), **Sets** (every set you have
 listed, including ones with no copy), **Copies** (every box, sold ones included
-and flagged), **Loose parts**.
+and flagged).
 
 Three things worth knowing before you open it:
 
@@ -525,4 +490,4 @@ make dev-logs
 | Healthcheck fails, logs show `migrations failed` | The database file is corrupt or from a newer schema. Restore a backup. |
 | `429 catalog_rate_limited` | The catalog is throttling lookups. Wait a minute; cached sets are unaffected. |
 | `502 catalog_bad_response` | The catalog page changed shape. The parser in `backend/src/integrations/brickset/public/parse.rs` needs updating. |
-| An image renders as a broken icon | The set or part has no picture. The miss is cached, so it will not be retried. |
+| An image renders as a broken icon | The set has no picture. The miss is cached, so it will not be retried. |

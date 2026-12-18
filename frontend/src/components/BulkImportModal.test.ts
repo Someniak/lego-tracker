@@ -65,7 +65,6 @@ function handleFetch(calls: Call[]) {
     if (url === "/api/kits") {
       return json([{ id: 7, set_number: "10305-1", name: "Lion Knights' Castle" }]);
     }
-    if (url === "/api/parts") return json([]);
     if (url === "/api/stats") return json({});
     if (url === "/api/kits/themes") return json([]);
     return json({ error: { code: "not_found", message: `unexpected ${method} ${url}` } }, 404);

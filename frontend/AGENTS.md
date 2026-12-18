@@ -42,13 +42,10 @@ See `src/routes/KitDetail.svelte` for working examples.
 
 ## Data flow
 
-- The collection (kits, parts, stats, themes) lives in `src/lib/stores.ts` and is
+- The collection (kits, stats, themes) lives in `src/lib/stores.ts` and is
   loaded by one `refresh()`. After any mutation, call `refresh()` rather than
   patching the stores: the totals are computed by the backend, and recomputing
   them in the client is how a dashboard drifts from its list.
-- The one exception is the parts +/- stepper, which patches its own row so the
-  list does not re-order under the user's finger mid-tap; it still refetches
-  `/stats` so the dashboard stays true.
 - HTTP goes through the `api` wrapper in `src/lib/api.ts`. On error show
   `err.message`; branch on `err.code`.
 
@@ -77,14 +74,14 @@ form. Four rules there are deliberate, not accidents:
 `SetThumb.svelte` is the one place a set picture is rendered, used by the
 collection grid/list and the kit page. Two rules:
 
-- **Always build the URL with `setImagePath` / `partImagePath`** from `lib/api.ts`,
-  never by concatenating. `setImagePath` normalises `10305` to `10305-1`; every
-  CDN keys on the variant form, and the bare number 404s on two of the three — so
-  skipping it costs two wasted requests *and* stores a second, permanently-missed
-  cache row for the same box.
-- **A missing picture is normal.** Many sets and most parts have no render, so a
-  miss falls back to a brick glyph and is remembered, rather than showing a
-  broken-image icon or re-requesting on every render.
+- **Always build the URL with `setImagePath`** from `lib/api.ts`, never by
+  concatenating. `setImagePath` normalises `10305` to `10305-1`; every CDN keys
+  on the variant form, and the bare number 404s on two of the three — so skipping
+  it costs two wasted requests *and* stores a second, permanently-missed cache
+  row for the same box.
+- **A missing picture is normal.** Many old, promo or obscure sets have no
+  render, so a miss falls back to a brick glyph and is remembered, rather than
+  showing a broken-image icon or re-requesting on every render.
 
 ## The price tool
 

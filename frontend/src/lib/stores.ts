@@ -1,13 +1,13 @@
 /** Shared app state: the session, the toast channel, and the collection data.
  *
- * The collection (kits, parts, stats) is loaded once and refreshed after every
+ * The collection (kits, stats, themes) is loaded once and refreshed after every
  * mutation rather than patched in place: totals are computed by the backend, and
  * trying to reproduce them in the client is how a dashboard drifts from its
  * list. One `refresh()` is one round trip.
  */
 import { get, writable } from "svelte/store";
 import { api } from "./api";
-import type { Kit, Part, Stats, User } from "./types";
+import type { Kit, Stats, User } from "./types";
 
 // ---------------------------------------------------------------- session
 
@@ -68,14 +68,13 @@ export function flash(msg: string, kind: "ok" | "err" = "ok"): void {
 
 export const kits = writable<Kit[]>([]);
 export const copies = writable<import("./types").Copy[]>([]);
-export const parts = writable<Part[]>([]);
 export const stats = writable<Stats | null>(null);
 export const themes = writable<string[]>([]);
 /** True while a refresh is in flight, so screens can show one spinner. */
 export const loading = writable(false);
 
 /**
- * Reload everything the screens render. The three list endpoints and the stats
+ * Reload everything the screens render. The two list endpoints and the stats
  * are independent, so they are fetched together.
  *
  * A failure here is reported once through `flash` and the previous data is kept:
@@ -84,14 +83,12 @@ export const loading = writable(false);
 export async function refresh(): Promise<void> {
   loading.set(true);
   try {
-    const [kitList, partList, statOut, themeList] = await Promise.all([
+    const [kitList, statOut, themeList] = await Promise.all([
       api.get<Kit[]>("/kits"),
-      api.get<Part[]>("/parts"),
       api.get<Stats>("/stats"),
       api.get<string[]>("/kits/themes"),
     ]);
     kits.set(kitList);
-    parts.set(partList);
     stats.set(statOut);
     themes.set(themeList);
   } catch (err) {

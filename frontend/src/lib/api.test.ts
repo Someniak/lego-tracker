@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, encodeSetNumber, partImagePath, requestWithTimeout, setImagePath } from "./api";
+import { ApiError, api, encodeSetNumber, requestWithTimeout, setImagePath } from "./api";
 import { me, sessionExpired } from "./stores";
 
 afterEach(() => {
@@ -30,25 +30,6 @@ describe("setImagePath", () => {
 
   it("trims", () => {
     expect(setImagePath(" 10305 ")).toBe("/api/catalog/image/set/10305-1");
-  });
-});
-
-describe("partImagePath", () => {
-  it("keys on the part number and the colour NAME, not an id", () => {
-    // The backend resolves the name through one colour table. Passing an id here
-    // is what caused wrong-coloured pictures to be cached forever.
-    expect(partImagePath("3001", "Red")).toBe("/api/catalog/image/part/3001%3ARed");
-  });
-
-  it("survives a colour name with a space", () => {
-    // A raw space would truncate the path segment.
-    const path = partImagePath("3062b", "Light Bluish Gray");
-    expect(path).not.toContain(" ");
-    expect(decodeURIComponent(path.split("/").pop() ?? "")).toBe("3062b:Light Bluish Gray");
-  });
-
-  it("trims both halves", () => {
-    expect(partImagePath(" 3001 ", " Red ")).toBe("/api/catalog/image/part/3001%3ARed");
   });
 });
 

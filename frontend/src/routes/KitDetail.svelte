@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { ApiError, api } from "../lib/api";
-  import { flash, parts, refresh, loading } from "../lib/stores";
+  import { flash, refresh, loading } from "../lib/stores";
   import { centsToInput, count, euro, parseEuroToCents, shortDate } from "../lib/format";
   import { conditionClasses, conditionLabel, copyValueCaption, gain } from "../lib/collection";
   import { link, navigate } from "../lib/router";
@@ -393,7 +393,7 @@
 {/if}
 
 <datalist id="storage-suggestions">
-  {#each [...new Set($parts.map((p) => p.storage_location).filter(Boolean))] as option (option)}
+  {#each [...new Set(copies.map((c) => c.storage_location).filter(Boolean))] as option (option)}
     <option value={option}></option>
   {/each}
 </datalist>

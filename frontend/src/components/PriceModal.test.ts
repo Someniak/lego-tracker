@@ -101,7 +101,7 @@ afterEach(() => {
 });
 
 function refreshDbResponses(url: string): Response | null {
-  if (url === "/api/kits" || url === "/api/parts" || url === "/api/kits/themes") return json([]);
+  if (url === "/api/kits" || url === "/api/kits/themes") return json([]);
   if (url === "/api/stats") return json({});
   if (url === "/api/pricing") return json(priceList);
   return null;

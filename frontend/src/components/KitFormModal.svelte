@@ -414,7 +414,6 @@
                         class="field"
                         bind:value={copyLocation}
                         placeholder="Attic shelf B"
-                        list="storage-suggestions"
                         autocomplete="off"
                       />
                     </div>

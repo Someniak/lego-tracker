@@ -8,7 +8,6 @@
 
   import Collection from "./routes/Collection.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
-  import Parts from "./routes/Parts.svelte";
   import KitDetail from "./routes/KitDetail.svelte";
   import NotFound from "./routes/NotFound.svelte";
 
@@ -61,8 +60,6 @@
         <Collection />
       {:else if $path === "/dashboard"}
         <Dashboard />
-      {:else if $path === "/parts"}
-        <Parts />
       {:else}
         <NotFound />
       {/if}

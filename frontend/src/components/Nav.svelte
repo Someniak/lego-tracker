@@ -3,25 +3,20 @@
   import { link, path } from "../lib/router";
 
   // Primary navigation. The collection screen is the home; the dashboard is the
-  // worth/pieces view; parts is the bulk inventory. Prices live in the
-  // Collection actions menu as a popup, not a separate destination.
+  // worth/pieces view. Prices live in the Collection actions menu as a popup,
+  // not a separate destination.
   //
   // Labels are literal rather than i18n keys: the app is English-only, and a
   // translation layer nobody uses is one more thing to keep in sync.
   const links = [
     { href: "/", label: "Collection" },
     { href: "/dashboard", label: "Dashboard" },
-    { href: "/parts", label: "Loose parts" },
   ] as const;
 
   // Which link is current, derived from the path so every route (including a
   // deep-linked kit) still highlights its section.
   const activeHref = $derived(
-    $path === "/dashboard" || $path.startsWith("/dashboard")
-      ? "/dashboard"
-      : $path === "/parts" || $path.startsWith("/parts")
-        ? "/parts"
-        : "/",
+    $path === "/dashboard" || $path.startsWith("/dashboard") ? "/dashboard" : "/",
   );
 </script>
 

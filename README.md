@@ -6,16 +6,16 @@ is worth.
 Each set is entered once with its own facts (piece count, retail price), then
 every physical box you own of it is recorded separately — what you paid, what
 it's worth now, where it lives, and whether it's sealed, complete, built or
-incomplete. Duplicates collapse into one row with a quantity. Bulk loose pieces
-are tracked the same way. Every total on the dashboard is derived from those
-rows, so the collection stays consistent with itself.
+incomplete. Duplicates collapse into one row with a quantity. Every total on the
+dashboard is derived from those rows, so the collection stays consistent with
+itself.
 
 Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
 
 Set details, prices and pictures work **with no account or API key** — enter
 `10305` and the form fills itself. Optional Rebrickable and Brickset API keys
-are preferred for bulk catalog and part lookups when set, with the public
-fallback still available. See
+are preferred for set-fact lookups when set, with the public fallback still
+available. See
 [set details from the catalog](#set-details-from-the-catalog) and
 [current prices](#current-prices).
 
@@ -63,9 +63,9 @@ These four rules are the whole app. They are implemented once, in
 | Rule                       | Meaning                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | **Live copy**        | Not deleted and not sold. Only live copies count.                                           |
-| **Pieces**           | `Σ (copy quantity × set piece count)` + `Σ loose part quantity`                      |
+| **Pieces**           | `Σ (copy quantity × set piece count)`                                                |
 | **A copy's value**   | What you appraised it at; otherwise the latest collected market estimate for its condition; otherwise the set's retail price — times quantity. Unknown stays `—`, not €0.00. |
-| **Collection worth** | Live kit copies + loose parts                                                               |
+| **Collection worth** | Live kit copies                                                                      |
 
 Selling a copy removes it from the worth but keeps its row, so the ledger of
 what changed hands survives. Deleting a kit hides it and everything under it
@@ -96,7 +96,7 @@ What it deliberately does not do:
   works by hand.
 - **It does not require an account.** No sign-up, no seller registration, no
   key. Optional `REBRICKABLE_API_KEY` / `BRICKSET_API_KEY` values make catalog
-  and part lookups use the official APIs; unset keys keep the public fallback.
+  lookups use the official APIs; unset keys keep the public fallback.
 
 Where the numbers come from, how the cache works and the failure codes:
 [`docs/OPS.MD`](docs/OPS.MD). Design: [`docs/ARCH.MD`](docs/ARCH.MD).
@@ -167,14 +167,13 @@ codes.
 ## Export to Excel
 
 The **Export to Excel** button on the dashboard downloads your whole collection as
-one `.xlsx` workbook — no plugin needed, it is built by the backend. Four sheets:
+one `.xlsx` workbook — no plugin needed, it is built by the backend. Three sheets:
 
 | Sheet                 | What is in it                                                          |
 | --------------------- | ---------------------------------------------------------------------- |
 | **Summary**     | The dashboard totals: pieces, worth, spent, sold                       |
 | **Sets**        | Every set you listed, with pieces, RRP, boxes owned and worth          |
 | **Copies**      | Every box: condition, what you paid, value, storage, sold rows flagged |
-| **Loose parts** | Part number, colour, category, quantity and value                      |
 
 Money arrives as real numbers, so you can sum a column. The totals are values
 rather than formulas, which is why they cannot drift from the app. Sold copies are

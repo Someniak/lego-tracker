@@ -87,15 +87,12 @@ credential failures are counted, not database/configuration errors.
 
 ## Image keys and responses
 
-The `/api/catalog/image/{kind}/{key}` route requires a `CurrentUser` session so an
+The `/api/catalog/image/set/{key}` route requires a `CurrentUser` session so an
 anonymous caller cannot trigger outbound CDN fetches or grow the permanent
 `images` table. It validates the key before any CDN URL or SQLite write
-(`images::normalize_image_key`): set keys use the same normalised set-number
-rule as catalog lookups, part numbers are restricted to LDraw-safe characters,
-and unknown colours collapse to the neutral `9999` cache key instead of creating
-a permanent row per arbitrary spelling. Cache lookups and stores also reject
-invalid keys directly, so a caller cannot grow the permanent `images` table with
-junk.
+(`images::normalize_image_key`) using the same normalised set-number rule as
+catalog lookups. Cache lookups and stores also reject invalid keys directly, so
+a caller cannot grow the permanent `images` table with junk.
 
 Cached and served `Content-Type` is restricted to raster image types; SVG and
 other active content are rejected rather than re-served from our origin.

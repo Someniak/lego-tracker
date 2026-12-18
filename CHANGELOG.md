@@ -8,9 +8,9 @@ current work sits under **Unreleased**.
 ## The short version
 
 - **Accounts and collection** — one-collector login, kits and physical copies,
-  loose parts, sold history and dashboard totals.
-- **Keyless catalog** — set details, box pictures, part names and part pictures
-  fetched on demand and cached locally with no account or API key.
+  sold history and dashboard totals.
+- **Keyless catalog** — set details and box pictures fetched on demand and
+  cached locally with no account or API key.
 - **Prices, import and export** — mean prices from public sources, pasted set
   list import, and an Excel workbook that matches the app.
 - **Operations and fixes** — single-container deployment, modular backend
@@ -30,23 +30,21 @@ current work sits under **Unreleased**.
   paid, appraised value, storage location, purchase date and notes. Duplicates
   are one row with a quantity. Selling records `sold_at` so the row stays in the
   ledger while leaving the collection worth; deleting is soft and keeps history.
-- **Loose parts** — track parts with name, colour, category, quantity and
-  per-unit value, including inline quantity steppers for quick adjustments.
 - **Dashboard totals** — pieces, collection worth, spent, sold and net figures,
-  all derived from live copies and loose parts by the same backend rules as the
-  collection lists.
+  all derived from live copies by the same backend rules as the collection
+  lists.
 - **Keyless set catalog lookup** — type a set number to fill name, theme, year,
   pieces, minifigs, RRP and current New/Used market value from Brickset’s public
   page. No account, API key or configuration is required. A lookup only fills
   empty price/notes fields, never overwrites entered money, and leaves every
   field editable if the catalog is unavailable.
-- **Provider layer with optional keyed APIs** — external sources implement shared
-  `CatalogProvider`, `PriceProvider` and `PartProvider` interfaces. Optional
+- **Provider layer with optional keyed APIs** — external sources implement one
+  shared `Provider` interface with dynamic capabilities and identity. Optional
   `BRICKSET_API_KEY` and `REBRICKABLE_API_KEY` credentials prefer the Brickset and
-  Rebrickable APIs for set facts and part lookups, while the public Brickset page
-  and Rebrickable CSV remain keyless fallbacks. BrickLink and BrickOwl prices
-  use public-page providers. Public scrapers are paced, and a failed keyed API
-  falls through instead of blocking a lookup.
+  Rebrickable APIs for set facts, while the public Brickset page remains the
+  keyless fallback. BrickLink and BrickOwl prices use public-page providers.
+  Public scrapers are paced, and a failed keyed API falls through instead of
+  blocking a lookup.
 - **Permanent catalog and picture cache** — sets, misses and image bytes are
   stored in SQLite forever with no TTL. Pictures are served from the app’s own
   origin, work offline, and are fetched once per set or image. Set numbers are
@@ -58,14 +56,6 @@ current work sits under **Unreleased**.
   grid and a dense, remembered list showing set number, name, theme, year,
   minifigs, pieces owned/set, condition, RRP, paid, worth, notes and the latest
   New/Used market estimate with its as-of/stale state.
-- **Part name lookup** — enter a part number and use **Look up name** to fill an
-  empty name and category from Rebrickable’s public parts CSV. The CSV is
-  downloaded once and stored locally, with per-part cache rows including
-  misses; numbered entries and missing parts are reported plainly.
-- **Part pictures** — loose-part rows show colour-aware LDraw renders from the
-  app’s own origin. All 273 Rebrickable colours resolve, `grey`/`gray` are
-  treated as the same spelling, and unknown or renderless colours fall back to
-  the neutral render instead of guessing a colour.
 - **Current prices** — the Current prices popup (Collection → **Actions** →
   **View current prices**) is a compact summary of three headline figures
   (sealed today, opened today and sealed + opened), each with its own gain and
@@ -91,7 +81,7 @@ current work sits under **Unreleased**.
   **Not in the catalog**, or a failure with its own **Retry**, adding one copy in
   the chosen condition.
 - **Excel export** — **Export to Excel** downloads one `.xlsx` workbook with
-  Summary, Sets, Copies and Loose parts sheets. Totals are values, not formulas;
+  Summary, Sets and Copies sheets. Totals are values, not formulas;
   money cells are numeric; sold copies stay in the file dimmed and marked
   `Sold` while excluded from worth; sets with no copy show `Not owned`.
 - **Favicon** — the browser tab uses the nav wordmark: a yellow rounded square
@@ -99,6 +89,11 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Loose parts removed** — the app now tracks sets only. Removed the Loose-parts
+  tab/route, bulk-part rows, quantity steppers, `/api/parts`, part-name lookup,
+  part images and their caches/providers, part totals from stats/dashboard/export,
+  and the `Loose parts` workbook sheet. Migration `0011` drops the part tables and
+  purges cached part images; historical migrations remain untouched.
 - **Prices moved into a Collection action menu** — removed the standalone Prices
   navigation tab/route and the per-set table/search/sort/row-rescan from the
   popup. Collection → **Actions** now opens a compact current-prices summary
@@ -144,12 +139,7 @@ current work sits under **Unreleased**.
   a copy uses its manual appraisal, else the latest figure for its condition,
   else the set's retail price. Unknown worth shows `—` instead of €0.00, and the
   newest snapshot wins when catalog and rescan data disagree.
-- **Part colour cache correctness** — part images are keyed by colour name and
-  resolved through the LDraw colour namespace instead of mixing BrickLink and
-  Rebrickable ids, which could permanently cache a correctly rendered photo of
-  the wrong colour. Every colour now resolves, and a migration removed old
-  part-image cache rows while leaving set images intact.
-- **Missing pictures are quiet** — cached misses and renderless parts reuse the
+- **Missing pictures are quiet** — cached misses and renderless sets reuse the
   brick placeholder instead of showing broken images or re-requesting on every
   render. Rate-limited or unreachable image CDNs are returned as transient errors
   rather than permanently cached as missing.

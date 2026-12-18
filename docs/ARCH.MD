@@ -17,7 +17,7 @@ surface to get wrong.
                        │                              │           │
                        │                              ▼           │
                        │                  SQLite (WAL)            │
-                       │            kits · copies · parts         │
+                       │                kits · copies            │
                        │   catalog_cache · price_cache · images   │
                        └───────────────────────┬──────────────────┘
                                                │ paced, cached
@@ -53,22 +53,14 @@ a sealed one at the same time — which is exactly what a collection looks like.
 is not an optimisation: it is the difference between a list you maintain and a
 list you stop maintaining.
 
-Loose parts are a third table, deliberately flat:
-
-```text
-  parts
-  ─────
-  name "Brick 2x4"  color "Light Bluish Gray"  quantity 300  unit_value 4c
-```
-
-Per-unit value rather than a total, because that is what stays true when you dig
-out twenty of them.
+The app tracks sets only; the former loose-parts table and part-catalog lookup
+were removed (migration `0011` drops their tables and cached part images).
 
 ## Persistence: repositories own SQL
 
 `backend/src/repositories/` is the only layer that executes SQL. Each aggregate
-has a module (`kits`, `copies`, `parts`, `stats`, `accounts`, `pricing`,
-`catalog_cache`, `part_catalog`, `sessions`, `images`, `health`) returning typed
+has a module (`kits`, `copies`, `stats`, `accounts`, `pricing`,
+`catalog_cache`, `sessions`, `images`, `health`) returning typed
 rows or domain structs. Services own validation, ownership, pricing calculations
 and error mapping; handlers parse and delegate. This keeps raw SQL auditable and
 scoped without an ORM.
@@ -76,8 +68,8 @@ scoped without an ORM.
 ## Providers: keyed APIs with public fallbacks
 
 External sources live in `backend/src/integrations/` behind one `Provider` interface with capability
-flags and methods (`supports_catalog`, `supports_prices`, `supports_parts`,
-`supports_part_list`, `supports_images`, `canonical_image_key`, `image_urls`).
+flags and methods (`supports_catalog`, `supports_prices`, `supports_images`,
+`canonical_image_key`, `image_urls`).
 Each provider has one folder: `brickset/`, `rebrickable/`, `brickowl/`,
 `bricklink/`. `public` holds keyless pages, CSVs and image CDNs; `brickset/` and
 `rebrickable/` additionally expose an optional `keyed` API client when their API
@@ -90,9 +82,8 @@ no hand-maintained provider list, and provider identity is dynamic: each provide
 supplies `id()` and `label()`, which travel with pricing provenance and cache
 entries instead of living in a shared enum. The registries and image source
 resolver filter that set by capability dynamically, so application code never
-names a provider. Shared normalisers and wire types live in `integrations/model.rs`,
-and the static LDraw colour table in `integrations/colours.rs`. The services only
-see the normalised types (`SetPage`, `Quote`, `PartRecord`). Providers own the wire
+names a provider. Shared normalisers and wire types live in `integrations/model.rs`.
+The services only see the normalised types (`SetPage`, `Quote`). Providers own the wire
 only; validation, caching, provenance and collection rules stay in `services/`.
 `tests/provider_discovery.rs` enforces the discovery and public/keyed contract
 without hard-coding provider names.
@@ -100,9 +91,8 @@ without hard-coding provider names.
 | Capability | Keyed API provider | Public fallback / scraper |
 | --- | --- | --- |
 | Set facts | Brickset API, then Rebrickable API | Public Brickset page |
-| Part names | Rebrickable API | Rebrickable parts CSV |
 | Prices | — | Brickset, BrickOwl and BrickLink public pages |
-| Pictures | — | Keyless image CDNs, stored as bytes |
+| Set pictures | — | Keyless image CDNs, stored as bytes |
 
 Keys are optional: an unset key marks that provider unconfigured and the registry
 falls through to the public route. A configured API that fails also falls
@@ -117,9 +107,8 @@ account or API key required**, and optional Brickset/Rebrickable keys for a
 structured, nicer-to-share API path.
 
 Brickset's *public set page* needs nothing and carries RRP plus current New/Used
-market values; Rebrickable's *public parts CSV* needs nothing either. When the
-keyed APIs are configured they are preferred for set facts and part lookups, with
-the public routes kept as fallbacks.
+market values. When the keyed Brickset/Rebrickable APIs are configured they are
+preferred for set facts, with the public page kept as the fallback.
 
 ```text
   GET /api/catalog/set/10305
@@ -145,9 +134,8 @@ Five decisions that were not obvious:
 | --- | --- |
 | **Parse `<dt>`/`<dd>` pairs, not prose** | The public-page fallback is a definition list. That structure is a contract the site has kept for years; a regex over "RRP £344.99" would break on the next layout tweak. Keyed API responses are JSON instead. |
 | **Images as bytes in SQLite, not a URL** | A CDN can withdraw an image, and a collection maintained for years should not lose its pictures. It also means the browser never talks to a third party. |
-| **Part pictures are requested by colour name, not colour id** | BrickLink and Rebrickable number colours differently (`4` is Orange on one, Red on the other). Since image bytes are cached forever, using an id in the wrong namespace would cache a wrong-coloured picture permanently. The name is resolved through the shared table in `integrations::colours` (re-exported as `images::colour_id`), and only the LDraw namespace is asked. |
 | **No cache expiry at all** | A set's name and pieces never change, and the price fields are explicitly a snapshot (`fetched_at`). A TTL would only add a way to lose data and spend a request. Cache hits return the stored `fetched_at`, not the time of the request. |
-| **Cache the misses too** | Most obscure parts have no picture. Re-asking three CDNs on every page load would be slow and rude. `missing = 1` means "we looked" — but only after a confirmed miss, never after a 429 or a transient network error. |
+| **Cache the misses too** | Some obscure or promo sets have no picture. Re-asking three CDNs on every page load would be slow and rude. `missing = 1` means "we looked" — but only after a confirmed miss, never after a 429 or a transient network error. |
 | **Keys are optional, not required** | An unset key marks that provider unconfigured and the public route still answers, so a fresh install has the feature with no setup. |
 
 Money and catalog facts stay separate. A lookup fills in what the catalog knows
@@ -169,33 +157,6 @@ permanent cache row, so anonymous callers must not be able to grow it. Pixels
 are cached and served only for raster MIME types (SVG is rejected), responses
 carry `X-Content-Type-Options: nosniff`, and a missing-image 404 carries
 `Cache-Control` so a known miss is not re-requested on every page load.
-
-### Part names
-
-The parts screen asks for a name and a category, and the part number is the one
-thing a collector reliably knows. `GET /api/catalog/part/3001` fills the rest
-from the keyed Rebrickable API when configured, otherwise from Rebrickable's
-public parts list.
-
-That list is a 1 MB CSV (65,057 rows) and it is **fetched, never vendored**:
-Rebrickable's docs say to review the Terms for "restrictions/allowed use of the
-API and the data it provides", and reading a row over HTTP when someone needs it
-is ordinary use, where copying the whole table into this repository would be
-redistribution. Two caches make that cheap, both permanent:
-
-| Cache | Holds | Why no TTL |
-| --- | --- | --- |
-| `part_catalog_source` | the CSV body, once | a part's name does not change, and re-downloading a megabyte to answer one question is rude |
-| `part_catalog` | one row per number, misses included (`found = 0`) | the second lookup is free and works offline; a miss must not be re-scanned per keystroke |
-
-One trap worth recording: the CDN serves the `.csv.gz` as
-`application/octet-stream` with **no** `Content-Encoding`, so nothing decompresses
-it. Reading it as text yields 1 MB of gzip bytes and every lookup answers "not
-found" — which is exactly what happened the first time.
-`integrations::rebrickable::public::inflate` now checks the `1f 8b` magic explicitly.
-
-Coverage is not total: Rebrickable's list has no row for some numbers that do
-exist (e.g. `4073`), so a miss is reported as a miss rather than guessed at.
 
 ## Prices
 
@@ -342,9 +303,9 @@ aggregate query so the dashboard and the list can never disagree:
 | --- | --- |
 | A **live** copy is not deleted and not sold | both |
 | A copy whose kit is soft-deleted is unreadable, unwritable and uncounted | `copies.rs`, `stats.rs` |
-| **Pieces** = Σ(copy qty × set pieces) + Σ(part qty) | `stats.rs` |
+| **Pieces** = Σ(copy qty × set pieces) | `stats.rs` |
 | A copy is worth its **appraised value, else latest market for its condition, else retail**, × qty | both |
-| **Worth** = live kit copies + loose parts | `stats.rs` |
+| **Worth** = live kit copies | `stats.rs` |
 
 `sold_at IS NOT NULL` is what removes a copy from the worth without deleting its
 row. That is the whole reason selling is a column and not a delete. Unknown copy
@@ -360,16 +321,15 @@ the dashboard.
 
 ## Export
 
-`GET /api/export.xlsx` → `services/export/` → one workbook, four sheets. It
-calls `stats::collection_stats`, `kits::list_kits`, `copies::list_copies`, and
-`parts::list_parts` — the identical functions the four screens call — so the file
-is a *view* of the collection, not a parallel calculation that can drift.
+`GET /api/export.xlsx` → `services/export/` → one workbook, three sheets. It
+calls `stats::collection_stats`, `kits::list_kits`, and `copies::list_copies` —
+the identical functions the screens call — so the file is a *view* of the
+collection, not a parallel calculation that can drift.
 
 ```text
   stats.rs      ─┐
-  kits.rs        │
-  copies.rs      ├─→ export::build → spawn_blocking(render) → Vec<u8> → .xlsx
-  parts.rs      ─┘        │
+  kits.rs        ├─→ export::build → spawn_blocking(render) → Vec<u8> → .xlsx
+  copies.rs     ─┘        │
                           └─ money(): cents → f64, exactly once
 ```
 
@@ -428,11 +388,11 @@ throttle and authentication keys. Failed attempts are throttled per email
 (`state::LoginLimiter`, 5 per 5 minutes, `429 too_many_attempts`). Expired
 sessions are purged at boot and every 6 hours while the server runs.
 
-Cacheable external lookups (catalog set, part and image) take a striped
+Cacheable external lookups (catalog set and image) take a striped
 `state::KeyedLocks` stripe keyed by the **canonical** request key (normalised set
-number, normalised part number, canonical image key), so aliases of the same
-resource share one lock and two concurrent cold requests do not both hit the
-upstream; the second re-reads the cache after the first finishes.
+number, canonical image key), so aliases of the same resource share one lock and
+two concurrent cold requests do not both hit the upstream; the second re-reads
+the cache after the first finishes.
 
 On the frontend, `api.ts` maps both `TimeoutError` (`AbortSignal.timeout()`) and
 `AbortError` to the timeout error, and only sets `sessionExpired` after a session
