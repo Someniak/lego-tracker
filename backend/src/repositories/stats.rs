@@ -48,11 +48,13 @@ pub async fn part_totals(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<(i64
 pub async fn sold_totals(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<(i64, i64)> {
     let row = sqlx::query_as(
         r#"
-        SELECT COALESCE(SUM(quantity), 0),
-               COALESCE(SUM(quantity * sold_price_cents), 0)
-          FROM copies
-         WHERE owner_id = ? AND is_deleted = 0 AND sold_at IS NOT NULL
-           AND sold_price_cents IS NOT NULL
+        SELECT COALESCE(SUM(c.quantity), 0),
+               COALESCE(SUM(c.quantity * c.sold_price_cents), 0)
+          FROM copies c
+          JOIN kits k ON k.id = c.kit_id
+         WHERE c.owner_id = ? AND c.is_deleted = 0 AND c.sold_at IS NOT NULL
+           AND c.sold_price_cents IS NOT NULL
+           AND k.is_deleted = 0 AND k.owner_id = c.owner_id
         "#,
     )
     .bind(owner_id.get())

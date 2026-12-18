@@ -14,7 +14,7 @@ SELECT c.id, c.kit_id, c.condition, c.quantity, c.purchase_price_cents,
        c.quantity * COALESCE(c.value_cents, k.retail_price_cents)  AS total_value_cents,
        CASE WHEN c.sold_at IS NULL THEN 0 ELSE 1 END                AS is_sold
   FROM copies c
-  JOIN kits k ON k.id = c.kit_id
+  JOIN kits k ON k.id = c.kit_id AND k.is_deleted = 0
 "#;
 
 #[derive(sqlx::FromRow)]
@@ -158,7 +158,13 @@ pub async fn update_copy(
         "UPDATE copies
             SET condition = ?, quantity = ?, purchase_price_cents = ?, purchase_date = ?,
                 value_cents = ?, storage_location = ?, notes = ?, updated_at = ?
-          WHERE id = ? AND owner_id = ? AND is_deleted = 0",
+          WHERE id = ? AND owner_id = ? AND is_deleted = 0
+            AND EXISTS (
+                SELECT 1 FROM kits k
+                 WHERE k.id = copies.kit_id
+                   AND k.owner_id = copies.owner_id
+                   AND k.is_deleted = 0
+            )",
     )
     .bind(&input.condition)
     .bind(input.quantity)
@@ -186,7 +192,13 @@ pub async fn mark_sold(
 ) -> ApiResult<u64> {
     let affected = sqlx::query(
         "UPDATE copies SET sold_at = ?, sold_price_cents = ?, updated_at = ?
-          WHERE id = ? AND owner_id = ? AND is_deleted = 0 AND sold_at IS NULL",
+          WHERE id = ? AND owner_id = ? AND is_deleted = 0 AND sold_at IS NULL
+            AND EXISTS (
+                SELECT 1 FROM kits k
+                 WHERE k.id = copies.kit_id
+                   AND k.owner_id = copies.owner_id
+                   AND k.is_deleted = 0
+            )",
     )
     .bind(sold_at)
     .bind(sold_price_cents)
@@ -205,7 +217,11 @@ pub async fn find_sold_at(
     copy_id: i64,
 ) -> ApiResult<Option<Option<String>>> {
     let row: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT sold_at FROM copies WHERE id = ? AND owner_id = ? AND is_deleted = 0",
+        "SELECT c.sold_at
+           FROM copies c
+           JOIN kits k ON k.id = c.kit_id
+          WHERE c.id = ? AND c.owner_id = ? AND c.is_deleted = 0
+            AND k.is_deleted = 0",
     )
     .bind(copy_id)
     .bind(owner_id.get())
@@ -222,7 +238,13 @@ pub async fn mark_unsold(
 ) -> ApiResult<u64> {
     let affected = sqlx::query(
         "UPDATE copies SET sold_at = NULL, sold_price_cents = NULL, updated_at = ?
-          WHERE id = ? AND owner_id = ? AND is_deleted = 0 AND sold_at IS NOT NULL",
+          WHERE id = ? AND owner_id = ? AND is_deleted = 0 AND sold_at IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM kits k
+                 WHERE k.id = copies.kit_id
+                   AND k.owner_id = copies.owner_id
+                   AND k.is_deleted = 0
+            )",
     )
     .bind(now)
     .bind(copy_id)
@@ -241,7 +263,13 @@ pub async fn soft_delete_copy(
 ) -> ApiResult<u64> {
     let affected = sqlx::query(
         "UPDATE copies SET is_deleted = 1, updated_at = ?
-          WHERE id = ? AND owner_id = ? AND is_deleted = 0",
+          WHERE id = ? AND owner_id = ? AND is_deleted = 0
+            AND EXISTS (
+                SELECT 1 FROM kits k
+                 WHERE k.id = copies.kit_id
+                   AND k.owner_id = copies.owner_id
+                   AND k.is_deleted = 0
+            )",
     )
     .bind(now)
     .bind(copy_id)
