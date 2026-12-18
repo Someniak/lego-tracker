@@ -181,7 +181,7 @@ sealed and opened, against what LEGO asked for it at launch?
 The UI is a popup opened from the Collection **Actions** menu, not a separate
 navigation destination: **View current prices** opens it; **Update prices** opens
 it and starts the full scan. The popup is a compact summary (three headline
-cards, coverage caption, update status and final report) — it does not repeat
+cards, coverage panel, update status and final report) — it does not repeat
 the per-set table; the Collection list and kit detail carry each
 set's New/Used estimates and Worth now. While the scan runs, the popup polls
 `refresh-status` for a determinate progress bar (or an indeterminate preparing

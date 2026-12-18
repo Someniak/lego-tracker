@@ -128,8 +128,13 @@ describe("PriceModal", () => {
     expect(text).toContain("Current prices");
     expect(text).toContain("Sealed today");
     expect(text).toContain("€362.00");
-    expect(text).toContain("Brickset");
+    expect(text).toContain("Mean of Brickset");
     expect(text).toContain("Update prices");
+    expect(text).toContain("1 of 1 set priced");
+    expect(text).toContain("Every listed set has a current quote");
+    expect(
+      dialog!.querySelector('[aria-label="Sets with a current price"]')?.getAttribute("aria-valuenow"),
+    ).toBe("1");
     expect(dialog!.querySelector("table")).toBeNull();
     expect(text).not.toContain("Price sources");
     expect(text).not.toContain("Lion Knights' Castle");

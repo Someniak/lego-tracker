@@ -94,7 +94,7 @@ Collection **Actions** menu (there is no standalone Prices route/tab), and
   button. Do not add an on-open rescan; the **Update prices** action is the
   explicit opt-in that opens it with `autostart`.
 - **The popup is a summary, not a second collection table.** It shows the
-  headline cards, coverage caption, update/progress status and report. Per-set
+  headline cards, coverage panel, update/progress status and report. Per-set
   New/Used values and Worth now live in the Collection list and kit detail; do
   not re-add the old per-set table/search/sort/row-rescan or source panel to the
   popup.

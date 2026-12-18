@@ -4,7 +4,6 @@
   import { count, euro, shortDate } from "../lib/format";
   import { flash, refresh } from "../lib/stores";
   import {
-    DELTA_CLASSES,
     deltaTone,
     estimateCaption,
     gainLine,
@@ -88,8 +87,27 @@
   const rescanTargets = $derived(data ? needsRescan(data.rows) : []);
   const lastQuote = $derived(data ? oldestQuote(data.rows) : null);
   const caption = $derived(data ? estimateCaption(data.totals) : null);
+  const missingQuotes = $derived(
+    data ? Math.max(0, data.totals.sets - data.totals.sets_priced) : 0,
+  );
+  const coveragePct = $derived(
+    data && data.totals.sets > 0
+      ? Math.min(100, Math.max(0, Math.round((data.totals.sets_priced / data.totals.sets) * 100)))
+      : 0,
+  );
   const scanPct = $derived(scanProgressPct(scanStatus));
   const scanLabel = $derived(scanStatusLabel(scanStatus));
+
+  const GAIN_BADGE: Record<string, string> = {
+    up: "border-condSealed/30 bg-condSealed/10 text-condSealed",
+    down: "border-brick/30 bg-brick/10 text-brick",
+    flat: "border-plate bg-plate/40 text-steel",
+    none: "border-plate bg-plate/30 text-steel",
+  };
+
+  function gainBadgeClass(gainCents: number): string {
+    return GAIN_BADGE[deltaTone(gainCents)] ?? GAIN_BADGE.none;
+  }
 
   /**
    * The sources behind a condition's total, as names.
@@ -191,16 +209,17 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="prices-title"
-        class="relative my-auto w-full max-w-4xl rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
+        class="relative my-auto w-full max-w-4xl rounded-stud border-2 border-plate bg-white p-5 shadow-crisp sm:p-6"
         in:scale={panelIn}
         out:fade={backdrop}
       >
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="prices-title" class="text-2xl">Current prices</h2>
-            <p class="mt-0.5 text-sm text-steel">
-              What each set would fetch today: sealed and opened, against LEGO's introduction
-              price.
+            <p class="section-title text-brick">Collection value</p>
+            <h2 id="prices-title" class="mt-0.5 text-2xl">Current prices</h2>
+            <p class="mt-1 max-w-xl text-sm text-steel">
+              What your boxes would fetch today — sealed, opened, and both ways — against LEGO's
+              introduction price.
             </p>
           </div>
 
@@ -375,86 +394,239 @@
       <a href="/" use:link class="btn-primary mt-4">Go to the collection</a>
     </div>
   {:else}
-    <!-- The estimate, and the caveat that makes it honest. Two condition cards,
-         each carrying its total, its signal and its percentage, then the
-         combined figure: what the whole collection is worth sold both ways. -->
+    <!-- Three equally weighted condition cards: the value, how many boxes it
+         covers, its move since introduction, and where the mean came from. -->
     <div class="mt-5 grid gap-3 sm:grid-cols-3">
-      <div class="relative overflow-hidden rounded-stud border-2 border-brick bg-brick p-5 text-white shadow-crisp">
-        <p class="text-xs font-semibold tracking-[0.14em] text-white/75 uppercase">Sealed today</p>
-        <p class="mt-1 text-3xl leading-none font-bold tabular-nums">
+      <div class="rounded-stud border-2 border-t-4 border-plate border-t-condSealed bg-white p-4 shadow-crisp-sm">
+        <div class="flex items-start justify-between gap-2">
+          <p class="section-title">Sealed today</p>
+          <span
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-stud bg-condSealed/10 text-condSealed"
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+              <path d="m3.3 7 8.7 5 8.7-5M12 22V12" />
+            </svg>
+          </span>
+        </div>
+        <p class="price mt-2 text-3xl leading-none font-bold tabular-nums text-night">
           {euro(data.totals.unopened_cents)}
         </p>
-        <p class="mt-2 text-xs text-white/85">
-          {count(data.totals.sealed_boxes_priced)} of {count(data.totals.sealed_boxes)} sealed box{data.totals.sealed_boxes === 1 ? "" : "es"} priced
+        <p class="mt-2 text-xs text-steel">
+          {count(data.totals.sealed_boxes_priced)} of {count(data.totals.sealed_boxes)} sealed
+          box{data.totals.sealed_boxes === 1 ? "" : "es"} priced
         </p>
-        <p class="price mt-1 text-sm font-semibold text-white">
+        <div class="mt-3">
           {#if data.totals.compared_sets > 0}
-            {gainLine(data.totals.unopened_gain_cents, data.totals.unopened_gain_pct)}
+            <span
+              class="inline-flex items-center gap-1 rounded-stud border px-2 py-0.5 text-xs font-semibold {gainBadgeClass(
+                data.totals.unopened_gain_cents,
+              )}"
+            >
+              {#if deltaTone(data.totals.unopened_gain_cents) === "up" || deltaTone(data.totals.unopened_gain_cents) === "down"}
+                <svg
+                  viewBox="0 0 24 24"
+                  class="h-3.5 w-3.5 {deltaTone(data.totals.unopened_gain_cents) === "down" ? "rotate-180" : ""}"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  aria-hidden="true"
+                >
+                  <path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              {/if}
+              {gainLine(data.totals.unopened_gain_cents, data.totals.unopened_gain_pct)}
+            </span>
           {:else}
-            Nothing to compare yet
+            <span class="text-xs text-steel">Nothing to compare yet</span>
           {/if}
-        </p>
+        </div>
         {#if sourceNames(data.totals.sealed_sources)}
-          <p class="mt-1 truncate text-[0.65rem] text-white/70">
-            mean of {sourceNames(data.totals.sealed_sources)}
+          <p class="mt-3 truncate border-t border-plate pt-2 text-[0.65rem] text-steel">
+            Mean of {sourceNames(data.totals.sealed_sources)}
           </p>
         {/if}
       </div>
 
-      <div class="relative overflow-hidden rounded-stud border-2 border-plate bg-white p-5 shadow-crisp">
-        <p class="text-xs font-semibold tracking-[0.14em] text-steel uppercase">Opened today</p>
-        <p class="mt-1 text-3xl leading-none font-bold tabular-nums text-night">
+      <div class="rounded-stud border-2 border-t-4 border-plate border-t-condComplete bg-white p-4 shadow-crisp-sm">
+        <div class="flex items-start justify-between gap-2">
+          <p class="section-title">Opened today</p>
+          <span
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-stud bg-condComplete/10 text-condComplete"
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 9V7l9-4 9 4v2" />
+              <path d="m3 9 9 4 9-4M3 9v10l9 4 9-4V9M12 13v10" />
+            </svg>
+          </span>
+        </div>
+        <p class="price mt-2 text-3xl leading-none font-bold tabular-nums text-night">
           {euro(data.totals.opened_cents)}
         </p>
         <p class="mt-2 text-xs text-steel">
-          {count(data.totals.opened_boxes_priced)} of {count(data.totals.opened_boxes)} opened box{data.totals.opened_boxes === 1 ? "" : "es"} priced
+          {count(data.totals.opened_boxes_priced)} of {count(data.totals.opened_boxes)} opened
+          box{data.totals.opened_boxes === 1 ? "" : "es"} priced
         </p>
-        <p class="price mt-1 text-sm font-semibold {DELTA_CLASSES[deltaTone(data.totals.opened_gain_cents)]}">
+        <div class="mt-3">
           {#if data.totals.compared_sets > 0}
-            {gainLine(data.totals.opened_gain_cents, data.totals.opened_gain_pct)}
+            <span
+              class="inline-flex items-center gap-1 rounded-stud border px-2 py-0.5 text-xs font-semibold {gainBadgeClass(
+                data.totals.opened_gain_cents,
+              )}"
+            >
+              {#if deltaTone(data.totals.opened_gain_cents) === "up" || deltaTone(data.totals.opened_gain_cents) === "down"}
+                <svg
+                  viewBox="0 0 24 24"
+                  class="h-3.5 w-3.5 {deltaTone(data.totals.opened_gain_cents) === "down" ? "rotate-180" : ""}"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  aria-hidden="true"
+                >
+                  <path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              {/if}
+              {gainLine(data.totals.opened_gain_cents, data.totals.opened_gain_pct)}
+            </span>
           {:else}
-            Nothing to compare yet
+            <span class="text-xs text-steel">Nothing to compare yet</span>
           {/if}
-        </p>
+        </div>
         {#if sourceNames(data.totals.opened_sources)}
-          <p class="mt-1 truncate text-[0.65rem] text-steel">
-            mean of {sourceNames(data.totals.opened_sources)}
+          <p class="mt-3 truncate border-t border-plate pt-2 text-[0.65rem] text-steel">
+            Mean of {sourceNames(data.totals.opened_sources)}
           </p>
         {/if}
       </div>
 
-      <div class="relative overflow-hidden rounded-stud border-2 border-plate bg-white p-5 shadow-crisp">
-        <p class="text-xs font-semibold tracking-[0.14em] text-steel uppercase">Sealed + opened</p>
-        <p class="mt-1 text-3xl leading-none font-bold tabular-nums text-night">
+      <div class="rounded-stud border-2 border-t-4 border-plate border-t-brick bg-stud/40 p-4 shadow-crisp-sm">
+        <div class="flex items-start justify-between gap-2">
+          <p class="section-title">Sealed + opened</p>
+          <span
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-stud bg-brick/10 text-brick"
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m12 2 9 5-9 5-9-5 9-5Z" />
+              <path d="m3 12 9 5 9-5M3 17l9 5 9-5" />
+            </svg>
+          </span>
+        </div>
+        <p class="price mt-2 text-3xl leading-none font-bold tabular-nums text-night">
           {euro(data.totals.combined_cents)}
         </p>
         <p class="mt-2 text-xs text-steel">
-          Both ways · {euro(data.totals.combined_intro_cents)} at introduction
+          {euro(data.totals.combined_intro_cents)} at introduction
         </p>
-        <p class="price mt-1 text-sm font-semibold {DELTA_CLASSES[deltaTone(data.totals.combined_gain_cents)]}">
+        <div class="mt-3">
           {#if data.totals.compared_sets > 0}
-            {gainLine(data.totals.combined_gain_cents, data.totals.combined_gain_pct)}
+            <span
+              class="inline-flex items-center gap-1 rounded-stud border px-2 py-0.5 text-xs font-semibold {gainBadgeClass(
+                data.totals.combined_gain_cents,
+              )}"
+            >
+              {#if deltaTone(data.totals.combined_gain_cents) === "up" || deltaTone(data.totals.combined_gain_cents) === "down"}
+                <svg
+                  viewBox="0 0 24 24"
+                  class="h-3.5 w-3.5 {deltaTone(data.totals.combined_gain_cents) === "down" ? "rotate-180" : ""}"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  aria-hidden="true"
+                >
+                  <path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              {/if}
+              {gainLine(data.totals.combined_gain_cents, data.totals.combined_gain_pct)}
+            </span>
           {:else}
-            Nothing to compare yet
+            <span class="text-xs text-steel">Nothing to compare yet</span>
           {/if}
+        </div>
+        <p class="price mt-3 truncate border-t border-plate pt-2 text-[0.65rem] text-steel">
+          Sealed {euro(data.totals.unopened_cents)} + opened {euro(data.totals.opened_cents)}
         </p>
       </div>
     </div>
 
-    <p class="mt-2 text-xs text-steel">
-      {#if caption}{caption.text}{/if}
-      {#if lastQuote}· oldest quote {shortDate(lastQuote)}{/if}
-      · figures are the mean of every source that has one
-    </p>
+    <!-- Data coverage, freshness and the next useful action in one scannable
+         panel instead of a run-on footnote. -->
+    <div class="mt-3 rounded-stud border-2 border-plate bg-stud/60 p-4">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="flex min-w-0 items-start gap-3">
+          <span
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-stud border border-plate bg-white text-brick"
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19V5M4 19h16" />
+              <path d="m7 15 4-4 3 3 5-6" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-night">
+              {count(data.totals.sets_priced)} of {count(data.totals.sets)} set{data.totals.sets === 1 ? "" : "s"} priced
+            </p>
+            <p class="mt-0.5 text-xs text-steel">
+              {#if data.totals.sets === 0 || data.totals.copies === 0}
+                {caption?.text}
+              {:else if caption?.partial}
+                {count(missingQuotes)} without a current quote
+                {missingQuotes === 1 ? "is" : "are"} not counted in the totals
+              {:else}
+                Every listed set has a current quote
+              {/if}
+              {#if lastQuote}· Oldest quote {shortDate(lastQuote)}{/if}
+              · Figures average every source with a quote
+            </p>
+          </div>
+        </div>
+        {#if data.totals.sets > 0}
+          <div class="flex shrink-0 items-center gap-2">
+            <div
+              class="h-2 w-28 overflow-hidden rounded-full bg-plate/70"
+              role="progressbar"
+              aria-label="Sets with a current price"
+              aria-valuemin="0"
+              aria-valuemax={data.totals.sets}
+              aria-valuenow={data.totals.sets_priced}
+            >
+              <div
+                class="h-full bg-brick transition-[width] duration-300 motion-reduce:transition-none"
+                style="width: {coveragePct}%"
+              ></div>
+            </div>
+            <span class="price text-xs font-semibold text-steel">{coveragePct}%</span>
+          </div>
+        {/if}
+      </div>
 
-    <!-- Which sets are worth a request, stated before the button is pressed. -->
-    {#if rescanTargets.length > 0 && !scanningAll}
-      <p class="mt-2 text-xs text-steel">
-        {count(rescanTargets.length)} set{rescanTargets.length === 1 ? "" : "s"} without a current price —
-        <span class="font-semibold text-night">Update prices</span> fetches {rescanTargets.length === 1 ? "it" : "them"}.
-      </p>
-    {/if}
-
+      {#if rescanTargets.length > 0 && !scanningAll}
+        <div class="mt-3 flex items-start gap-2 border-t border-plate pt-3 text-xs text-steel">
+          <svg
+            viewBox="0 0 24 24"
+            class="mt-0.5 h-3.5 w-3.5 shrink-0 text-brick"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
+            <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <p>
+            <span class="font-semibold text-night">
+              {count(rescanTargets.length)}
+              {rescanTargets.length === 1 ? "set needs" : "sets need"} a fresh quote
+            </span>
+            — <span class="font-semibold text-night">Update prices</span> refreshes
+            {rescanTargets.length === 1 ? "it" : "them"}.
+          </p>
+        </div>
+      {/if}
+    </div>
   {/if}
 {/if}
       </div>
