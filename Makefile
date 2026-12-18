@@ -108,7 +108,7 @@ run-frontend: ## Run the Vite dev server locally (http://localhost:8000)
 .PHONY: build
 build: ## Build the SPA and the release binary locally
 	cd frontend && $(NPM) ci && $(NPM) run build
-	cd backend && $(CARGO) build --release
+	cd backend && $(CARGO) build --release --locked
 
 # ----- database -------------------------------------------------------------
 .PHONY: db-shell
@@ -133,7 +133,7 @@ test: test-backend test-frontend ## Run the backend + frontend suites
 
 .PHONY: test-backend
 test-backend: ## Run the Rust unit + integration tests
-	cd backend && $(CARGO) test
+	cd backend && $(CARGO) test --locked
 
 .PHONY: test-frontend
 test-frontend: ## Run svelte-check (0 warnings required) + Vitest units
@@ -144,8 +144,8 @@ fmt: ## Format the Rust sources
 	cd backend && $(CARGO) fmt
 
 .PHONY: lint
-lint: ## Lint the Rust sources (clippy, warnings are errors)
-	cd backend && $(CARGO) clippy --all-targets -- -D warnings
+lint: ## Check Rust formatting and lint with clippy (warnings are errors)
+	cd backend && $(CARGO) fmt --check && $(CARGO) clippy --all-targets --locked -- -D warnings
 
 # ----- housekeeping ---------------------------------------------------------
 .PHONY: ps

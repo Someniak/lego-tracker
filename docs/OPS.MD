@@ -3,10 +3,13 @@
 ## Deploy
 
 The image is built once and pulled; the host never compiles anything.
+CI (`.github/workflows/ci.yml`) runs the local lint and test gates plus the
+frontend build on every pull request and push to `main`, but does not build or
+publish a container image.
 
 ```bash
 cp prd.env.example prd.env      # set BOOTSTRAP_PASSWORD and WEB_PORT
-make build-image                # or let CI build and push to GHCR
+make build-image                # build the release image locally
 make prod-up
 ```
 
@@ -390,9 +393,11 @@ daily at 03:00 UTC, plus a manual run from the Actions tab.
 
 ### What it will and will not do
 
-- **Nothing is automerged.** There is no CI in this repo, so Renovate has no
-  evidence that `cargo test`, clippy or `svelte-check` still pass. Every PR is a
-  proposal. If CI is added later, set `automerge` per group deliberately.
+- **Nothing is automerged.** CI (`.github/workflows/ci.yml`) runs lint, tests
+  and the frontend build on every pull request, but every dependency PR is still
+  reviewed and merged by hand: `renovate.json` sets no `automerge` rules. Merge
+  a PR only after its CI run is green (or after running `make test` and
+  `make lint` locally).
 - **Toolchain minor and major bumps need a click** on the dashboard first
   (`dependencyDashboardApproval`): the Rust and Node minor versions change what
   the code is compiled by and what ships in the image.

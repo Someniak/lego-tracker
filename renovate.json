@@ -5,7 +5,7 @@
     "security:minimumReleaseAgeNpm",
     "helpers:pinGitHubActionDigests"
   ],
-  "description": "Dependency updates. Nothing is automerged: there is no CI here yet, so Renovate cannot know that `cargo test`, clippy and `svelte-check` still pass, and a merge without that evidence is a guess. Every PR is a labelled proposal merged by hand. Rules group whatever moves together (the Svelte+Vite pipeline, the Rust toolchain, sqlx and its bundled SQLite) and hold back the two things that change what the code is built with: the Rust and Node minor versions need a dashboard approval.",
+  "description": "Dependency updates. Nothing is automerged: every PR is a labelled proposal merged by hand after CI (`make lint`, `make test` and the frontend build) passes, and `renovate.json` sets no automerge rules. Rules group whatever moves together (the Svelte+Vite pipeline, the Rust toolchain, sqlx and its bundled SQLite) and hold back the two things that change what the code is built with: the Rust and Node minor versions need a dashboard approval.",
   "timezone": "Europe/Brussels",
   "schedule": [
     "before 6am on monday"
