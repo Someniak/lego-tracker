@@ -17,23 +17,27 @@ pub async fn count_users(pool: &SqlitePool) -> ApiResult<i64> {
     Ok(n)
 }
 
-pub async fn insert_user(
+/// Insert the instance's first account, or nothing when any account already
+/// exists. The existence check lives in the same SQL statement as the insert,
+/// so concurrent registration requests cannot both pass a prior count check.
+pub async fn insert_first_user(
     pool: &SqlitePool,
     email: &str,
     name: &str,
     password_hash: &str,
     created_at: &str,
-) -> ApiResult<i64> {
-    let id: i64 = sqlx::query_scalar(
+) -> ApiResult<Option<i64>> {
+    let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO users (email, name, password_hash, created_at)
-         VALUES (?, ?, ?, ?)
+         SELECT ?, ?, ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM users)
          RETURNING id",
     )
     .bind(email)
     .bind(name)
     .bind(password_hash)
     .bind(created_at)
-    .fetch_one(pool)
+    .fetch_optional(pool)
     .await?;
     Ok(id)
 }
