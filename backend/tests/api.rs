@@ -350,6 +350,15 @@ async fn paid_falls_back_to_rrp_until_a_purchase_price_is_recorded() {
     assert_eq!(kits[0]["paid_known"], true);
     let (_, stats) = app.call("GET", "/api/stats", None).await;
     assert_eq!(stats["total_spent_cents"], 2 * 30000);
+    assert_eq!(stats["total_spent_known"], true);
+    let sealed_row = stats["by_condition"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["condition"] == "sealed")
+        .unwrap();
+    assert_eq!(sealed_row["spent_cents"], 2 * 30000);
+    assert_eq!(sealed_row["spent_known"], true);
 
     // Recording what was actually paid overrides the RRP fallback.
     let copy_id = copy["id"].as_i64().unwrap();
@@ -394,6 +403,15 @@ async fn paid_falls_back_to_rrp_until_a_purchase_price_is_recorded() {
     assert_eq!(kits[0]["paid_known"], true, "€0 is a known paid amount");
     let (_, stats) = app.call("GET", "/api/stats", None).await;
     assert_eq!(stats["total_spent_cents"], 0);
+    assert_eq!(stats["total_spent_known"], true);
+    let sealed_row = stats["by_condition"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["condition"] == "sealed")
+        .unwrap();
+    assert_eq!(sealed_row["spent_cents"], 0);
+    assert_eq!(sealed_row["spent_known"], true);
 
     // Clearing the field restores the RRP fallback.
     let (status, updated) = app
@@ -434,6 +452,37 @@ async fn paid_falls_back_to_rrp_until_a_purchase_price_is_recorded() {
     assert_eq!(free_kit["paid_known"], false);
     let (_, stats) = app.call("GET", "/api/stats", None).await;
     assert_eq!(stats["total_spent_cents"], 2 * 30000);
+    assert_eq!(
+        stats["total_spent_known"], true,
+        "another live box has a known paid amount"
+    );
+}
+
+#[tokio::test]
+async fn paid_is_unknown_when_no_live_copy_has_a_known_amount() {
+    let mut app = TestApp::new().await;
+    app.register_and_login().await;
+    let kit = app.create_kit("75192", 100, 0).await;
+    let (status, _) = app
+        .call(
+            "POST",
+            &format!("/api/kits/{kit}/copies"),
+            Some(json!({"condition": "sealed", "quantity": 2})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (_, stats) = app.call("GET", "/api/stats", None).await;
+    assert_eq!(stats["total_spent_cents"], 0);
+    assert_eq!(stats["total_spent_known"], false);
+    let row = stats["by_condition"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["condition"] == "sealed")
+        .unwrap();
+    assert_eq!(row["spent_cents"], 0);
+    assert_eq!(row["spent_known"], false);
 }
 
 #[tokio::test]

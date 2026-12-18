@@ -124,43 +124,45 @@ set, one after another.
 
 ## Current prices
 
-The **Current prices** popup (Collection → **Actions** → **View current prices**)
-answers "what would this collection fetch today?" as a compact summary. The
-latest per-set New/Used figures live on the Collection list and drive each copy’s
-**Worth now**; the popup rolls them into three headlines: **sealed today**
-(unopened boxes), **opened today** (used, complete boxes), and **sealed + opened**.
-Each total multiplies by the boxes you actually own and carries its signed change
-since launch as an amount and a percentage against what the same boxes cost at
-introduction. The popup also shows estimate coverage, the oldest quote date and
-the update status.
+The **Dashboard** includes **Current prices** tiles that answer "what would this
+collection fetch today?". They are built from the same totals as **Collection
+worth** and **Spent on kits**, so the numbers always reconcile: **sealed today**
+(unopened boxes), **opened today** (used, complete boxes), and **sealed +
+opened**. Each box counts at its appraised value, else its latest collected
+market estimate for its condition, else the set's retail price. Each tile shows
+the boxes it covers, **Paid** (recorded purchase price, else the set's RRP), and
+the signed gain and percentage against Paid. **Sealed + opened** equals
+Collection worth, and its gain equals Collection worth minus Spent on kits.
 
-**Every public source is asked, and the price is the mean of what they say.**
-Brickset publishes both figures for nearly every set; **BrickOwl** adds its own
-sealed and complete lots; **BrickLink** is asked last. All three are public web
-pages — no account, no API key, no OAuth — so this works on a fresh install with
-nothing configured. Where two sources disagree, both numbers are kept and the
-popup says whose figures went into the mean. The launch price is never averaged:
-it is a fact, so the first source with one wins.
+**Every public source is asked, and a set's market estimate is the mean of what
+they say.** Brickset publishes both figures for nearly every set; **BrickOwl**
+adds its own sealed and complete lots; **BrickLink** is asked last. All three are
+public web pages — no account, no API key, no OAuth — so this works on a fresh
+install with nothing configured. Where two sources disagree, both numbers are
+kept in the price cache. The launch price is never averaged: it is a fact, so the
+first source with one wins.
 
 In practice Brickset answers and the other two are silent: BrickLink serves its
 prices by authenticated AJAX (the page has no price in it), and BrickOwl answers
 `curl` but 403s a plain HTTP client — a WAF bot wall. That is reported rather than
 hidden, so a one-source mean cannot be mistaken for a three-source one.
 
-**Opening the popup costs nothing.** It is answered entirely from the price cache
-in your own database, so it is instant and works offline. **Update prices** (in
-the popup or Collection → **Actions**) is the explicit action that spends
-requests: it walks every set in the collection, spaced 400 ms apart and 250 ms
-between sources so they are not hammered. While it runs the popup shows a live
-progress bar, completed/total sets, the current set and refreshed/no-price/failed
-counts; when it finishes it reports how many now have a price, how many were read
-without one, and names any set it could not read and any source that refused — a
-failure does not stop the run. Collection worth refreshes when the scan completes.
+**Opening the Dashboard costs nothing.** The tiles are computed on the server
+with the rest of the collection totals, and the section only reads the price
+cache to know which sets need a fresh quote — instant and offline. **Update
+prices** on the Dashboard is the explicit action that spends requests: it walks
+every set in the collection, spaced 400 ms apart and 250 ms between sources so
+they are not hammered. While it runs the Dashboard shows a live progress bar,
+completed/total sets, the current set and refreshed/no-price/failed counts; when
+it finishes it reports how many now have a price, how many were read without one,
+and names any set it could not read and any source that refused — a failure does
+not stop the run. Collection worth and the price tiles refresh when the scan
+completes.
 
-A set nobody has looked up reads as "no price" rather than €0, and the popup
-says how many sets the estimate actually covers. Quotations older than 30 days
-are treated as stale — the last quote a source gave is better than nothing, and
-the coverage line keeps that age visible.
+A set with no cached quote is counted in the "needs a fresh quote" notice rather
+than silently priced at €0. Quotations older than 30 days are treated as stale
+and flagged for a rescan; the last quote a source gave remains in use until a
+newer one replaces it.
 
 The market figures are a **snapshot**, not a live quote. `docs/OPS.MD` covers
 where they come from, what each source can and cannot supply, and the failure

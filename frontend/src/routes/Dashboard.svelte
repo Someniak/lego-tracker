@@ -4,6 +4,7 @@
   import { count, euro, euroCompact } from "../lib/format";
   import { conditionClasses, conditionLabel, gain, themeShares } from "../lib/collection";
   import StatTile from "../components/StatTile.svelte";
+  import PriceOverview from "../components/PriceOverview.svelte";
 
   // The worth view: one page that answers "what do I have and what is it worth".
   // Every number here comes from the single /stats response, so the tiles can
@@ -74,7 +75,7 @@
     <StatTile
       value={euroCompact(s.total_spent_cents)}
       label="Spent on kits"
-      hint={s.total_spent_cents > 0 ? `${net >= 0 ? "up" : "down"} ${euroCompact(Math.abs(net))}` : "No prices recorded"}
+      hint={s.total_spent_known ? `${net >= 0 ? "up" : "down"} ${euroCompact(Math.abs(net))}` : "No prices recorded"}
       accent={net >= 0 ? "yellow" : "brick"}
     />
     <StatTile
@@ -92,6 +93,8 @@
       <a href="/" use:link class="btn-primary mt-3">Go to the collection</a>
     </div>
   {:else}
+    <PriceOverview />
+
     <div class="mt-6 grid gap-4 lg:grid-cols-2">
       <!-- Worth by theme, as a share of the kit collection. -->
       <section class="card">
@@ -152,7 +155,7 @@
       </section>
     </div>
 
-    {#if s.total_spent_cents > 0}
+    {#if s.total_spent_known}
       <p class="mt-4 text-center text-xs text-steel">
         You have spent <span class="price font-semibold text-night">{euro(s.total_spent_cents)}</span>
         on the kits you still own, and they are worth

@@ -7,7 +7,7 @@ use crate::models::OwnerId;
 pub async fn kit_totals(
     pool: &SqlitePool,
     owner_id: OwnerId,
-) -> ApiResult<(i64, i64, i64, i64, i64)> {
+) -> ApiResult<(i64, i64, i64, i64, i64, i64)> {
     let row = sqlx::query_as(
         r#"
         SELECT
@@ -26,7 +26,10 @@ pub async fn kit_totals(
                    THEN c.purchase_price_cents END,
               NULLIF(k.retail_price_cents, 0),
               0
-          )), 0)
+          )), 0),
+          COALESCE(MAX(CASE WHEN c.purchase_price_recorded = 1
+                            OR k.retail_price_cents > 0
+                       THEN 1 ELSE 0 END), 0)
           FROM copies c
           JOIN kits k ON k.id = c.kit_id
          WHERE c.owner_id = ? AND c.is_deleted = 0 AND c.sold_at IS NULL
@@ -91,7 +94,7 @@ pub async fn theme_totals(
 pub async fn condition_totals(
     pool: &SqlitePool,
     owner_id: OwnerId,
-) -> ApiResult<Vec<(String, i64, i64)>> {
+) -> ApiResult<Vec<(String, i64, i64, i64, i64)>> {
     let rows = sqlx::query_as(
         r#"
         SELECT c.condition,
@@ -102,7 +105,16 @@ pub async fn condition_totals(
                         THEN k.market_new_cents
                         ELSE k.market_used_cents END,
                    NULLIF(k.retail_price_cents, 0)
-               )), 0)
+               )), 0),
+               COALESCE(SUM(c.quantity * COALESCE(
+                   CASE WHEN c.purchase_price_recorded = 1
+                        THEN c.purchase_price_cents END,
+                   NULLIF(k.retail_price_cents, 0),
+                   0
+               )), 0),
+               COALESCE(MAX(CASE WHEN c.purchase_price_recorded = 1
+                                  OR k.retail_price_cents > 0
+                             THEN 1 ELSE 0 END), 0)
           FROM copies c
           JOIN kits k ON k.id = c.kit_id
          WHERE c.owner_id = ? AND c.is_deleted = 0 AND c.sold_at IS NULL

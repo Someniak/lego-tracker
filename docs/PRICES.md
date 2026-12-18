@@ -1,18 +1,18 @@
-# The current prices popup, in pictures
+# Current prices, in pictures
 
 Screenshots of the price estimator, taken against the live public sources with a
 small seeded collection (eight sets, one sealed and one complete box each). The
-popup opens from Collection → **Actions** → **View current prices**, or **Update
-prices** starts a scan from the same menu. These pictures exist because the
-numbers it shows are only trustworthy if you can see what they are made of — and
-because "the price is the mean of every source" is easier to check against a
-picture than against a paragraph.
+tiles now live on the Dashboard, with **Update prices** starting a scan there.
+These pictures exist because the numbers it shows are only trustworthy if you
+can see what they are made of — and because "the price is the mean of every
+source" is easier to check against a picture than against a paragraph.
 
-> The popup is now a compact summary: headline cards, coverage caption and
-> update status. Some screenshots below include the earlier embedded per-set
-> table and source panel; those per-set New/Used figures now live in the
-> Collection list and drive Worth now, and each headline card names the source
-> behind its mean.
+> The section stays a compact summary: three headline cards, update status and
+> report. The Dashboard cards now split **Collection worth** into sealed and
+> opened and compare each against **Paid** (recorded purchase price, else RRP), so
+> they reconcile with the Dashboard totals above them. Some screenshots below
+> show the earlier summary that compared against introduction price; those
+> pictures are retained for reference.
 
 Set the scene: **7 of 8 sets carry a price.** The eighth is a retired set whose
 Brickset page publishes an RRP but no market block at all, so it reads as "no
@@ -22,8 +22,10 @@ price" rather than €0. That gap is deliberate and is what the captions are for
 
 ![The three headline cards: sealed today, opened today, and sealed plus opened, each with an up or down amount and percentage](screenshots/prices-headline.png)
 
-Three figures, each with its own movement against what the same boxes cost at
-introduction:
+The screenshot above shows the earlier three figures, each with its own movement
+against what the same boxes cost at introduction. In the current Dashboard the
+same three cards show movement against **Paid**, and the combined card equals
+Collection worth. The cards cover:
 
 | Card | What it covers |
 | --- | --- |
@@ -31,19 +33,19 @@ introduction:
 | **Opened today** | each opened mean × the **opened** boxes you own |
 | **Sealed + opened** | the two added: the collection sold both ways |
 
-The captions say *"7 of 8 sealed boxes priced"* rather than "8 boxes at the new
-price", because a figure covering seven boxes must not be captioned as if it
-covered all eight. The percentage on each card divides by the introduction price
-of **the same boxes the figure covers** — never the whole collection's, which
-would compare different boxes and make the percentage a fiction.
+The earlier captions said *"7 of 8 sealed boxes priced"*; the current cards
+caption the boxes they cover. In both versions a box with no market figure is
+not captioned as if it were priced: the percentage divides by the baseline of
+the boxes the figure actually covers, never the whole collection's.
 
 ## Where the figures come from
 
 ![The earlier source panel, listing each source in the order it is asked and how many sets it priced](screenshots/prices-sources.png)
 
-Every source is asked, not just the first to answer; the headline cards name the
-sources behind each condition's mean. The earlier source panel screenshot above
-is retained for reference — the popup no longer expands that list.
+Every source is asked, not just the first to answer; each per-set estimate is
+the mean of the sources that answered it. The earlier source panel screenshot
+above is retained for reference — the Dashboard section no longer expands that
+list.
 
 ## The mean, with its workings
 
@@ -90,7 +92,7 @@ a browser to get past it; the refusal is reported instead. See
 
 ## On a phone
 
-![The current prices popup at phone width: the three headline cards stacked](screenshots/prices-phone.png)
+![The current prices tiles at phone width: the three headline cards stacked](screenshots/prices-phone.png)
 
 The three headline cards stack, still carrying their own movement.
 

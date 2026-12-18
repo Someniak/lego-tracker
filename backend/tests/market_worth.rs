@@ -250,14 +250,22 @@ async fn worth_uses_latest_market_data_by_condition_in_copies_kits_and_stats() {
     let (_, stats) = app.call("GET", "/api/stats", None).await;
     assert_eq!(stats["total_value_cents"], 145_000);
     assert_eq!(stats["kits_value_cents"], 145_000);
+    assert_eq!(stats["total_spent_cents"], 3 * 30_000);
+    assert_eq!(stats["total_spent_known"], true);
     let by_condition = stats["by_condition"].as_array().unwrap();
-    let sealed_total = by_condition
+    let sealed_row = by_condition
         .iter()
         .find(|row| row["condition"] == "sealed")
-        .unwrap()["value_cents"]
-        .as_i64()
         .unwrap();
-    assert_eq!(sealed_total, 100_000);
+    assert_eq!(sealed_row["value_cents"], 100_000);
+    assert_eq!(sealed_row["spent_cents"], 2 * 30_000);
+    assert_eq!(sealed_row["spent_known"], true);
+    let complete_row = by_condition
+        .iter()
+        .find(|row| row["condition"] == "complete")
+        .unwrap();
+    assert_eq!(complete_row["value_cents"], 45_000);
+    assert_eq!(complete_row["spent_cents"], 30_000);
 }
 
 #[tokio::test]

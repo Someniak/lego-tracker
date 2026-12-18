@@ -56,20 +56,21 @@ current work sits under **Unreleased**.
   grid and a dense, remembered list showing set number, name, theme, year,
   minifigs, pieces owned/set, condition, RRP, paid, worth, notes and the latest
   New/Used market estimate with its as-of/stale state.
-- **Current prices** — the Current prices popup (Collection → **Actions** →
-  **View current prices**) is a compact summary of three headline figures
-  (sealed today, opened today and sealed + opened), each with its own gain and
-  percentage against the same boxes’ introduction price; the latest per-set
-  New/Used figures live in the Collection list and drive Worth now. Brickset,
-  BrickOwl and BrickLink are all asked and the shown price is the mean of the
-  figures they provide; introduction is never averaged, and each figure names
-  the sources behind it.
-- **Price cache, provenance and rescans** — opening the popup spends no requests
-  and works offline. Missing prices read as “no price”, never €0; quotes older
-  than 30 days are still shown as the last known value and coverage keeps their
-  age visible. **Update prices** (in the popup or the Actions menu) is the
-  explicit action; a full rescan is sequential with pauses and has a two-minute
-  timeout. While it runs the popup shows live progress from
+- **Current prices** — the Dashboard’s **Current prices** tiles split
+  **Collection worth** into sealed today, opened today and sealed + opened, and
+  show each total against **Paid** (recorded purchase price, else RRP) with its
+  amount and percentage gain. The combined tile equals Collection worth and its
+  gain equals Collection worth minus Spent on kits, so all Dashboard numbers
+  reconcile. The latest per-set New/Used figures live in the Collection list and
+  drive Worth now. Brickset, BrickOwl and BrickLink are all asked and each set’s
+  market estimate is the mean of the figures they provide; introduction is never
+  averaged in the price cache.
+- **Price cache, provenance and rescans** — opening the Dashboard spends no
+  requests and works offline. Missing cached quotes read as “no price”, never €0;
+  quotes older than 30 days are still used as the last known value and flagged so
+  the Dashboard says how many sets need a fresh quote. **Update prices** on the
+  Dashboard is the explicit action; a full rescan is sequential with pauses and
+  has a two-minute timeout. While it runs the Dashboard shows live progress from
   `/api/pricing/refresh-status` (progress bar, completed and total sets, current
   set, refreshed/no-price/failed counts), then the final report. Results keep
   `refreshed`, `unpriced`, `failed` and `refused` separate so a blocked source
@@ -89,17 +90,23 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Dashboard is the first nav item and owns Current prices** — moved Dashboard
+  ahead of Collection in the main navigation. The current-price summary now
+  lives directly on the Dashboard as tiles that reconcile with Collection worth
+  and Paid, with the update action, fresh-quote notice and live scan status; the
+  Collection Actions menu and prices popup were removed. `/api/stats` now
+  reports `total_spent_known` and per-condition `spent_cents` / `spent_known` to
+  support the reconciled tiles.
 - **Loose parts removed** — the app now tracks sets only. Removed the Loose-parts
   tab/route, bulk-part rows, quantity steppers, `/api/parts`, part-name lookup,
   part images and their caches/providers, part totals from stats/dashboard/export,
   and the `Loose parts` workbook sheet. Migration `0011` drops the part tables and
   purges cached part images; historical migrations remain untouched.
-- **Prices moved into a Collection action menu** — removed the standalone Prices
-  navigation tab/route and the per-set table/search/sort/row-rescan from the
-  popup. Collection → **Actions** now opens a compact current-prices summary
-  popup or starts **Update prices** with a visual scan status, and the new
-  owner-scoped `/api/pricing/refresh-status` endpoint reports real progress while
-  a full rescan is running.
+- **Prices moved onto the Dashboard** — removed the standalone Prices navigation
+  tab/route and the per-set table/search/sort/row-rescan. The Dashboard owns the
+  current-prices tiles and **Update prices** action with visual scan status,
+  backed by the owner-scoped `/api/pricing/refresh-status` endpoint reporting
+  real progress while a full rescan is running.
 - **Modular backend** — split the API into per-resource handler modules, pricing
   into models/rules/store/list/refresh, images into cache/sources/colours,
   catalog and prices into parser/source modules, kept every `mod.rs` as a thin
@@ -134,6 +141,12 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Dashboard price tiles now reconcile with collection worth and paid** — the
+  tiles previously used a separate `/api/pricing` cache total (only priced sets)
+  and compared against LEGO’s introduction price, so they disagreed with the
+  Collection worth and Spent on kits above them. They now use the same
+  latest-market/retail worth and Paid totals, with explicit zero paid kept
+  distinct from unrecorded paid.
 - **Paid falls back to RRP when unrecorded** — a copy's recorded purchase price
   always wins, including an explicit `€0` for a free box; only an unrecorded
   blank price falls back to the set's RRP/retail price in the collection list,

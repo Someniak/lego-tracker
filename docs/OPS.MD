@@ -192,7 +192,7 @@ curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/refresh
 #             "message":"That set is not on this price source."}],
 #  "refused":[{"id":"brickowl","label":"BrickOwl","sets":61}]}
 
-# live progress of the caller's running full rescan (the popup polls this)
+# live progress of the caller's running full rescan (the Dashboard polls this)
 curl -s -b cookies.txt http://localhost:5001/api/pricing/refresh-status
 # {"running":true,"total":61,"completed":12,"refreshed":10,"unpriced":1,
 #  "failed":1,"current_set":"10305"}
@@ -300,10 +300,12 @@ feed.
 
 ### The headline figures
 
-The totals give sealed, opened and **sealed + opened**, each with a signed signal
-and a signed whole percentage against the same boxes at introduction. Each
-condition multiplies by its **own** box count, so a set held both ways is one box
-in each figure rather than two in both:
+These are the `GET /api/pricing` API totals; the Dashboard cards use
+`/api/stats` so they match Collection worth and Paid. The API totals give
+sealed, opened and **sealed + opened**, each with a signed signal and a signed
+whole percentage against the same boxes at introduction. Each condition
+multiplies by its **own** box count, so a set held both ways is one box in each
+figure rather than two in both:
 
 ```json
 "totals": {

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
-import PriceModal from "./PriceModal.svelte";
-import type { PriceList, RescanReport, RescanStatus } from "../lib/types";
+import PriceOverview from "./PriceOverview.svelte";
+import { stats } from "../lib/stores";
+import type { PriceList, RescanReport, RescanStatus, Stats } from "../lib/types";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -27,8 +28,8 @@ const priceList: PriceList = {
       opened_sources: [{ source: "brickset", label: "Brickset", cents: 38_700 }],
       market_sources: ["brickset"],
       market_listings: null,
-      fetched_at: "2026-12-01T10:00:00+00:00",
-      is_stale: false,
+      fetched_at: "2020-01-01T10:00:00+00:00",
+      is_stale: true,
       has_price: true,
       refused_sources: [],
     },
@@ -61,6 +62,36 @@ const priceList: PriceList = {
   },
 };
 
+const statsFixture: Stats = {
+  kits: 2,
+  copies: 3,
+  kit_pieces: 100,
+  total_pieces: 100,
+  kits_value_cents: 74_900,
+  total_value_cents: 74_900,
+  total_spent_cents: 60_000,
+  total_spent_known: true,
+  sold_count: 0,
+  sold_value_cents: 0,
+  themes: [{ theme: "Icons", kits: 2, pieces: 100, value_cents: 74_900 }],
+  by_condition: [
+    {
+      condition: "sealed",
+      copies: 1,
+      value_cents: 36_200,
+      spent_cents: 30_000,
+      spent_known: true,
+    },
+    {
+      condition: "complete",
+      copies: 1,
+      value_cents: 38_700,
+      spent_cents: 30_000,
+      spent_known: true,
+    },
+  ],
+};
+
 const runningStatus: RescanStatus = {
   running: true,
   total: 27,
@@ -75,19 +106,7 @@ let target: HTMLElement;
 let app: ReturnType<typeof mount> | null = null;
 
 beforeEach(() => {
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    value: (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener() {},
-      removeEventListener() {},
-      addListener() {},
-      removeListener() {},
-      dispatchEvent: () => false,
-    }),
-  });
+  stats.set(statsFixture);
   target = document.createElement("div");
   document.body.appendChild(target);
 });
@@ -95,6 +114,7 @@ beforeEach(() => {
 afterEach(() => {
   if (app) unmount(app);
   app = null;
+  stats.set(null);
   target.remove();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -102,13 +122,21 @@ afterEach(() => {
 
 function refreshDbResponses(url: string): Response | null {
   if (url === "/api/kits" || url === "/api/kits/themes") return json([]);
-  if (url === "/api/stats") return json({});
+  if (url === "/api/stats") return json(statsFixture);
   if (url === "/api/pricing") return json(priceList);
   return null;
 }
 
-describe("PriceModal", () => {
-  it("shows the current price summary in a popup without the per-set table and does not scan on open", async () => {
+function updateButton(): HTMLButtonElement {
+  const button = target.querySelector<HTMLButtonElement>(
+    'button[title="Re-read the catalog for every set in the collection"]',
+  );
+  if (!button) throw new Error("Update prices button missing");
+  return button;
+}
+
+describe("PriceOverview", () => {
+  it("reconciles the price tiles with the dashboard worth and paid totals without scanning on mount", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
@@ -117,32 +145,37 @@ describe("PriceModal", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    app = mount(PriceModal, { target, props: { open: true, onclose: () => {} } });
+    app = mount(PriceOverview, { target });
     flushSync();
     await new Promise((resolve) => setTimeout(resolve, 0));
     flushSync();
 
-    const dialog = target.querySelector('[role="dialog"]');
-    expect(dialog).not.toBeNull();
-    const text = dialog!.textContent ?? "";
+    const text = target.textContent ?? "";
     expect(text).toContain("Current prices");
     expect(text).toContain("Sealed today");
+    expect(text).toContain("Opened today");
+    expect(text).toContain("Sealed + opened");
     expect(text).toContain("€362.00");
-    expect(text).toContain("Mean of Brickset");
+    expect(text).toContain("€387.00");
+    expect(text).toContain("€749.00");
+    expect(text).toContain("Paid €300.00");
+    expect(text.replace(/\s+/g, " ")).toContain(
+      "These totals match Collection worth and Spent on kits above.",
+    );
+    expect(text).toContain("up €62.00 (+21%)");
+    expect(text).toContain("up €87.00 (+29%)");
+    expect(text).toContain("up €149.00 (+25%)");
+    expect(text).toContain("Sealed €362.00 + opened €387.00 · Paid €600.00");
+    expect(text.replace(/\s+/g, " ")).toContain("1 set needs a fresh quote");
     expect(text).toContain("Update prices");
-    expect(text).toContain("1 of 1 set priced");
-    expect(text).toContain("Every listed set has a current quote");
-    expect(
-      dialog!.querySelector('[aria-label="Sets with a current price"]')?.getAttribute("aria-valuenow"),
-    ).toBe("1");
-    expect(dialog!.querySelector("table")).toBeNull();
+    expect(text).not.toContain("introduction");
+    expect(target.querySelector("table")).toBeNull();
     expect(text).not.toContain("Price sources");
     expect(text).not.toContain("Lion Knights' Castle");
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/pricing/refresh")).toBe(false);
   });
 
-  it("auto-starts a rescan with live progress, then shows the final report", async () => {
-    vi.useFakeTimers();
+  it("runs an update with live progress, then shows the final report", async () => {
     const report: RescanReport = {
       refreshed: 25,
       unpriced: 1,
@@ -166,35 +199,35 @@ describe("PriceModal", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    app = mount(PriceModal, {
-      target,
-      props: { open: true, autostart: true, onclose: () => {} },
-    });
+    app = mount(PriceOverview, { target });
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    vi.useFakeTimers();
+
+    const button = updateButton();
+    button.click();
     flushSync();
     for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(0);
     flushSync();
 
-    const dialog = target.querySelector('[role="dialog"]')!;
-    const live = dialog.textContent ?? "";
+    const live = target.textContent ?? "";
     expect(live).toContain("Updating prices…");
     expect(live).toContain("5 / 27 sets");
     expect(live).toContain("Scanning 5 of 27 sets · 75192");
-    const bar = dialog.querySelector('[role="progressbar"]');
+    const bar = target.querySelector('[role="progressbar"][aria-label="Price update progress"]');
     expect(bar?.getAttribute("aria-valuenow")).toBe("5");
     expect(bar?.getAttribute("aria-valuemax")).toBe("27");
-    const close = dialog.querySelector<HTMLButtonElement>(
-      'button[aria-label="Close current prices"]',
-    );
-    expect(close?.disabled).toBe(true);
+    expect(updateButton().disabled).toBe(true);
     expect(
       fetchMock.mock.calls.some(([u]) => String(u) === "/api/pricing/refresh-status"),
     ).toBe(true);
 
     resolveRefresh(json(report));
-    for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(0);
     flushSync();
 
-    const done = target.querySelector('[role="dialog"]')!.textContent ?? "";
+    const done = target.textContent ?? "";
     expect(done).not.toContain("Updating prices…");
     expect(done).toContain("Rescanned 25 of 27 sets");
     expect(done).toContain("1 had no price");

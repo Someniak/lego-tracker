@@ -15,7 +15,7 @@ use crate::models::{ConditionStat, OwnerId, StatsOut, ThemeStat};
 use crate::repositories::stats as repo;
 
 pub async fn collection_stats(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<StatsOut> {
-    let (kits, copies, kit_pieces, kits_value, total_spent) =
+    let (kits, copies, kit_pieces, kits_value, total_spent, total_spent_known) =
         repo::kit_totals(pool, owner_id).await?;
     let (sold_count, sold_value) = repo::sold_totals(pool, owner_id).await?;
     let themes = repo::theme_totals(pool, owner_id).await?;
@@ -29,6 +29,7 @@ pub async fn collection_stats(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult
         kits_value_cents: kits_value,
         total_value_cents: kits_value,
         total_spent_cents: total_spent,
+        total_spent_known: total_spent_known != 0,
         sold_count,
         sold_value_cents: sold_value,
         themes: themes
@@ -42,11 +43,15 @@ pub async fn collection_stats(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult
             .collect(),
         by_condition: by_condition
             .into_iter()
-            .map(|(condition, copies, value_cents)| ConditionStat {
-                condition,
-                copies,
-                value_cents,
-            })
+            .map(
+                |(condition, copies, value_cents, spent_cents, spent_known)| ConditionStat {
+                    condition,
+                    copies,
+                    value_cents,
+                    spent_cents,
+                    spent_known: spent_known != 0,
+                },
+            )
             .collect(),
     })
 }

@@ -11,6 +11,7 @@ fn totals() -> lego_tracker::models::StatsOut {
         kits_value_cents: 39999,
         total_value_cents: 39999,
         total_spent_cents: 35000,
+        total_spent_known: true,
         sold_count: 0,
         sold_value_cents: 0,
         themes: vec![ThemeStat {
@@ -23,6 +24,8 @@ fn totals() -> lego_tracker::models::StatsOut {
             condition: "sealed".into(),
             copies: 1,
             value_cents: 39999,
+            spent_cents: 35000,
+            spent_known: true,
         }],
     }
 }
@@ -97,6 +100,7 @@ fn an_empty_collection_still_produces_a_valid_workbook() {
         kits_value_cents: 0,
         total_value_cents: 0,
         total_spent_cents: 0,
+        total_spent_known: false,
         sold_count: 0,
         sold_value_cents: 0,
         themes: vec![],

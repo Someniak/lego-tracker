@@ -97,6 +97,8 @@ export type ConditionStat = {
   condition: string;
   copies: number;
   value_cents: number;
+  spent_cents: number;
+  spent_known: boolean;
 };
 
 /** Everything the dashboard renders, in one response. */
@@ -108,6 +110,7 @@ export type Stats = {
   kits_value_cents: number;
   total_value_cents: number;
   total_spent_cents: number;
+  total_spent_known: boolean;
   sold_count: number;
   sold_value_cents: number;
   themes: ThemeStat[];

@@ -85,19 +85,23 @@ collection grid/list and the kit page. Two rules:
 
 ## The price tool
 
-`components/PriceModal.svelte` is the **Current prices** popup, opened from the
-Collection **Actions** menu (there is no standalone Prices route/tab), and
+`components/PriceOverview.svelte` is embedded on the **Dashboard** and renders
+the current-price tiles (there is no standalone Prices route/tab or popup), and
 `src/lib/pricing.ts` holds the rules it uses. Things there are deliberate:
 
-- **Opening it must never spend a request.** `GET /api/pricing` answers from the
-  price cache; the popup only calls the full-rescan POST when the user presses a
-  button. Do not add an on-open rescan; the **Update prices** action is the
-  explicit opt-in that opens it with `autostart`.
-- **The popup is a summary, not a second collection table.** It shows the
-  headline cards, coverage panel, update/progress status and report. Per-set
+- **The tiles reconcile with Collection worth and Paid.** They derive from the
+  `$stats` store (`by_condition` value/paid plus `kits_value_cents` and
+  `total_spent_cents`), never from `/api/pricing` totals. Sealed + opened must
+  equal Collection worth and its gain must equal Collection worth minus Spent on
+  kits. Do not reintroduce the old introduction-price comparison.
+- **Opening the Dashboard must never spend a request.** The stats come from the
+  shared store; `GET /api/pricing` answers from the price cache only to know
+  which sets need a fresh quote. The section only calls the full-rescan POST
+  when the user presses **Update prices**. Do not add an on-mount rescan.
+- **The section is a summary, not a second collection table.** It shows the
+  three cards, the fresh-quote notice, and update/progress/report status. Per-set
   New/Used values and Worth now live in the Collection list and kit detail; do
-  not re-add the old per-set table/search/sort/row-rescan or source panel to the
-  popup.
+  not re-add the old per-set table/search/sort/row-rescan or source panel.
 - **A full rescan gets its own timeout.** `api.post` aborts at 30 s, which is right
   for a page read and wrong for one fetch per set. Use `requestWithTimeout`
   (2 minutes) for `/pricing/refresh`, or the button strands mid-run.
@@ -105,23 +109,21 @@ Collection **Actions** menu (there is no standalone Prices route/tab), and
   flight, poll `GET /api/pricing/refresh-status` (~600 ms) for the owner-scoped
   `running/total/completed/refreshed/unpriced/failed/current_set` counts. Show
   an indeterminate bar while preparing and a determinate one once `total > 0`,
-  name the current set and counts, keep the modal open while running, and cancel
-  the poll timer on completion. Refresh the stores after a scan because rescan
-  data feeds collection worth.
-- **A missing price is `null`, never 0.** Render `—` and let `estimateCaption` say
-  how many sets the estimate covers. A zero would read as "worthless".
-- **Every headline names its source, per condition.** Never hard-code a source name or label table. Each `SourceValue` carries the provider-supplied dynamic id and display label, and sealed/opened are averaged over different sets of sources, so a single label for both would be wrong; `sourceNames` uses the labels on the headline cards.
-- **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` / `gainLine`; `0%` beside a real euro movement would read as "unchanged".
-- **A stale quote is shown, not hidden.** Label it. The last number a source gave
-  is better than a blank, and the label is what makes it honest.
-- **Never build a Tailwind class by concatenation.** `DELTA_CLASSES` exists because
-  the source scan cannot see a runtime string; a composed class silently renders
-  unstyled.
+  name the current set and counts, disable the update button while running, and
+  cancel the poll timer on completion. Refresh the stores after a scan because
+  rescan data feeds collection worth.
+- **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` /
+  `gainLine`; `0%` beside a real euro movement would read as "unchanged". An
+  explicit €0 paid is plotted as a known base (`spent_known` / `total_spent_known`)
+  and simply has no percentage.
+- **Never build a Tailwind class by concatenation.** `DELTA_CLASSES` and the
+  local badge map exist because the source scan cannot see a runtime string; a
+  composed class silently renders unstyled.
 
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).
-- A component test (`components/PriceModal.test.ts`,
+- A component test (`components/PriceOverview.test.ts`,
   `components/BulkImportModal.test.ts`, `routes/Collection.test.ts`) needs
   two things the unit tests never did: `svelte` resolved to its browser build —
   `vitest.config.ts` sets `resolve.conditions: ["browser"]`, without which

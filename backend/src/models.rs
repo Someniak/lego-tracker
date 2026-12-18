@@ -248,6 +248,8 @@ pub struct StatsOut {
     /// What the live collection cost to acquire: recorded purchase prices,
     /// with unrecorded copies falling back to each set's retail price.
     pub total_spent_cents: i64,
+    /// True when any live copy has a known paid amount.
+    pub total_spent_known: bool,
     /// Sold copies: count and what they fetched.
     pub sold_count: i64,
     pub sold_value_cents: i64,
@@ -270,4 +272,6 @@ pub struct ConditionStat {
     pub condition: String,
     pub copies: i64,
     pub value_cents: i64,
+    pub spent_cents: i64,
+    pub spent_known: bool,
 }

@@ -2,15 +2,14 @@
   import { me, logout } from "../lib/stores";
   import { link, path } from "../lib/router";
 
-  // Primary navigation. The collection screen is the home; the dashboard is the
-  // worth/pieces view. Prices live in the Collection actions menu as a popup,
-  // not a separate destination.
+  // Primary navigation. Dashboard leads as the overview of worth, pieces and
+  // current prices; Collection is the home list of kits.
   //
   // Labels are literal rather than i18n keys: the app is English-only, and a
   // translation layer nobody uses is one more thing to keep in sync.
   const links = [
-    { href: "/", label: "Collection" },
     { href: "/dashboard", label: "Dashboard" },
+    { href: "/", label: "Collection" },
   ] as const;
 
   // Which link is current, derived from the path so every route (including a
