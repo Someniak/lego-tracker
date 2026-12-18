@@ -45,7 +45,7 @@ async fn login(
     jar: CookieJar,
     Json(input): Json<LoginIn>,
 ) -> ApiResult<impl IntoResponse> {
-    let email = input.email.trim().to_ascii_lowercase();
+    let email = accounts::normalise_email(&input.email);
     state.login_limiter.check(&email)?;
     let user = match accounts::authenticate(&state.db, input).await {
         Ok(user) => {
