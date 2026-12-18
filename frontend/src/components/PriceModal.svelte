@@ -1,30 +1,23 @@
 <script lang="ts">
   import { scale, fade } from "svelte/transition";
   import { ApiError, api, requestWithTimeout } from "../lib/api";
-  import { count, euro, euroCompact, shortDate } from "../lib/format";
+  import { count, euro, shortDate } from "../lib/format";
   import { flash, refresh } from "../lib/stores";
   import {
     DELTA_CLASSES,
     deltaTone,
     estimateCaption,
-    filterPrices,
     gainLine,
-    meanWorkings,
     needsRescan,
     oldestQuote,
-    priceDelta,
-    priceDeltaPct,
     refusedLine,
     rescanSummary,
     scanProgressPct,
     scanStatusLabel,
-    sortPrices,
-    sourceList,
   } from "../lib/pricing";
   import { link } from "../lib/router";
   import type {
     PriceList,
-    PriceRow,
     RescanReport,
     RescanStatus,
     TotalSource,
@@ -48,10 +41,6 @@
   let loadError = $state("");
   let loading = $state(true);
 
-  let search = $state("");
-  let sort = $state<"set" | "unopened" | "opened" | "gain">("set");
-  /** Which set number is being rescanned, or "" for none. */
-  let scanning = $state("");
   /** True while the whole-collection scan runs. */
   let scanningAll = $state(false);
   /** Live progress from the server while the full scan runs. */
@@ -87,21 +76,15 @@
   });
 
   async function onOpen() {
-    search = "";
-    sort = "set";
     report = null;
     scanError = "";
     scanStatus = null;
-    scanning = "";
     scanningAll = false;
     data = null;
     await load();
     if (autostart) void rescanAll();
   }
 
-  const visible = $derived(data ? sortPrices(filterPrices(data.rows, search), sort) : []);
-  const staleRows = $derived(data ? data.rows.filter((r) => r.is_stale) : []);
-  const unpriced = $derived(data ? data.rows.filter((r) => !r.has_price) : []);
   const rescanTargets = $derived(data ? needsRescan(data.rows) : []);
   const lastQuote = $derived(data ? oldestQuote(data.rows) : null);
   const caption = $derived(data ? estimateCaption(data.totals) : null);
@@ -139,28 +122,8 @@
     statusTimer = setTimeout(() => void pollStatus(generation), 600);
   }
 
-  async function rescanOne(row: PriceRow) {
-    if (scanning || scanningAll) return;
-    scanning = row.set_number;
-    try {
-      const updated = await api.post<PriceRow>(
-        `/pricing/${encodeURIComponent(row.set_number)}/refresh`,
-      );
-      if (updated.refused_sources.length > 0) {
-        flash(`Rescanned ${row.set_number} — ${refusedLine(updated.refused_sources)}.`, "err");
-      } else {
-        flash(`Rescanned ${row.set_number}.`);
-      }
-      await Promise.all([load(), refresh()]);
-    } catch (err) {
-      flash(err instanceof ApiError ? err.message : "That rescan failed.", "err");
-    } finally {
-      scanning = "";
-    }
-  }
-
   async function rescanAll() {
-    if (scanning || scanningAll) return;
+    if (scanningAll) return;
     scanningAll = true;
     report = null;
     scanError = "";
@@ -207,15 +170,6 @@
   function onKey(event: KeyboardEvent) {
     if (open && event.key === "Escape") close();
   }
-
-  function deltaLabel(row: PriceRow): string {
-    const delta = priceDelta(row.intro_cents, row.unopened_cents);
-    if (delta === null) return "—";
-    const pct = priceDeltaPct(row.intro_cents, row.unopened_cents);
-    const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
-    const amount = euro(Math.abs(delta));
-    return pct === null ? `${sign}${amount}` : `${sign}${amount} (${pct > 0 ? "+" : ""}${pct}%)`;
-  }
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -237,7 +191,7 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="prices-title"
-        class="relative my-auto w-full max-w-5xl rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
+        class="relative my-auto w-full max-w-4xl rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
         in:scale={panelIn}
         out:fade={backdrop}
       >
@@ -255,7 +209,7 @@
             {#if data && data.rows.length > 0}
               <button
                 class="btn-primary shrink-0"
-                disabled={scanningAll || scanning !== ""}
+                disabled={scanningAll}
                 onclick={rescanAll}
                 title="Re-read the catalog for every set in the collection"
               >
@@ -514,14 +468,14 @@
                 {#if source.priced_sets > 0}
                   priced {count(source.priced_sets)} set{source.priced_sets === 1 ? "" : "s"}
                 {:else}
-                  no figures on this table yet
+                  no figures yet
                 {/if}
               </span>
             </li>
           {/each}
         </ol>
         <p class="mt-2 text-xs text-steel">
-          Each row names the source it came from. A source that cannot answer is skipped, never
+          Each figure names the source it came from. A source that cannot answer is skipped, never
           guessed at — and a set with no figure keeps the last quote it had.
         </p>
       </details>
@@ -535,225 +489,6 @@
       </p>
     {/if}
 
-    <!-- Filters. Client-side, over the whole table, so typing is instant. -->
-    <div class="mt-4 flex flex-wrap items-center gap-2">
-      <div class="relative min-w-[12rem] flex-1">
-        <label class="sr-only" for="price-search">Search sets</label>
-        <input
-          id="price-search"
-          type="search"
-          class="field pl-9"
-          bind:value={search}
-          placeholder="Search by name, set number or theme…"
-          autocomplete="off"
-        />
-        <svg
-          viewBox="0 0 24 24"
-          class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-steel"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="7" />
-          <path d="m16 16 4.5 4.5" stroke-linecap="round" />
-        </svg>
-        {#if search}
-          <button
-            class="absolute top-1/2 right-1 -translate-y-1/2 rounded-stud px-2 py-1 text-xs font-semibold text-steel hover:text-brick"
-            onclick={() => (search = "")}
-          >
-            Clear
-          </button>
-        {/if}
-      </div>
-
-      <label class="sr-only" for="price-sort">Sort by</label>
-      <select id="price-sort" class="field w-auto" bind:value={sort}>
-        <option value="set">Set number</option>
-        <option value="unopened">Sealed value</option>
-        <option value="opened">Opened value</option>
-        <option value="gain">Change since launch</option>
-      </select>
-    </div>
-
-    {#if staleRows.length > 0 || unpriced.length > 0}
-      <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-stud border border-plate bg-white px-3 py-2 text-xs text-steel">
-        {#if unpriced.length > 0}
-          <span>
-            <span class="font-semibold text-night">{count(unpriced.length)}</span>
-            never looked up
-          </span>
-        {/if}
-        {#if staleRows.length > 0}
-          <span>
-            <span class="font-semibold text-night">{count(staleRows.length)}</span>
-            older than {data.stale_after_days} days
-          </span>
-        {/if}
-        <span class="ml-auto">Stale prices are still shown — they are the last quote, not a guess.</span>
-      </div>
-    {/if}
-
-    {#if visible.length === 0}
-      <div class="card mt-5 text-center">
-        <p class="text-sm text-steel">No set matches that search.</p>
-        <button class="btn-ghost mt-3" onclick={() => (search = "")}>Clear search</button>
-      </div>
-    {:else}
-      <!-- A table on wide screens; the same data as stacked cards on a phone,
-           because six money columns do not survive 375px. -->
-      <div class="mt-4 hidden overflow-x-auto rounded-stud border-2 border-plate bg-white shadow-crisp md:block">
-        <table class="w-full border-collapse text-sm">
-          <thead>
-            <tr class="border-b-2 border-plate text-left text-[0.65rem] font-semibold tracking-[0.1em] text-steel uppercase">
-              <th scope="col" class="px-3 py-2">Set</th>
-              <th scope="col" class="px-3 py-2 text-right">Boxes</th>
-              <th scope="col" class="px-3 py-2 text-right">Introduction</th>
-              <th scope="col" class="px-3 py-2 text-right">Sealed</th>
-              <th scope="col" class="px-3 py-2 text-right">Opened</th>
-              <th scope="col" class="px-3 py-2 text-right">Change</th>
-              <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each visible as row (row.kit_id)}
-              {@const delta = priceDelta(row.intro_cents, row.unopened_cents)}
-              {@const tone = deltaTone(delta)}
-              <tr class="border-b border-plate/70 last:border-0 hover:bg-stud/60">
-                <td class="px-3 py-2">
-                  <a href="/kit/{row.kit_id}" use:link class="group block min-w-0">
-                    <span class="price text-xs font-bold text-brick">{row.set_number}</span>
-                    <span class="block max-w-[22rem] truncate font-semibold text-night group-hover:text-brick" title={row.name}>
-                      {row.name}
-                    </span>
-                    <span class="block truncate text-xs text-steel">{row.theme || "No theme"}</span>
-                  </a>
-                </td>
-                <td class="price px-3 py-2 text-right text-night">{count(row.owned_count)}</td>
-                <td class="px-3 py-2 text-right">
-                  {#if row.intro_cents !== null}
-                    <span class="price text-night">{euro(row.intro_cents)}</span>
-                    {#if row.intro_is_estimate}
-                      <!-- The catalog's "RRP" for a retired set it never sold is
-                           an aftermarket figure, not a shelf price. -->
-                      <span class="ml-1 align-middle text-xs text-steel" title="Aftermarket estimate, not a shelf price">est.</span>
-                    {:else if row.intro_source === "recorded"}
-                      <span class="ml-1 align-middle text-xs text-steel" title="The retail price you recorded">rec.</span>
-                    {/if}
-                  {:else}
-                    <span class="text-steel">—</span>
-                  {/if}
-                </td>
-                <td class="px-3 py-2 text-right">
-                  {#if row.unopened_cents !== null}
-                    <span class="price font-semibold text-night">{euro(row.unopened_cents)}</span>
-                    <!-- The provenance is per condition: sealed and opened are
-                         averaged independently, and over different sources. -->
-                    {#if sourceList(row.sealed_sources)}
-                      <span
-                        class="block text-[0.65rem] text-steel"
-                        title={meanWorkings(row.sealed_sources) || sourceList(row.sealed_sources)}
-                      >
-                        {row.sealed_sources.length > 1 ? "mean of " : ""}{sourceList(row.sealed_sources)}
-                      </span>
-                    {/if}
-                  {:else}
-                    <span class="text-xs text-steel">no price</span>
-                  {/if}
-                </td>
-                <td class="px-3 py-2 text-right">
-                  {#if row.opened_cents !== null}
-                    <span class="price text-night">{euro(row.opened_cents)}</span>
-                    {#if sourceList(row.opened_sources)}
-                      <span
-                        class="block text-[0.65rem] text-steel"
-                        title={meanWorkings(row.opened_sources) || sourceList(row.opened_sources)}
-                      >
-                        {row.opened_sources.length > 1 ? "mean of " : ""}{sourceList(row.opened_sources)}
-                      </span>
-                    {/if}
-                  {:else}
-                    <span class="text-xs text-steel">—</span>
-                  {/if}
-                </td>
-                <td class="px-3 py-2 text-right">
-                  <span class="price text-xs font-semibold {DELTA_CLASSES[tone]}">{deltaLabel(row)}</span>
-                </td>
-                <td class="px-2 py-2 text-right whitespace-nowrap">
-                  <button
-                    class="rounded-stud px-2 py-1 text-xs font-semibold text-steel transition hover:bg-plate/40 hover:text-brick disabled:opacity-40"
-                    disabled={scanning !== "" || scanningAll}
-                    onclick={() => rescanOne(row)}
-                    title="Read this set's price from the catalog again"
-                  >
-                    {scanning === row.set_number ? "…" : "Rescan"}
-                  </button>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Phone layout: one card per set, the same numbers. -->
-      <ul class="mt-4 space-y-2 md:hidden">
-        {#each visible as row (row.kit_id)}
-          {@const delta = priceDelta(row.intro_cents, row.unopened_cents)}
-          <li class="rounded-stud border-2 border-plate bg-white p-3 shadow-crisp-sm">
-            <div class="flex items-start justify-between gap-2">
-              <a href="/kit/{row.kit_id}" use:link class="min-w-0">
-                <p class="price text-xs font-bold text-brick">{row.set_number}</p>
-                <p class="truncate text-sm font-semibold text-night">{row.name}</p>
-                <p class="truncate text-xs text-steel">{row.theme || "No theme"} · {count(row.owned_count)} box{row.owned_count === 1 ? "" : "es"}</p>
-              </a>
-              <button
-                class="shrink-0 rounded-stud px-2 py-1 text-xs font-semibold text-steel hover:text-brick disabled:opacity-40"
-                disabled={scanning !== "" || scanningAll}
-                onclick={() => rescanOne(row)}
-              >
-                {scanning === row.set_number ? "…" : "Rescan"}
-              </button>
-            </div>
-            <dl class="mt-2 grid grid-cols-3 gap-2 border-t border-plate pt-2">
-              <div>
-                <dt class="text-[0.6rem] font-semibold tracking-wide text-steel uppercase">Intro</dt>
-                <dd class="price text-sm text-night">
-                  {row.intro_cents !== null ? euroCompact(row.intro_cents) : "—"}
-                </dd>
-              </div>
-              <div>
-                <dt class="text-[0.6rem] font-semibold tracking-wide text-steel uppercase">Sealed</dt>
-                <dd class="price text-sm font-semibold text-night">
-                  {row.unopened_cents !== null ? euroCompact(row.unopened_cents) : "—"}
-                </dd>
-              </div>
-              <div>
-                <dt class="text-[0.6rem] font-semibold tracking-wide text-steel uppercase">Opened</dt>
-                <dd class="price text-sm text-night">
-                  {row.opened_cents !== null ? euroCompact(row.opened_cents) : "—"}
-                </dd>
-              </div>
-            </dl>
-            <p class="mt-1 text-xs {DELTA_CLASSES[deltaTone(delta)]}">
-              {delta === null ? "No comparison yet" : `${delta > 0 ? "Up" : delta < 0 ? "Down" : "Level"} ${euro(Math.abs(delta))} since launch`}
-            </p>
-            {#if sourceList(row.sealed_sources)}
-              <p class="mt-0.5 text-[0.65rem] text-steel">
-                sealed {row.sealed_sources.length > 1 ? "mean" : "price"} from {sourceList(
-                  row.sealed_sources,
-                )}
-              </p>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-
-      <p class="mt-4 text-center text-xs text-steel">
-        Showing {count(visible.length)} of {count(data.rows.length)} sets ·
-        market figures are a snapshot from public sources, kept in this database.
-      </p>
-    {/if}
   {/if}
 {/if}
       </div>

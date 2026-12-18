@@ -108,7 +108,7 @@ function refreshDbResponses(url: string): Response | null {
 }
 
 describe("PriceModal", () => {
-  it("shows current prices in a popup and does not scan on open", async () => {
+  it("shows the current price summary in a popup without the per-set table and does not scan on open", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
@@ -126,10 +126,12 @@ describe("PriceModal", () => {
     expect(dialog).not.toBeNull();
     const text = dialog!.textContent ?? "";
     expect(text).toContain("Current prices");
-    expect(text).toContain("Lion Knights' Castle");
+    expect(text).toContain("Sealed today");
     expect(text).toContain("€362.00");
     expect(text).toContain("Brickset");
     expect(text).toContain("Update prices");
+    expect(dialog!.querySelector("table")).toBeNull();
+    expect(text).not.toContain("Lion Knights' Castle");
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/pricing/refresh")).toBe(false);
   });
 

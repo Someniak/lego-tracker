@@ -123,27 +123,22 @@ set, one after another.
 ## Current prices
 
 The **Current prices** popup (Collection → **Actions** → **View current prices**)
-answers "what would this collection fetch today?". Every set in your collection
-gets three numbers side by side:
-
-| Column | What it is |
-| --- | --- |
-| **Introduction** | what LEGO asked at launch (the source's RRP) |
-| **Sealed** | what an unopened box fetches now |
-| **Opened** | what a used, complete copy fetches now |
-
-Plus the change since launch, signed and as a percentage. The totals at the top
-multiply each figure by the boxes you actually own, and read as three headlines:
-**sealed today**, **opened today**, and **sealed + opened** — each with its own
-up/down amount and percentage against what the same boxes cost at introduction.
+answers "what would this collection fetch today?" as a compact summary. The
+latest per-set New/Used figures live on the Collection list and drive each copy’s
+**Worth now**; the popup rolls them into three headlines: **sealed today**
+(unopened boxes), **opened today** (used, complete boxes), and **sealed + opened**.
+Each total multiplies by the boxes you actually own and carries its signed change
+since launch as an amount and a percentage against what the same boxes cost at
+introduction. The popup also shows estimate coverage, the oldest quote date, the
+source list and the update status.
 
 **Every public source is asked, and the price is the mean of what they say.**
 Brickset publishes both figures for nearly every set; **BrickOwl** adds its own
 sealed and complete lots; **BrickLink** is asked last. All three are public web
 pages — no account, no API key, no OAuth — so this works on a fresh install with
 nothing configured. Where two sources disagree, both numbers are kept and the
-popup says whose figures went into the mean (hover a price to see the workings).
-The launch price is never averaged: it is a fact, so the first source with one wins.
+popup says whose figures went into the mean. The launch price is never averaged:
+it is a fact, so the first source with one wins.
 
 In practice Brickset answers and the other two are silent: BrickLink serves its
 prices by authenticated AJAX (the page has no price in it), and BrickOwl answers
@@ -151,22 +146,19 @@ prices by authenticated AJAX (the page has no price in it), and BrickOwl answers
 hidden, so a one-source mean cannot be mistaken for a three-source one.
 
 **Opening the popup costs nothing.** It is answered entirely from the price cache
-in your own database, so it is instant and works offline. Two controls spend a
-request, and both are explicit:
-
-- **Rescan** on a row re-reads that one set through every source.
-- **Update prices** (also in Collection → **Actions**) walks every set in the
-  collection, spaced 400 ms apart and 250 ms between sources so they are not
-  hammered. While it runs the popup shows a live progress bar, completed/total
-  sets, the current set and refreshed/no-price/failed counts; when it finishes it
-  reports how many now have a price, how many were read without one, and names
-  any set it could not read and any source that refused — a failure does not stop
-  the run. Collection worth refreshes when the scan completes.
+in your own database, so it is instant and works offline. **Update prices** (in
+the popup or Collection → **Actions**) is the explicit action that spends
+requests: it walks every set in the collection, spaced 400 ms apart and 250 ms
+between sources so they are not hammered. While it runs the popup shows a live
+progress bar, completed/total sets, the current set and refreshed/no-price/failed
+counts; when it finishes it reports how many now have a price, how many were read
+without one, and names any set it could not read and any source that refused — a
+failure does not stop the run. Collection worth refreshes when the scan completes.
 
 A set nobody has looked up reads as "no price" rather than €0, and the popup
 says how many sets the estimate actually covers. Quotations older than 30 days
-are flagged as stale — the number is still shown, because the last quote a source
-gave is better than nothing.
+are treated as stale — the last quote a source gave is better than nothing, and
+the coverage line keeps that age visible.
 
 The market figures are a **snapshot**, not a live quote. `docs/OPS.MD` covers
 where they come from, what each source can and cannot supply, and the failure

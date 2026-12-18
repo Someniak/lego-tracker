@@ -93,9 +93,14 @@ Collection **Actions** menu (there is no standalone Prices route/tab), and
 `src/lib/pricing.ts` holds the rules it uses. Things there are deliberate:
 
 - **Opening it must never spend a request.** `GET /api/pricing` answers from the
-  price cache; the popup only calls the two POSTs when the user presses a button.
-  Do not add an on-open rescan; the **Update prices** action is the explicit
-  opt-in that opens it with `autostart`.
+  price cache; the popup only calls the full-rescan POST when the user presses a
+  button. Do not add an on-open rescan; the **Update prices** action is the
+  explicit opt-in that opens it with `autostart`.
+- **The popup is a summary, not a second collection table.** It shows the
+  headline cards, coverage caption, source panel, update/progress status and
+  report. Per-set New/Used values and Worth now live in the Collection list and
+  kit detail; do not re-add the old per-set table/search/sort/row-rescan to the
+  popup.
 - **A full rescan gets its own timeout.** `api.post` aborts at 30 s, which is right
   for a page read and wrong for one fetch per set. Use `requestWithTimeout`
   (2 minutes) for `/pricing/refresh`, or the button strands mid-run.
@@ -108,7 +113,7 @@ Collection **Actions** menu (there is no standalone Prices route/tab), and
   data feeds collection worth.
 - **A missing price is `null`, never 0.** Render `—` and let `estimateCaption` say
   how many sets the estimate covers. A zero would read as "worthless".
-- **Every price names its source, per condition.** Use `sourceList(row.sealed_sources)` / `sourceList(row.opened_sources)`; never hard-code a source name or label table. Each `SourceValue` carries the provider-supplied dynamic id and display label, and sealed/opened are averaged over different sets of sources, so a single label for both would be wrong. `meanWorkings` produces the per-source figures for a title attribute.
+- **Every headline names its source, per condition.** Never hard-code a source name or label table. Each `SourceValue` carries the provider-supplied dynamic id and display label, and sealed/opened are averaged over different sets of sources, so a single label for both would be wrong; `sourceNames` uses the labels, and the source panel shows each source's set count.
 - **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` / `gainLine`; `0%` beside a real euro movement would read as "unchanged".
 - **A stale quote is shown, not hidden.** Label it. The last number a source gave
   is better than a blank, and the label is what makes it honest.

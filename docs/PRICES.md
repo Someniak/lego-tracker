@@ -8,6 +8,11 @@ numbers it shows are only trustworthy if you can see what they are made of — a
 because "the price is the mean of every source" is easier to check against a
 picture than against a paragraph.
 
+> The popup is now a compact summary: headline cards, coverage caption, source
+> panel and update status. Some screenshots below include the earlier embedded
+> per-set table; those per-set New/Used figures now live in the Collection list
+> and drive Worth now.
+
 Set the scene: **7 of 8 sets carry a price.** The eighth is a retired set whose
 Brickset page publishes an RRP but no market block at all, so it reads as "no
 price" rather than €0. That gap is deliberate and is what the captions are for.
@@ -51,9 +56,9 @@ numbers are kept: a mean with no workings behind it is a number from nowhere.
 
 ![The table sorted by sealed value, most valuable first](screenshots/prices-sorted.png)
 
-Rows with no price sort last in every direction: they are the ones that need
-action, and burying them under a euro column is how "why is my estimate low?"
-gets asked.
+The screenshot shows the earlier embedded per-set table. In the current UI those
+per-set values are in the Collection list (whose sort menu still sorts by Worth),
+and sets with no price stay `—` there rather than reading as €0.
 
 ## A rescan, and what it refused to hide
 
