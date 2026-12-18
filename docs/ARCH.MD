@@ -146,13 +146,20 @@ Five decisions that were not obvious:
 | **Parse `<dt>`/`<dd>` pairs, not prose** | The public-page fallback is a definition list. That structure is a contract the site has kept for years; a regex over "RRP £344.99" would break on the next layout tweak. Keyed API responses are JSON instead. |
 | **Images as bytes in SQLite, not a URL** | A CDN can withdraw an image, and a collection maintained for years should not lose its pictures. It also means the browser never talks to a third party. |
 | **Part pictures are requested by colour name, not colour id** | BrickLink and Rebrickable number colours differently (`4` is Orange on one, Red on the other). Since image bytes are cached forever, using an id in the wrong namespace would cache a wrong-coloured picture permanently. The name is resolved through the shared table in `integrations::colours` (re-exported as `images::colour_id`), and only the LDraw namespace is asked. |
-| **No cache expiry at all** | A set's name and pieces never change, and the price fields are explicitly a snapshot (`fetched_at`). A TTL would only add a way to lose data and spend a request. |
+| **No cache expiry at all** | A set's name and pieces never change, and the price fields are explicitly a snapshot (`fetched_at`). A TTL would only add a way to lose data and spend a request. Cache hits return the stored `fetched_at`, not the time of the request. |
 | **Cache the misses too** | Most obscure parts have no picture. Re-asking three CDNs on every page load would be slow and rude. `missing = 1` means "we looked" — but only after a confirmed miss, never after a 429 or a transient network error. |
 | **Keys are optional, not required** | An unset key marks that provider unconfigured and the public route still answers, so a fresh install has the feature with no setup. |
 
 Money and catalog facts stay separate. A lookup fills in what the catalog knows
 and **never overwrites the retail price or notes you typed** — those are money you
 actually spent. The catalog's RRP is offered only into an empty price field.
+
+Pictures are served only to a `CurrentUser` session, even though they are not
+collection data: the route can trigger an outbound CDN fetch and write a
+permanent cache row, so anonymous callers must not be able to grow it. Pixels
+are cached and served only for raster MIME types (SVG is rejected), responses
+carry `X-Content-Type-Options: nosniff`, and a missing-image 404 carries
+`Cache-Control` so a known miss is not re-requested on every page load.
 
 ### Part names
 
@@ -239,9 +246,11 @@ did. `examples/price_probe.rs` is how you find out either has changed.
 
 A refusal is not hidden: `POST /pricing/refresh` returns `refused`, naming each
 source that answered with an error and how many sets it refused, and a single-set
-refresh returns `refused_sources` on the row. Without it a blocked source would be
-invisible — the mean would quietly cover fewer figures than the screen's source
-list suggests, and nobody could tell a one-source mean from a three-source one.
+refresh returns `refused_sources` on the row. Refusals are retained even when
+every source fails for a set, so a set recorded in `failed` still contributes to
+the refused-source counts. Without it a blocked source would be invisible — the
+mean would quietly cover fewer figures than the screen's source list suggests,
+and nobody could tell a one-source mean from a three-source one.
 
 The **introduction price is never averaged**: it is a fact (LEGO's shelf price),
 so the first source that publishes one wins and a later source cannot overwrite
@@ -310,12 +319,17 @@ aggregate query so the dashboard and the list can never disagree:
 | Rule | Where |
 | --- | --- |
 | A **live** copy is not deleted and not sold | both |
+| A copy whose kit is soft-deleted is unreadable, unwritable and uncounted | `copies.rs`, `stats.rs` |
 | **Pieces** = Σ(copy qty × set pieces) + Σ(part qty) | `stats.rs` |
 | A copy is worth its **appraised value, else the set's retail price**, × qty | both |
 | **Worth** = live kit copies + loose parts | `stats.rs` |
 
 `sold_at IS NOT NULL` is what removes a copy from the worth without deleting its
-row. That is the whole reason selling is a column and not a delete.
+row. That is the whole reason selling is a column and not a delete. Soft-deleting
+a kit hides every copy under it consistently: list/detail queries omit them,
+updates and sales reject them, the export leaves them out, and `sold_totals`
+excludes sold copies of deleted kits so the sold ledger agrees with the rest of
+the dashboard.
 
 ## Export
 
@@ -337,9 +351,10 @@ Two decisions are worth keeping:
 - **Values, not formulas.** A `=SUM(Sets!J:J)` would be recomputed by Excel
   against whatever the reader did to the rows, and its answer would not be ours.
   The Summary sheet states that its totals are values covering live copies only.
-- **Sold copies are in the file.** They are dimmed and marked `Sold` rather than
-  omitted, because a ledger that quietly drops rows is not a ledger. The totals
-  exclude them, exactly as the dashboard does.
+- **Sold copies of live kits are in the file.** They are dimmed and marked `Sold`
+  rather than omitted, because a ledger that quietly drops rows is not a ledger.
+  The totals exclude them, exactly as the dashboard does. Copies belonging to a
+  soft-deleted kit are omitted with that kit, matching every other read path.
 
 Rendering runs on a blocking thread: `rust_xlsxwriter` is synchronous and a large
 collection would otherwise hold a runtime worker.
@@ -378,21 +393,33 @@ request.
 
 Passwords are Argon2id. Login answers the same message for "no such account" and
 "wrong password", and runs a dummy verification when the account is missing so
-the timing matches. Failed attempts are throttled per email (`state::LoginLimiter`,
-5 per 5 minutes, `429 too_many_attempts`). Expired sessions are purged at boot and
-every 6 hours while the server runs.
+the timing matches. Passwords are capped at 128 characters before hashing, so a
+megabyte-scale body cannot be turned into a KDF workload. Registration,
+authentication and the login throttle all share `accounts::normalise_email`
+(`trim().to_lowercase()`), so non-ASCII addresses cannot produce different
+throttle and authentication keys. Failed attempts are throttled per email
+(`state::LoginLimiter`, 5 per 5 minutes, `429 too_many_attempts`). Expired
+sessions are purged at boot and every 6 hours while the server runs.
 
 Cacheable external lookups (catalog set, part and image) take a striped
-`state::KeyedLocks` stripe keyed by the request key, so two concurrent cold
-requests do not both hit the upstream; the second re-reads the cache after the
-first finishes.
+`state::KeyedLocks` stripe keyed by the **canonical** request key (normalised set
+number, normalised part number, canonical image key), so aliases of the same
+resource share one lock and two concurrent cold requests do not both hit the
+upstream; the second re-reads the cache after the first finishes.
+
+On the frontend, `api.ts` maps both `TimeoutError` (`AbortSignal.timeout()`) and
+`AbortError` to the timeout error, and only sets `sessionExpired` after a session
+existed — an initial `/me` 401 is simply logged out, not an expired session.
 
 ## Single-account by design
 
 Registration is open only while `users` is empty. After that it answers 403: on a
 personal instance, a second account is a second invisible collection, not a
-feature. The first account comes from `BOOTSTRAP_EMAIL`/`BOOTSTRAP_PASSWORD` or
-from the in-app form, whichever happens first.
+feature. The first-account insert checks emptiness in the same SQL statement
+(`INSERT ... SELECT ... WHERE NOT EXISTS (SELECT 1 FROM users)`), so concurrent
+registration requests cannot both pass a prior count check. The first account
+comes from `BOOTSTRAP_EMAIL`/`BOOTSTRAP_PASSWORD` or from the in-app form,
+whichever happens first.
 
 ## Frontend
 

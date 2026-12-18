@@ -35,9 +35,14 @@ view. `tests/api.rs` covers read, delete, and cross-owner copy creation.
 
 Registration answers 403 once any account exists. On a personal instance a second
 account would be a second, invisible collection; the honest answer is "no". The
-first account is created from `BOOTSTRAP_EMAIL`/`BOOTSTRAP_PASSWORD` or the
+first-account insert is conditional in SQL (`WHERE NOT EXISTS (SELECT 1 FROM
+users)`), so concurrent registration requests cannot both create an account.
+The first account is created from `BOOTSTRAP_EMAIL`/`BOOTSTRAP_PASSWORD` or the
 in-app form, whichever comes first, and the bootstrap is a no-op on every later
 boot — a restart never resurrects a deleted account or resets a changed password.
+Passwords are capped at 128 characters before Argon2 hashes them, and all account
+paths normalize email addresses through the same function used by the login
+throttle.
 
 ## Login enumeration
 
@@ -80,15 +85,22 @@ keep guessing. A successful login clears the counter. Restarting clears
 lockouts, which is an acceptable trade for a single-user instance; only
 credential failures are counted, not database/configuration errors.
 
-## Image keys
+## Image keys and responses
 
-The public `/api/catalog/image/{kind}/{key}` route validates the key before any
-CDN URL or SQLite write (`images::normalize_image_key`): set keys use the same
-normalised set-number rule as catalog lookups, part numbers are restricted to
-LDraw-safe characters, and unknown colours collapse to the neutral `9999` cache
-key instead of creating a permanent row per arbitrary spelling. Cache lookups
-and stores also reject invalid keys directly, so a caller cannot grow the
-permanent `images` table with junk.
+The `/api/catalog/image/{kind}/{key}` route requires a `CurrentUser` session so an
+anonymous caller cannot trigger outbound CDN fetches or grow the permanent
+`images` table. It validates the key before any CDN URL or SQLite write
+(`images::normalize_image_key`): set keys use the same normalised set-number
+rule as catalog lookups, part numbers are restricted to LDraw-safe characters,
+and unknown colours collapse to the neutral `9999` cache key instead of creating
+a permanent row per arbitrary spelling. Cache lookups and stores also reject
+invalid keys directly, so a caller cannot grow the permanent `images` table with
+junk.
+
+Cached and served `Content-Type` is restricted to raster image types; SVG and
+other active content are rejected rather than re-served from our origin.
+Responses carry `X-Content-Type-Options: nosniff`, and missing-image 404 responses
+carry `Cache-Control` so known misses are not re-requested on every page load.
 
 ## SQL
 
