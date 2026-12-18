@@ -131,6 +131,7 @@ describe("PriceModal", () => {
     expect(text).toContain("Brickset");
     expect(text).toContain("Update prices");
     expect(dialog!.querySelector("table")).toBeNull();
+    expect(text).not.toContain("Price sources");
     expect(text).not.toContain("Lion Knights' Castle");
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/pricing/refresh")).toBe(false);
   });

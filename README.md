@@ -129,8 +129,8 @@ latest per-set New/Used figures live on the Collection list and drive each copyâ
 (unopened boxes), **opened today** (used, complete boxes), and **sealed + opened**.
 Each total multiplies by the boxes you actually own and carries its signed change
 since launch as an amount and a percentage against what the same boxes cost at
-introduction. The popup also shows estimate coverage, the oldest quote date, the
-source list and the update status.
+introduction. The popup also shows estimate coverage, the oldest quote date and
+the update status.
 
 **Every public source is asked, and the price is the mean of what they say.**
 Brickset publishes both figures for nearly every set; **BrickOwl** adds its own

@@ -94,9 +94,9 @@ Collection **Actions** menu (there is no standalone Prices route/tab), and
   button. Do not add an on-open rescan; the **Update prices** action is the
   explicit opt-in that opens it with `autostart`.
 - **The popup is a summary, not a second collection table.** It shows the
-  headline cards, coverage caption, source panel, update/progress status and
-  report. Per-set New/Used values and Worth now live in the Collection list and
-  kit detail; do not re-add the old per-set table/search/sort/row-rescan to the
+  headline cards, coverage caption, update/progress status and report. Per-set
+  New/Used values and Worth now live in the Collection list and kit detail; do
+  not re-add the old per-set table/search/sort/row-rescan or source panel to the
   popup.
 - **A full rescan gets its own timeout.** `api.post` aborts at 30 s, which is right
   for a page read and wrong for one fetch per set. Use `requestWithTimeout`
@@ -110,7 +110,7 @@ Collection **Actions** menu (there is no standalone Prices route/tab), and
   data feeds collection worth.
 - **A missing price is `null`, never 0.** Render `—` and let `estimateCaption` say
   how many sets the estimate covers. A zero would read as "worthless".
-- **Every headline names its source, per condition.** Never hard-code a source name or label table. Each `SourceValue` carries the provider-supplied dynamic id and display label, and sealed/opened are averaged over different sets of sources, so a single label for both would be wrong; `sourceNames` uses the labels, and the source panel shows each source's set count.
+- **Every headline names its source, per condition.** Never hard-code a source name or label table. Each `SourceValue` carries the provider-supplied dynamic id and display label, and sealed/opened are averaged over different sets of sources, so a single label for both would be wrong; `sourceNames` uses the labels on the headline cards.
 - **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` / `gainLine`; `0%` beside a real euro movement would read as "unchanged".
 - **A stale quote is shown, not hidden.** Label it. The last number a source gave
   is better than a blank, and the label is what makes it honest.

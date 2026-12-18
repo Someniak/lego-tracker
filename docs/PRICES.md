@@ -8,10 +8,11 @@ numbers it shows are only trustworthy if you can see what they are made of — a
 because "the price is the mean of every source" is easier to check against a
 picture than against a paragraph.
 
-> The popup is now a compact summary: headline cards, coverage caption, source
-> panel and update status. Some screenshots below include the earlier embedded
-> per-set table; those per-set New/Used figures now live in the Collection list
-> and drive Worth now.
+> The popup is now a compact summary: headline cards, coverage caption and
+> update status. Some screenshots below include the earlier embedded per-set
+> table and source panel; those per-set New/Used figures now live in the
+> Collection list and drive Worth now, and each headline card names the source
+> behind its mean.
 
 Set the scene: **7 of 8 sets carry a price.** The eighth is a retired set whose
 Brickset page publishes an RRP but no market block at all, so it reads as "no
@@ -38,11 +39,11 @@ would compare different boxes and make the percentage a fiction.
 
 ## Where the figures come from
 
-![The source panel, listing each source in the order it is asked and how many sets it priced](screenshots/prices-sources.png)
+![The earlier source panel, listing each source in the order it is asked and how many sets it priced](screenshots/prices-sources.png)
 
-Every source is asked, not just the first to answer. This lists them in the order
-they are queried and what each actually contributed — so a source that priced
-nothing is visible as such, instead of being quietly absent.
+Every source is asked, not just the first to answer; the headline cards name the
+sources behind each condition's mean. The earlier source panel screenshot above
+is retained for reference — the popup no longer expands that list.
 
 ## The mean, with its workings
 

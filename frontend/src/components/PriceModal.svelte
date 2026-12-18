@@ -447,40 +447,6 @@
       · figures are the mean of every source that has one
     </p>
 
-    <!-- Where the numbers come from. Every source is asked, so this lists what
-         each one actually contributed instead of implying a single origin. -->
-    {#if data.sources.length > 0}
-      <details class="mt-2 rounded-stud border border-plate bg-white px-3 py-2">
-        <summary class="cursor-pointer text-xs font-semibold text-steel select-none">
-          Price sources — all asked, no account or API key
-        </summary>
-        <ol class="mt-2 space-y-1">
-          {#each data.sources as source, index (source.id)}
-            <li class="flex flex-wrap items-baseline gap-x-2 text-xs">
-              <span class="price w-4 text-steel">{index + 1}.</span>
-              <span class="font-semibold {source.priced_sets > 0 ? 'text-night' : 'text-steel'}">{source.label}</span>
-              {#if source.primary && source.priced_sets > 0}
-                <span class="rounded-stud bg-brick/10 px-1.5 py-0.5 text-[0.6rem] font-semibold tracking-wide text-brick uppercase">
-                  most sets
-                </span>
-              {/if}
-              <span class="text-steel">
-                {#if source.priced_sets > 0}
-                  priced {count(source.priced_sets)} set{source.priced_sets === 1 ? "" : "s"}
-                {:else}
-                  no figures yet
-                {/if}
-              </span>
-            </li>
-          {/each}
-        </ol>
-        <p class="mt-2 text-xs text-steel">
-          Each figure names the source it came from. A source that cannot answer is skipped, never
-          guessed at — and a set with no figure keeps the last quote it had.
-        </p>
-      </details>
-    {/if}
-
     <!-- Which sets are worth a request, stated before the button is pressed. -->
     {#if rescanTargets.length > 0 && !scanningAll}
       <p class="mt-2 text-xs text-steel">
