@@ -54,6 +54,10 @@ current work sits under **Unreleased**.
 - **Box pictures on the collection and kit pages** — the collection grid and
   kit detail page show the cached set image; a missing render falls back to a
   brick glyph rather than a broken image or a repeated request.
+- **Collection list view** — the Collection screen toggles between the picture
+  grid and a dense, remembered list showing set number, name, theme, year,
+  minifigs, pieces owned/set, condition, RRP, paid, worth, notes and the latest
+  New/Used market estimate with its as-of/stale state.
 - **Part name lookup** — enter a part number and use **Look up name** to fill an
   empty name and category from Rebrickable’s public parts CSV. The CSV is
   downloaded once and stored locally, with per-part cache rows including

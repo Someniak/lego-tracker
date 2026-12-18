@@ -1,7 +1,7 @@
 <script lang="ts">
   import { link } from "../lib/router";
   import { kits, parts, stats, themes } from "../lib/stores";
-  import { count, euro, euroCompact } from "../lib/format";
+  import { count, euro, euroCompact, shortDate } from "../lib/format";
   import { conditionClasses, conditionLabel, filterKits } from "../lib/collection";
   import KitFormModal from "../components/KitFormModal.svelte";
   import BulkImportModal from "../components/BulkImportModal.svelte";
@@ -10,15 +10,35 @@
   // The home screen: every kit you own, searchable and sortable. Filtering runs
   // in the client over the full list, so typing is instant and there is no
   // request per keystroke.
+  type ViewMode = "grid" | "list";
+
+  function savedView(): ViewMode {
+    try {
+      return localStorage.getItem("lego-collection-view") === "list" ? "list" : "grid";
+    } catch {
+      return "grid";
+    }
+  }
+
   let search = $state("");
   let theme = $state("");
   let sort = $state("set");
+  let view = $state<ViewMode>(savedView());
   let showForm = $state(false);
   let showImport = $state(false);
 
   const visible = $derived(filterKits($kits, { search, theme, sort }));
   const hasFilters = $derived(search.trim() !== "" || theme !== "");
   const ownedTotal = $derived($kits.reduce((sum, kit) => sum + kit.owned_count, 0));
+
+  function setView(next: ViewMode) {
+    view = next;
+    try {
+      localStorage.setItem("lego-collection-view", next);
+    } catch {
+      // Private mode / storage disabled: the toggle still works for this visit.
+    }
+  }
 </script>
 
 <div class="flex flex-wrap items-end justify-between gap-3">
@@ -94,6 +114,44 @@
     <option value="value">Value</option>
     <option value="recent">Recently added</option>
   </select>
+
+  <div
+    class="inline-flex overflow-hidden rounded-stud border-2 border-plate bg-white"
+    role="group"
+    aria-label="Collection layout"
+  >
+    <button
+      type="button"
+      class="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 text-xs font-semibold transition
+             {view === 'grid' ? 'bg-brick text-white' : 'text-steel hover:bg-plate/30'}"
+      aria-label="Grid view"
+      aria-pressed={view === "grid"}
+      title="Grid view"
+      onclick={() => setView("grid")}
+    >
+      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <rect x="4" y="4" width="6" height="6" rx="1" />
+        <rect x="14" y="4" width="6" height="6" rx="1" />
+        <rect x="4" y="14" width="6" height="6" rx="1" />
+        <rect x="14" y="14" width="6" height="6" rx="1" />
+      </svg>
+      <span class="hidden sm:inline">Grid</span>
+    </button>
+    <button
+      type="button"
+      class="inline-flex min-h-[44px] items-center justify-center gap-1.5 border-l-2 border-plate px-3 text-xs font-semibold transition
+             {view === 'list' ? 'bg-brick text-white' : 'text-steel hover:bg-plate/30'}"
+      aria-label="List view"
+      aria-pressed={view === "list"}
+      title="List view"
+      onclick={() => setView("list")}
+    >
+      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M4 6h16M4 12h16M4 18h16" stroke-linecap="round" />
+      </svg>
+      <span class="hidden sm:inline">List</span>
+    </button>
+  </div>
 </div>
 
 {#if $themes.length > 1}
@@ -162,6 +220,7 @@
     {/if}
   </div>
 {:else}
+  {#if view === "grid"}
   <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
     {#each visible as kit (kit.id)}
       <a
@@ -217,6 +276,114 @@
       </a>
     {/each}
   </div>
+{:else}
+  <!-- Dense list: every kit fact in one scan-friendly row. On a phone/tablet the
+       metrics wrap into a compact grid; from xl it becomes a table-like row. -->
+  <div class="mt-5 overflow-hidden rounded-stud border-2 border-plate bg-white shadow-crisp">
+    <div
+      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_6rem_6.5rem_5.5rem_5.5rem_6rem_8rem]"
+    >
+      <span class="section-title">Set</span>
+      <span class="section-title text-right">Owned</span>
+      <span class="section-title">Condition</span>
+      <span class="section-title text-right">RRP</span>
+      <span class="section-title text-right">Paid</span>
+      <span class="section-title text-right">Worth</span>
+      <span class="section-title text-right">Market</span>
+    </div>
+
+    <ul class="divide-y divide-plate">
+      {#each visible as kit (kit.id)}
+        <li>
+          <a
+            href="/kit/{kit.id}"
+            use:link
+            class="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 transition-colors hover:bg-stud/60
+                   xl:grid-cols-[minmax(0,1fr)_6rem_6.5rem_5.5rem_5.5rem_6rem_8rem] xl:items-center xl:gap-3"
+          >
+            <div class="col-span-full flex min-w-0 items-start gap-3 xl:col-span-1 xl:items-center">
+              <SetThumb setNumber={kit.set_number} name={kit.name} size="row" alt={false} />
+              <div class="min-w-0">
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                  <span class="font-mono text-xs font-bold text-brick">{kit.set_number}</span>
+                  <h2 class="min-w-0 truncate text-sm leading-snug font-semibold text-night" title={kit.name}>
+                    {kit.name}
+                  </h2>
+                </div>
+                <p class="mt-0.5 text-xs text-steel">
+                  {kit.theme || "No theme"}{kit.release_year ? ` · ${kit.release_year}` : ""} ·
+                  {count(kit.minifig_count)} minifigs · {count(kit.piece_count)} pieces/set
+                </p>
+                {#if kit.notes}
+                  <p class="mt-1 line-clamp-2 text-xs text-night/70">{kit.notes}</p>
+                {/if}
+              </div>
+            </div>
+
+            <div class="min-w-0">
+              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Owned</p>
+              <p class="price text-sm font-semibold text-night xl:text-right">
+                {count(kit.owned_count)}
+                <span class="text-xs font-normal text-steel">{kit.owned_count === 1 ? "box" : "boxes"}</span>
+              </p>
+              <p class="text-xs text-steel xl:text-right">
+                <span class="price">{count(kit.owned_pieces)}</span> /
+                <span class="price">{count(kit.piece_count)}</span> pcs
+              </p>
+            </div>
+
+            <div class="min-w-0">
+              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Condition</p>
+              {#if kit.owned_count > 0}
+                <span class="tag {conditionClasses(kit.condition)}">{conditionLabel(kit.condition)}</span>
+              {:else}
+                <span class="tag border-plate bg-plate/40 text-steel">Not owned</span>
+              {/if}
+            </div>
+
+            <div class="min-w-0">
+              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">RRP</p>
+              <p class="price text-sm text-night xl:text-right">
+                {kit.retail_price_cents > 0 ? euro(kit.retail_price_cents) : "—"}
+              </p>
+            </div>
+
+            <div class="min-w-0">
+              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Paid</p>
+              <p class="price text-sm text-night xl:text-right">
+                {kit.spent_cents > 0 ? euro(kit.spent_cents) : "—"}
+              </p>
+            </div>
+
+            <div class="min-w-0">
+              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Worth</p>
+              <p class="price text-sm font-semibold text-night xl:text-right">
+                {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
+              </p>
+            </div>
+
+            <div class="col-span-2 min-w-0 xl:col-span-1">
+              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Market</p>
+              {#if kit.market_new_cents !== null || kit.market_used_cents !== null}
+                <p class="price text-xs font-semibold text-night xl:text-right">
+                  New {euro(kit.market_new_cents)}
+                </p>
+                <p class="price text-xs text-steel xl:text-right">Used {euro(kit.market_used_cents)}</p>
+                {#if kit.market_fetched_at}
+                  <p class="text-[0.65rem] text-steel xl:text-right">
+                    {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " · stale" : ""}
+                  </p>
+                {/if}
+              {:else}
+                <p class="price text-sm text-night xl:text-right">—</p>
+              {/if}
+            </div>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  </div>
+  {/if}
 
   <!-- The footer totals restate what the dashboard computes, so the list and the
        dashboard can never quietly disagree. -->

@@ -75,7 +75,7 @@ form. Four rules there are deliberate, not accidents:
 ## Pictures
 
 `SetThumb.svelte` is the one place a set picture is rendered, used by the
-collection grid and the kit page. Two rules:
+collection grid/list and the kit page. Two rules:
 
 - **Always build the URL with `setImagePath` / `partImagePath`** from `lib/api.ts`,
   never by concatenating. `setImagePath` normalises `10305` to `10305-1`; every
