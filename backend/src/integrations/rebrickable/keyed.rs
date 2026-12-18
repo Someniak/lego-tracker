@@ -1,17 +1,15 @@
-//! Rebrickable's keyed API: set fallback facts and part lookups.
+//! Rebrickable's keyed API: catalog set facts.
 //!
 //! Rebrickable needs an API key, sent as `Authorization: key <key>`. The key is
 //! optional: when it is absent this provider reports `configured = false` and
-//! the registry falls back to the public Brickset page / parts CSV.
+//! the registry falls back to the public Brickset page.
 use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::http::BROWSER_UA;
-use crate::integrations::model::{
-    PartRecord, SetPage, normalize_part_number, normalize_set_number,
-};
+use crate::integrations::model::{SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::traits::Provider;
 
@@ -38,8 +36,8 @@ impl Rebrickable {
         Self {
             api_key: api_key.into().trim().to_string(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            // Keyed API calls are cheap but still paced; bulk import no longer
-            // fires fifty of them in the same millisecond.
+            // Keyed API calls are cheap but still paced so one lookup's theme
+            // and minifig calls do not fire at the same instant.
             pacer: Pacer::new(100),
         }
     }
@@ -190,10 +188,6 @@ impl Provider for Rebrickable {
         true
     }
 
-    fn supports_parts(&self) -> bool {
-        true
-    }
-
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
         let number = normalize_set_number(normalized_set_number).ok_or_else(|| {
             ServiceError::bad_request(
@@ -248,40 +242,5 @@ impl Provider for Rebrickable {
                 .and_then(Value::as_str)
                 .map(str::to_string),
         })
-    }
-
-    fn fetch_part(&self, part_number: &str) -> ApiResult<Option<PartRecord>> {
-        let number = normalize_part_number(part_number).ok_or_else(|| {
-            ServiceError::bad_request(
-                "invalid_part_number",
-                "A part number is letters and digits, like 3001.",
-            )
-        })?;
-        let Some(value) = self.get_json(&format!("/lego/parts/{number}/"))? else {
-            return Ok(None);
-        };
-        let name = match value.get("name").and_then(Value::as_str) {
-            Some(name) if !name.is_empty() => name.to_string(),
-            _ => {
-                return Err(ServiceError::domain(
-                    "catalog_bad_response",
-                    "The Rebrickable catalog returned a part without a name.",
-                    axum::http::StatusCode::BAD_GATEWAY,
-                ));
-            }
-        };
-        Ok(Some(PartRecord {
-            part_number: value
-                .get("part_num")
-                .and_then(Value::as_str)
-                .unwrap_or(&number)
-                .to_string(),
-            name,
-            material: value
-                .get("part_material")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-        }))
     }
 }

@@ -3,7 +3,7 @@ use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
 use crate::models::OwnerId;
-use crate::services::{copies, kits, parts, stats};
+use crate::services::{copies, kits, stats};
 
 use super::render;
 
@@ -24,16 +24,13 @@ pub async fn build(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<Export> {
     let kit_rows = kits::list_kits(pool, owner_id, None, None, "set").await?;
     // Sold copies included and flagged, so the file is a complete ledger.
     let copy_rows = copies::list_copies(pool, owner_id, None, true, false).await?;
-    let part_rows = parts::list_parts(pool, owner_id, None, None).await?;
 
-    let bytes = tokio::task::spawn_blocking(move || {
-        render::render(&totals, &kit_rows, &copy_rows, &part_rows)
-    })
-    .await
-    .map_err(|err| {
-        tracing::error!(error = %err, "export task panicked");
-        ServiceError::Internal("The export failed.".into())
-    })??;
+    let bytes = tokio::task::spawn_blocking(move || render::render(&totals, &kit_rows, &copy_rows))
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, "export task panicked");
+            ServiceError::Internal("The export failed.".into())
+        })??;
 
     Ok(Export {
         filename: format!(

@@ -6,7 +6,6 @@ mod copies;
 mod export;
 mod health;
 mod kits;
-mod parts;
 mod pricing;
 mod routes;
 mod spa;

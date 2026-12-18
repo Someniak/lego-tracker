@@ -27,7 +27,7 @@ pub struct AppState {
     /// Keyed API providers with keyless public fallbacks, running through one
     /// registry. A fresh install with no keys still uses the public routes.
     pub providers: Registry,
-    /// Where set and part pictures come from. Keyless CDNs.
+    /// Where set pictures come from. Keyless CDNs.
     pub images: images::Sources,
     /// Single-flight locks for cacheable external lookups, so two concurrent
     /// requests for the same cold key do not both hit the upstream.

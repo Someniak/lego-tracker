@@ -35,22 +35,6 @@ pub async fn kit_totals(
     Ok(row)
 }
 
-pub async fn part_totals(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<(i64, i64, i64)> {
-    let row = sqlx::query_as(
-        r#"
-        SELECT COALESCE(COUNT(*), 0),
-               COALESCE(SUM(quantity), 0),
-               COALESCE(SUM(quantity * unit_value_cents), 0)
-          FROM parts
-         WHERE owner_id = ? AND is_deleted = 0
-        "#,
-    )
-    .bind(owner_id.get())
-    .fetch_one(pool)
-    .await?;
-    Ok(row)
-}
-
 pub async fn sold_totals(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<(i64, i64)> {
     let row = sqlx::query_as(
         r#"

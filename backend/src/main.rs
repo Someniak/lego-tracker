@@ -55,7 +55,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let images = images::Sources::from_env_with(providers.all_providers());
     tracing::info!(
         catalog = ?providers.catalog().configured_names(),
-        parts = ?providers.parts().configured_names(),
         prices = ?providers.prices().configured_names(),
         "external providers enabled"
     );

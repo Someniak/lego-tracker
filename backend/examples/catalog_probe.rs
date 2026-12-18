@@ -68,24 +68,6 @@ async fn main() {
             Err(err) => println!("set image {key}: ERR [{}] {}", err.code(), err.message()),
         }
     }
-    // Part images, by colour *name*: only the LDraw namespace is used, because
-    // BrickLink's colour ids are a different namespace (see `images::colour_id`).
-    for key in [
-        "3001:Red",
-        "4073:Red",
-        "99999:Red",
-        "3062b:Light Bluish Gray",
-    ] {
-        match images::fetch_and_store(&pool, &sources, images::Kind::Part, key).await {
-            Ok(Some(img)) => println!(
-                "part image {key}: {} bytes, {}",
-                img.bytes.len(),
-                img.content_type
-            ),
-            Ok(None) => println!("part image {key}: none found"),
-            Err(err) => println!("part image {key}: ERR [{}] {}", err.code(), err.message()),
-        }
-    }
     let (count, bytes) = images::stats(&pool).await.unwrap();
     println!("\ncached {count} images, {bytes} bytes");
 }

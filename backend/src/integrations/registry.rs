@@ -2,8 +2,8 @@
 //!
 //! `discover_providers` collects every provider instance from the provider
 //! folders, ordered by provider priority. The registry views (`catalog`,
-//! `prices`, `parts`) all share that one discovered list and filter it
-//! dynamically by capability flags instead of hard-coding provider names.
+//! `prices`) all share that one discovered list and filter it dynamically by
+//! capability flags instead of hard-coding provider names.
 use std::sync::Arc;
 
 use crate::error::{ApiResult, ServiceError};
@@ -225,53 +225,6 @@ impl PriceRegistry {
     }
 }
 
-/// Ordered keyed part providers. The keyless CSV remains the fallback in
-/// `services::partcatalog` when none is configured or all fail transiently.
-#[derive(Clone)]
-pub struct PartRegistry {
-    providers: Arc<Vec<Arc<dyn Provider>>>,
-}
-
-impl PartRegistry {
-    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
-        sort_providers(&mut providers);
-        Self {
-            providers: Arc::new(providers),
-        }
-    }
-
-    fn from_shared(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
-        Self { providers }
-    }
-
-    pub fn empty() -> Self {
-        Self::new(Vec::new())
-    }
-
-    pub fn first_configured(&self) -> Option<Arc<dyn Provider>> {
-        self.providers
-            .iter()
-            .find(|p| p.configured() && p.supports_parts())
-            .cloned()
-    }
-
-    /// The configured keyless parts-list provider used as the CSV fallback.
-    pub fn part_list_provider(&self) -> Option<Arc<dyn Provider>> {
-        self.providers
-            .iter()
-            .find(|p| p.configured() && p.supports_part_list())
-            .cloned()
-    }
-
-    pub fn configured_names(&self) -> Vec<&'static str> {
-        self.providers
-            .iter()
-            .filter(|p| p.configured() && p.supports_parts())
-            .map(|p| p.id())
-            .collect()
-    }
-}
-
 /// Every provider the app can use, discovered from the provider folders and
 /// exposed through capability-filtered views.
 #[derive(Clone)]
@@ -279,7 +232,6 @@ pub struct Registry {
     providers: Arc<Vec<Arc<dyn Provider>>>,
     catalog: CatalogRegistry,
     prices: PriceRegistry,
-    parts: PartRegistry,
 }
 
 impl Registry {
@@ -289,8 +241,7 @@ impl Registry {
         Self {
             providers: shared.clone(),
             catalog: CatalogRegistry::from_shared(shared.clone()),
-            prices: PriceRegistry::from_shared(shared.clone()),
-            parts: PartRegistry::from_shared(shared),
+            prices: PriceRegistry::from_shared(shared),
         }
     }
 
@@ -308,9 +259,5 @@ impl Registry {
 
     pub fn prices(&self) -> &PriceRegistry {
         &self.prices
-    }
-
-    pub fn parts(&self) -> &PartRegistry {
-        &self.parts
     }
 }
