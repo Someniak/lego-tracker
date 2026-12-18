@@ -305,7 +305,7 @@
         <h2 id="bulk-import-title" class="text-xl">Import sets</h2>
         <p class="mt-0.5 text-sm text-steel">
           Paste set numbers. Each one becomes a kit with one copy — the catalog supplies the name,
-          pieces and retail price, so Paid defaults to the set's RRP until you enter what you paid.
+          pieces and retail price, so Paid defaults to the set's RRP (or edit a copy to enter 0 or what you paid).
         </p>
 
         <form

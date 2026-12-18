@@ -66,7 +66,7 @@ fn validate_copy(mut input: CopyIn) -> ApiResult<CopyIn> {
             "A copy needs at least one box.",
         ));
     }
-    if input.purchase_price_cents < 0 {
+    if input.purchase_price_cents.is_some_and(|price| price < 0) {
         return Err(ServiceError::bad_request(
             "invalid_numbers",
             "Prices cannot be negative.",

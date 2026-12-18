@@ -53,10 +53,11 @@ a sealed one at the same time — which is exactly what a collection looks like.
 is not an optimisation: it is the difference between a list you maintain and a
 list you stop maintaining.
 
-A copy's **Paid** uses the recorded purchase price when present; a blank/zero
-purchase price falls back to the set's RRP/retail price so imported or
-unpriced copies still show a meaningful baseline, and `—` when neither is known.
-The fallback is multiplied by the copy quantity and flows through the same
+A copy's **Paid** uses the recorded purchase price when present — including an
+explicit `0` for a free box (`purchase_price_recorded = 1`); a blank/unrecorded
+purchase price falls back to the set's RRP/retail price so imported or unpriced
+copies still show a meaningful baseline, and `—` when neither is known. The
+fallback is multiplied by the copy quantity and flows through the same
 aggregates as worth (list, kit detail, dashboard, export).
 
 The app tracks sets only; the former loose-parts table and part-catalog lookup
@@ -311,7 +312,7 @@ aggregate query so the dashboard and the list can never disagree:
 | A copy whose kit is soft-deleted is unreadable, unwritable and uncounted | `copies.rs`, `stats.rs` |
 | **Pieces** = Σ(copy qty × set pieces) | `stats.rs` |
 | A copy is worth its **appraised value, else latest market for its condition, else retail**, × qty | both |
-| **Paid** = recorded purchase price, else RRP/retail, × qty (or `null`/`—` if neither exists) | both |
+| **Paid** = recorded purchase price (0 included), else RRP/retail, × qty (or `null`/`—` if neither exists) | both |
 | **Worth** = live kit copies | `stats.rs` |
 
 `sold_at IS NOT NULL` is what removes a copy from the worth without deleting its

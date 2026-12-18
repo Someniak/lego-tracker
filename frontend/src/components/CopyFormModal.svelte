@@ -53,7 +53,7 @@
     if (copy) {
       condition = copy.condition;
       quantity = String(copy.quantity);
-      paid = copy.purchase_price_cents > 0 ? centsToInput(copy.purchase_price_cents) : "";
+      paid = copy.purchase_price_recorded ? centsToInput(copy.purchase_price_cents) : "";
       value = copy.value_cents === null ? "" : centsToInput(copy.value_cents);
       purchased = copy.purchase_date ?? "";
       location = copy.storage_location;
@@ -79,8 +79,9 @@
     if (busy || !kit) return;
     error = "";
 
-    const paidCents = parseEuroToCents(paid);
-    if (paidCents === null) {
+    const paidBlank = paid.trim() === "";
+    const paidCents = paidBlank ? null : parseEuroToCents(paid);
+    if (!paidBlank && paidCents === null) {
       error = "That purchase price is not a valid amount.";
       return;
     }
@@ -193,8 +194,9 @@
             </div>
           </div>
           <p class="-mt-1 text-xs text-steel">
-            Leave “paid” blank to use the set's RRP. Leave “worth now” blank to use the latest
-            collected market estimate for this condition, else the set's retail price.
+            Leave “paid” blank to use the set's RRP, or enter 0 if you paid nothing. Leave “worth
+            now” blank to use the latest collected market estimate for this condition, else the
+            set's retail price.
             {#if kit.market_fetched_at}
               Market data as of {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " (stale)" : ""}.
             {/if}

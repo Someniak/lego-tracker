@@ -467,7 +467,7 @@
             <div class="min-w-0">
               <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Paid</p>
               <p class="price text-sm text-night xl:text-right">
-                {kit.spent_cents > 0 ? euro(kit.spent_cents) : "—"}
+                {kit.paid_known ? euro(kit.spent_cents) : "—"}
               </p>
             </div>
 

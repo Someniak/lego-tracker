@@ -65,7 +65,7 @@ These rules are the whole app. They are implemented once, in
 | **Live copy**        | Not deleted and not sold. Only live copies count.                                           |
 | **Pieces**           | `Σ (copy quantity × set piece count)`                                                |
 | **A copy's value**   | What you appraised it at; otherwise the latest collected market estimate for its condition; otherwise the set's retail price — times quantity. Unknown stays `—`, not €0.00. |
-| **Paid**             | The copy's recorded purchase price; if blank, the set's RRP/retail price — times quantity. Unknown stays `—` when neither exists. |
+| **Paid**             | The copy's recorded purchase price (including an explicit `0`); if left blank, the set's RRP/retail price — times quantity. Unknown stays `—` when neither exists. |
 | **Collection worth** | Live kit copies                                                                      |
 
 Selling a copy removes it from the worth but keeps its row, so the ledger of

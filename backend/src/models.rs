@@ -111,6 +111,8 @@ pub struct KitOut {
     /// What the owned copies cost to acquire: recorded purchase prices, with
     /// unrecorded copies falling back to the set's retail price.
     pub spent_cents: i64,
+    /// True when a live copy has a known paid amount (recorded or RRP fallback).
+    pub paid_known: bool,
     /// Preferred condition to show on the card when there are several copies.
     pub condition: String,
     /// Newest collected market estimate for a sealed copy, when known.
@@ -151,6 +153,8 @@ pub struct CopyRow {
     pub condition: String,
     pub quantity: i64,
     pub purchase_price_cents: i64,
+    /// True when `purchase_price_cents` was explicitly entered (`0` is valid).
+    pub purchase_price_recorded: bool,
     pub purchase_date: Option<String>,
     pub value_cents: Option<i64>,
     pub storage_location: String,
@@ -197,8 +201,10 @@ pub struct CopyIn {
     pub condition: String,
     #[serde(default = "default_quantity")]
     pub quantity: i64,
+    /// `None` means no purchase price was entered (fall back to RRP); `Some(0)`
+    /// is an explicit "paid nothing".
     #[serde(default)]
-    pub purchase_price_cents: i64,
+    pub purchase_price_cents: Option<i64>,
     #[serde(default)]
     pub purchase_date: Option<String>,
     #[serde(default)]

@@ -36,6 +36,8 @@ export type Kit = {
   owned_value_cents: number;
   /** What the owned copies cost to acquire (RRP fallback where unrecorded). */
   spent_cents: number;
+  /** True when a live copy has a known paid amount (recorded or RRP fallback). */
+  paid_known: boolean;
   /** The condition to show on the card, or "" when you own none. */
   condition: string;
   /** Newest collected market estimate for a sealed copy, when known. */
@@ -55,6 +57,8 @@ export type Copy = {
   condition: Condition;
   quantity: number;
   purchase_price_cents: number;
+  /** True when purchase_price_cents was explicitly entered (0 is valid). */
+  purchase_price_recorded: boolean;
   purchase_date: string | null;
   value_cents: number | null;
   storage_location: string;
@@ -124,7 +128,8 @@ export type KitInput = {
 export type CopyInput = {
   condition: Condition;
   quantity: number;
-  purchase_price_cents: number;
+  /** `null` means unrecorded (fall back to RRP); `0` is an explicit free copy. */
+  purchase_price_cents: number | null;
   purchase_date: string | null;
   value_cents: number | null;
   storage_location: string;

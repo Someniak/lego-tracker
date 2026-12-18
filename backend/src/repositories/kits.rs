@@ -18,6 +18,7 @@ SELECT k.id, k.set_number, k.name, k.theme, k.release_year,
        COALESCE(agg.copies, 0) * k.piece_count        AS owned_pieces,
        COALESCE(agg.value, 0)                         AS owned_value_cents,
        COALESCE(agg.spent, 0)                         AS spent_cents,
+       COALESCE(agg.paid_known, 0)                    AS paid_known,
        CASE COALESCE(agg.condition_rank, 9)
             WHEN 0 THEN 'complete'
             WHEN 1 THEN 'built'
@@ -37,10 +38,14 @@ SELECT k.id, k.set_number, k.name, k.theme, k.release_year,
                      NULLIF(k2.retail_price_cents, 0)
                  ))                                                   AS value,
              SUM(c.quantity * COALESCE(
-                     NULLIF(c.purchase_price_cents, 0),
+                     CASE WHEN c.purchase_price_recorded = 1
+                          THEN c.purchase_price_cents END,
                      NULLIF(k2.retail_price_cents, 0),
                      0
                  ))                                                   AS spent,
+             MAX(CASE WHEN c.purchase_price_recorded = 1
+                            OR k2.retail_price_cents > 0
+                      THEN 1 ELSE 0 END)                             AS paid_known,
              MIN(CASE c.condition
                      WHEN 'complete'   THEN 0
                      WHEN 'built'      THEN 1
@@ -72,6 +77,7 @@ struct KitOutRow {
     owned_pieces: i64,
     owned_value_cents: i64,
     spent_cents: i64,
+    paid_known: i64,
     condition: String,
     market_new_cents: Option<i64>,
     market_used_cents: Option<i64>,
@@ -98,6 +104,7 @@ impl From<KitOutRow> for KitOut {
             owned_pieces: r.owned_pieces,
             owned_value_cents: r.owned_value_cents,
             spent_cents: r.spent_cents,
+            paid_known: r.paid_known != 0,
             condition: r.condition,
             market_new_cents: r.market_new_cents,
             market_used_cents: r.market_used_cents,

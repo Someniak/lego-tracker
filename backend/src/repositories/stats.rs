@@ -22,7 +22,8 @@ pub async fn kit_totals(
               NULLIF(k.retail_price_cents, 0)
           )), 0),
           COALESCE(SUM(c.quantity * COALESCE(
-              NULLIF(c.purchase_price_cents, 0),
+              CASE WHEN c.purchase_price_recorded = 1
+                   THEN c.purchase_price_cents END,
               NULLIF(k.retail_price_cents, 0),
               0
           )), 0)

@@ -20,6 +20,7 @@ const sampleKit: Kit = {
   owned_pieces: 9028,
   owned_value_cents: 50000,
   spent_cents: 30000,
+  paid_known: true,
   condition: "sealed",
   market_new_cents: 50000,
   market_used_cents: 45000,

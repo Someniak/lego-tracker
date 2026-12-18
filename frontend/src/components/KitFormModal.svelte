@@ -175,8 +175,9 @@
     // leave a kit behind whose copy the user then has to clean up.
     let copyPayload: CopyInput | null = null;
     if (!kit && withCopy) {
-      const paidCents = parseEuroToCents(copyPaid);
-      if (paidCents === null) {
+      const paidBlank = copyPaid.trim() === "";
+      const paidCents = paidBlank ? null : parseEuroToCents(copyPaid);
+      if (!paidBlank && paidCents === null) {
         error = "The copy's purchase price is not a valid amount.";
         return;
       }
@@ -424,9 +425,9 @@
                   {/if}
 
                   <p class="text-xs text-steel">
-                    Leave “paid” blank to use the set's RRP. Leave “worth now” blank to use the
-                    latest collected market estimate for the chosen condition, else the set's
-                    retail price.
+                    Leave “paid” blank to use the set's RRP, or enter 0 if you paid nothing. Leave
+                    “worth now” blank to use the latest collected market estimate for the chosen
+                    condition, else the set's retail price.
                   </p>
                 </div>
               {/if}
