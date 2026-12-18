@@ -467,6 +467,46 @@ async fn a_full_rescan_reports_the_sets_it_could_not_read() {
     assert_eq!(unread["has_price"], false);
 }
 
+/// A failed set still contributes its refusals to the report. When every source
+/// is blocked for a set it lands under `failed`, and `refused` must still name
+/// each source with the right count — including the refusals from sets that did
+/// come back.
+#[tokio::test]
+async fn a_full_rescan_counts_refusals_for_failed_and_refreshed_sets() {
+    let fake = start_fake(vec![(
+        "/10305-1",
+        200,
+        set_page("10305", "&euro;399.99", Some("362"), Some("387")),
+    )]);
+    let mut app = TestApp::new(&fake).await;
+    app.register().await;
+    app.own("10305", 39_999).await;
+    app.own("75192", 84_999).await;
+
+    let (status, report) = app.call("POST", "/api/pricing/refresh", None).await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    assert_eq!(report["total"], 2);
+    assert_eq!(report["refreshed"], 1, "{report}");
+    assert_eq!(report["unpriced"], 0, "{report}");
+    assert_eq!(report["failed"].as_array().unwrap().len(), 1);
+    assert_eq!(report["failed"][0]["set_number"], "75192");
+    assert_eq!(report["failed"][0]["code"], "price_not_found");
+
+    // BrickOwl and BrickLink refused for both sets; Brickset only for 75192,
+    // where every source failed.
+    let refused: Vec<(&str, i64)> = report["refused"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["id"].as_str().unwrap(), s["sets"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(
+        refused,
+        vec![("bricklink", 2), ("brickowl", 2), ("brickset", 1)],
+        "{report}"
+    );
+}
+
 /// A set with no market value on its page is not an error. The introduction
 /// price lands, the two market figures stay unknown, and the row says so.
 #[tokio::test]

@@ -23,8 +23,30 @@ pub async fn refresh(
     owner_id: OwnerId,
     set_number: &str,
 ) -> ApiResult<PriceRow> {
-    let (row, _refused) = refresh_tracked(pool, sources, owner_id, set_number).await?;
+    let (row, _refused) = refresh_tracked(pool, sources, owner_id, set_number)
+        .await
+        .map_err(|failure| failure.error)?;
     Ok(row)
+}
+
+/// A rescan failure together with every source that refused during it.
+///
+/// A set where every source refused is recorded under `failed`, but the report
+/// must still be able to say which sources were blocked. Carrying the refusals
+/// on the error keeps them from being dropped when there is no row to attach
+/// them to.
+struct RescanError {
+    error: ServiceError,
+    refused: Vec<&'static str>,
+}
+
+impl From<ServiceError> for RescanError {
+    fn from(error: ServiceError) -> Self {
+        Self {
+            error,
+            refused: Vec::new(),
+        }
+    }
 }
 
 /// The same rescan, but also saying which sources refused.
@@ -37,7 +59,7 @@ async fn refresh_tracked(
     sources: &Sources,
     owner_id: OwnerId,
     set_number: &str,
-) -> ApiResult<(PriceRow, Vec<&'static str>)> {
+) -> Result<(PriceRow, Vec<&'static str>), RescanError> {
     let normalized = normalize_set_number(set_number).ok_or_else(|| {
         ServiceError::bad_request(
             "invalid_set_number",
@@ -52,7 +74,8 @@ async fn refresh_tracked(
         return Err(ServiceError::not_found(
             "kit_not_found",
             "That set is not in your collection.",
-        ));
+        )
+        .into());
     };
 
     // The name is what some price providers build their URL from, so it has to
@@ -85,7 +108,7 @@ async fn ask_every_source(
     sources: &Sources,
     normalized: &str,
     name: &str,
-) -> ApiResult<(Quote, Vec<&'static str>)> {
+) -> Result<(Quote, Vec<&'static str>), RescanError> {
     let sources = sources.clone();
     let normalized = normalized.to_string();
     let name = name.to_string();
@@ -93,7 +116,10 @@ async fn ask_every_source(
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "price source task panicked");
-            ServiceError::Internal("The price lookup failed.".into())
+            RescanError {
+                error: ServiceError::Internal("The price lookup failed.".into()),
+                refused: Vec::new(),
+            }
         })?
 }
 
@@ -101,7 +127,7 @@ fn ask_every_source_blocking(
     sources: &Sources,
     normalized: &str,
     name: &str,
-) -> ApiResult<(Quote, Vec<&'static str>)> {
+) -> Result<(Quote, Vec<&'static str>), RescanError> {
     let mut combined = Quote::default();
     let mut first_error: Option<ServiceError> = None;
     let mut answered = 0usize;
@@ -138,13 +164,16 @@ fn ask_every_source_blocking(
     }
 
     if answered == 0 {
-        return Err(first_error.unwrap_or_else(|| {
-            ServiceError::domain(
-                "price_unavailable",
-                "No price source could be read for that set.",
-                axum::http::StatusCode::BAD_GATEWAY,
-            )
-        }));
+        return Err(RescanError {
+            error: first_error.unwrap_or_else(|| {
+                ServiceError::domain(
+                    "price_unavailable",
+                    "No price source could be read for that set.",
+                    axum::http::StatusCode::BAD_GATEWAY,
+                )
+            }),
+            refused,
+        });
     }
     Ok((combined, refused))
 }
@@ -207,20 +236,19 @@ pub async fn refresh_all(
                 } else {
                     unpriced += 1;
                 }
-                for id in refused_now {
-                    match refused.iter_mut().find(|(seen, _)| *seen == id) {
-                        Some((_, count)) => *count += 1,
-                        None => refused.push((id, 1)),
-                    }
-                }
+                add_refusals(&mut refused, refused_now);
             }
-            Err(err) => {
-                tracing::warn!(set = %number, code = err.code(), "price rescan failed for a set");
+            Err(RescanError {
+                error,
+                refused: refused_now,
+            }) => {
+                tracing::warn!(set = %number, code = error.code(), "price rescan failed for a set");
                 failed.push(RescanFailure {
                     set_number: number.clone(),
-                    code: err.code().to_string(),
-                    message: err.message(),
+                    code: error.code().to_string(),
+                    message: error.message(),
                 });
+                add_refusals(&mut refused, refused_now);
             }
         }
     }
@@ -232,6 +260,16 @@ pub async fn refresh_all(
         refused: refused_sources(sources, refused),
         total,
     })
+}
+
+/// Count each source that refused for one set in the run total.
+fn add_refusals(counts: &mut Vec<(&'static str, usize)>, ids: Vec<&'static str>) {
+    for id in ids {
+        match counts.iter_mut().find(|(seen, _)| *seen == id) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((id, 1)),
+        }
+    }
 }
 
 /// The sources that refused, as the report shows them.
