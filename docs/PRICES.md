@@ -7,12 +7,12 @@ These pictures exist because the numbers it shows are only trustworthy if you
 can see what they are made of — and because "the price is the mean of every
 source" is easier to check against a picture than against a paragraph.
 
-> The section stays a compact summary: three headline cards, update status and
-> report. The Dashboard cards now split **Collection worth** into sealed and
-> opened and compare each against **Paid** (recorded purchase price, else RRP), so
-> they reconcile with the Dashboard totals above them. Some screenshots below
-> show the earlier summary that compared against introduction price; those
-> pictures are retained for reference.
+> The section stays a compact summary: three price columns, update status and
+> report. The Dashboard splits **Collection worth** into sealed and opened and
+> compares each against **Paid** (recorded purchase price, else RRP), so they
+> reconcile with the Dashboard totals above them. Some screenshots below show the
+> earlier summary that compared against introduction price; those pictures are
+> retained for reference.
 
 Set the scene: **7 of 8 sets carry a price.** The eighth is a retired set whose
 Brickset page publishes an RRP but no market block at all, so it reads as "no
@@ -24,8 +24,8 @@ price" rather than €0. That gap is deliberate and is what the captions are for
 
 The screenshot above shows the earlier three figures, each with its own movement
 against what the same boxes cost at introduction. In the current Dashboard the
-same three cards show movement against **Paid**, and the combined card equals
-Collection worth. The cards cover:
+same three figures show movement against **Paid**, and the combined figure
+equals Collection worth. They cover:
 
 | Card | What it covers |
 | --- | --- |
@@ -33,7 +33,7 @@ Collection worth. The cards cover:
 | **Opened today** | each opened mean × the **opened** boxes you own |
 | **Sealed + opened** | the two added: the collection sold both ways |
 
-The earlier captions said *"7 of 8 sealed boxes priced"*; the current cards
+The earlier captions said *"7 of 8 sealed boxes priced"*; the current columns
 caption the boxes they cover. In both versions a box with no market figure is
 not captioned as if it were priced: the percentage divides by the baseline of
 the boxes the figure actually covers, never the whole collection's.

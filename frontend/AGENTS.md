@@ -99,9 +99,10 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
   which sets need a fresh quote. The section only calls the full-rescan POST
   when the user presses **Update prices**. Do not add an on-mount rescan.
 - **The section is a summary, not a second collection table.** It shows the
-  three cards, the fresh-quote notice, and update/progress/report status. Per-set
-  New/Used values and Worth now live in the Collection list and kit detail; do
-  not re-add the old per-set table/search/sort/row-rescan or source panel.
+  three price columns, the fresh-quote notice, and update/progress/report status.
+  Per-set New/Used values and Worth now live in the Collection list and kit
+  detail; do not re-add the old per-set table/search/sort/row-rescan or source
+  panel.
 - **A full rescan gets its own timeout.** `api.post` aborts at 30 s, which is right
   for a page read and wrong for one fetch per set. Use `requestWithTimeout`
   (2 minutes) for `/pricing/refresh`, or the button strands mid-run.

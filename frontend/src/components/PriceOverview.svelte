@@ -154,13 +154,12 @@
   }
 </script>
 
-<section class="mt-6" aria-labelledby="prices-title">
-  <div class="flex flex-wrap items-end justify-between gap-3">
-    <div>
-      <p class="section-title text-brick">Collection value</p>
-      <h2 id="prices-title" class="mt-0.5 text-2xl">Current prices</h2>
-      <p class="mt-1 max-w-xl text-sm text-steel">
-        How your live boxes are worth today — sealed and opened — against what you paid.
+<section class="card mt-4" aria-labelledby="prices-title">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h2 id="prices-title" class="text-lg font-semibold tracking-tight text-night">Current prices</h2>
+      <p class="mt-0.5 text-xs text-steel">
+        Sealed and opened worth today, against what you paid.
       </p>
     </div>
 
@@ -305,31 +304,23 @@
   {/if}
 
   {#if s}
-    <div class="mt-4 grid gap-3 sm:grid-cols-3">
-      <div class="rounded-stud border-2 border-t-4 border-plate border-t-condSealed bg-white p-4 shadow-crisp-sm">
-        <div class="flex items-start justify-between gap-2">
+    <div class="mt-4 grid divide-y divide-plate overflow-hidden rounded-stud border border-plate sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div class="p-4">
+        <div class="flex items-center gap-2">
+          <span class="h-2.5 w-2.5 rounded-full bg-condSealed" aria-hidden="true"></span>
           <p class="section-title">Sealed today</p>
-          <span
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-stud bg-condSealed/10 text-condSealed"
-            aria-hidden="true"
-          >
-            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-              <path d="m3.3 7 8.7 5 8.7-5M12 22V12" />
-            </svg>
-          </span>
         </div>
-        <p class="price mt-2 text-3xl leading-none font-bold tabular-nums text-night">
+        <p class="price mt-2 text-2xl leading-none font-bold tabular-nums text-night">
           {euro(sealedValue)}
         </p>
-        <p class="mt-2 text-xs text-steel">
+        <p class="mt-1.5 text-xs text-steel">
           {#if sealedBoxes > 0}
             {count(sealedBoxes)} sealed box{sealedBoxes === 1 ? "" : "es"} owned
           {:else}
             No sealed boxes owned
           {/if}
         </p>
-        <div class="mt-3">
+        <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
           {#if sealedBoxes === 0}
             <span class="text-xs text-steel">Nothing to compare yet</span>
           {:else if sealedGain !== null}
@@ -353,36 +344,28 @@
           {:else}
             <span class="text-xs text-steel">Paid not recorded</span>
           {/if}
-        </div>
-        <p class="mt-3 truncate border-t border-plate pt-2 text-[0.65rem] text-steel">
-          Paid {sealedPaidKnown ? euro(sealedPaid) : "—"}
-        </p>
-      </div>
-
-      <div class="rounded-stud border-2 border-t-4 border-plate border-t-condComplete bg-white p-4 shadow-crisp-sm">
-        <div class="flex items-start justify-between gap-2">
-          <p class="section-title">Opened today</p>
-          <span
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-stud bg-condComplete/10 text-condComplete"
-            aria-hidden="true"
-          >
-            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 9V7l9-4 9 4v2" />
-              <path d="m3 9 9 4 9-4M3 9v10l9 4 9-4V9M12 13v10" />
-            </svg>
+          <span class="price text-[0.65rem] text-steel">
+            Paid {sealedPaidKnown ? euro(sealedPaid) : "—"}
           </span>
         </div>
-        <p class="price mt-2 text-3xl leading-none font-bold tabular-nums text-night">
+      </div>
+
+      <div class="p-4">
+        <div class="flex items-center gap-2">
+          <span class="h-2.5 w-2.5 rounded-full bg-condComplete" aria-hidden="true"></span>
+          <p class="section-title">Opened today</p>
+        </div>
+        <p class="price mt-2 text-2xl leading-none font-bold tabular-nums text-night">
           {euro(openedValue)}
         </p>
-        <p class="mt-2 text-xs text-steel">
+        <p class="mt-1.5 text-xs text-steel">
           {#if openedBoxes > 0}
             {count(openedBoxes)} opened box{openedBoxes === 1 ? "" : "es"} owned
           {:else}
             No opened boxes owned
           {/if}
         </p>
-        <div class="mt-3">
+        <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
           {#if openedBoxes === 0}
             <span class="text-xs text-steel">Nothing to compare yet</span>
           {:else if openedGain !== null}
@@ -406,36 +389,28 @@
           {:else}
             <span class="text-xs text-steel">Paid not recorded</span>
           {/if}
-        </div>
-        <p class="mt-3 truncate border-t border-plate pt-2 text-[0.65rem] text-steel">
-          Paid {openedPaidKnown ? euro(openedPaid) : "—"}
-        </p>
-      </div>
-
-      <div class="rounded-stud border-2 border-t-4 border-plate border-t-brick bg-stud/40 p-4 shadow-crisp-sm">
-        <div class="flex items-start justify-between gap-2">
-          <p class="section-title">Sealed + opened</p>
-          <span
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-stud bg-brick/10 text-brick"
-            aria-hidden="true"
-          >
-            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m12 2 9 5-9 5-9-5 9-5Z" />
-              <path d="m3 12 9 5 9-5M3 17l9 5 9-5" />
-            </svg>
+          <span class="price text-[0.65rem] text-steel">
+            Paid {openedPaidKnown ? euro(openedPaid) : "—"}
           </span>
         </div>
-        <p class="price mt-2 text-3xl leading-none font-bold tabular-nums text-night">
+      </div>
+
+      <div class="bg-stud/50 p-4">
+        <div class="flex items-center gap-2">
+          <span class="h-2.5 w-2.5 rounded-full bg-brick" aria-hidden="true"></span>
+          <p class="section-title">Sealed + opened</p>
+        </div>
+        <p class="price mt-2 text-2xl leading-none font-bold tabular-nums text-night">
           {euro(combinedValue)}
         </p>
-        <p class="mt-2 text-xs text-steel">
+        <p class="mt-1.5 text-xs text-steel">
           {#if s.copies > 0}
             {count(s.copies)} live box{s.copies === 1 ? "" : "es"} owned
           {:else}
             No boxes owned yet
           {/if}
         </p>
-        <div class="mt-3">
+        <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
           {#if s.copies === 0}
             <span class="text-xs text-steel">Nothing to compare yet</span>
           {:else if combinedGain !== null}
@@ -459,66 +434,50 @@
           {:else}
             <span class="text-xs text-steel">Paid not recorded</span>
           {/if}
+          <span class="price text-[0.65rem] text-steel">
+            Paid {combinedPaidKnown ? euro(combinedPaid) : "—"}
+          </span>
         </div>
-        <p class="price mt-3 truncate border-t border-plate pt-2 text-[0.65rem] text-steel">
-          Sealed {euro(sealedValue)} + opened {euro(openedValue)} · Paid {combinedPaidKnown ? euro(combinedPaid) : "—"}
-        </p>
       </div>
     </div>
 
-    <div class="mt-3 rounded-stud border-2 border-plate bg-stud/60 p-4">
-      <div class="flex items-start gap-3">
-        <span
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-stud border border-plate bg-white text-brick"
-          aria-hidden="true"
-        >
-          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 19V5M4 19h16" />
-            <path d="m7 15 4-4 3 3 5-6" />
-          </svg>
-        </span>
-        <div class="min-w-0">
-          <p class="text-sm font-semibold text-night">Valued from your latest collected data</p>
-          <p class="mt-0.5 text-xs text-steel">
-            Each live box uses its latest market estimate, falling back to its retail price. Paid
-            uses your recorded purchase price, falling back to RRP. These totals match Collection
-            worth and Spent on kits above.
-          </p>
-        </div>
-      </div>
-
-      {#if loading && !data}
-        <p class="mt-3 border-t border-plate pt-3 text-xs text-steel">
-          Checking which sets need a fresh quote…
-        </p>
-      {:else if loadError}
-        <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-plate pt-3">
-          <p class="text-xs font-semibold text-brick" role="alert">{loadError}</p>
-          <button class="btn-ghost min-h-[36px] px-3 py-1 text-xs" onclick={load}>Try again</button>
-        </div>
-      {:else if rescanTargets.length > 0 && !scanningAll}
-        <div class="mt-3 flex items-start gap-2 border-t border-plate pt-3 text-xs text-steel">
-          <svg
-            viewBox="0 0 24 24"
-            class="mt-0.5 h-3.5 w-3.5 shrink-0 text-brick"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            aria-hidden="true"
-          >
-            <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
-            <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <p>
-            <span class="font-semibold text-night">
-              {count(rescanTargets.length)}
-              {rescanTargets.length === 1 ? "set needs" : "sets need"} a fresh quote
+    <div class="mt-3 flex flex-col gap-1.5 border-t border-plate pt-3 text-[0.65rem] text-steel sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <p class="max-w-xl">
+        Valued from the latest market estimate, else retail. Paid is your recorded purchase price,
+        else RRP. These totals match Collection worth and Spent on kits above.
+      </p>
+      <div class="shrink-0 sm:text-right">
+        {#if loading && !data}
+          <p>Checking which sets need a fresh quote…</p>
+        {:else if loadError}
+          <div class="flex flex-wrap items-center gap-2 sm:justify-end">
+            <p class="font-semibold text-brick" role="alert">{loadError}</p>
+            <button class="btn-ghost min-h-[36px] px-3 py-1 text-xs" onclick={load}>Try again</button>
+          </div>
+        {:else if rescanTargets.length > 0 && !scanningAll}
+          <p class="flex items-start gap-1.5 sm:justify-end">
+            <svg
+              viewBox="0 0 24 24"
+              class="mt-0.5 h-3.5 w-3.5 shrink-0 text-brick"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
+              <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>
+              <span class="font-semibold text-night">
+                {count(rescanTargets.length)}
+                {rescanTargets.length === 1 ? "set needs" : "sets need"} a fresh quote
+              </span>
+              — <span class="font-semibold text-night">Update prices</span> refreshes
+              {rescanTargets.length === 1 ? "it" : "them"}.
             </span>
-            — <span class="font-semibold text-night">Update prices</span> refreshes
-            {rescanTargets.length === 1 ? "it" : "them"}.
           </p>
-        </div>
-      {/if}
+        {/if}
+      </div>
     </div>
   {/if}
 </section>

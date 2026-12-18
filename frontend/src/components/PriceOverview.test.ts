@@ -165,7 +165,7 @@ describe("PriceOverview", () => {
     expect(text).toContain("up €62.00 (+21%)");
     expect(text).toContain("up €87.00 (+29%)");
     expect(text).toContain("up €149.00 (+25%)");
-    expect(text).toContain("Sealed €362.00 + opened €387.00 · Paid €600.00");
+    expect(text).toContain("Paid €600.00");
     expect(text.replace(/\s+/g, " ")).toContain("1 set needs a fresh quote");
     expect(text).toContain("Update prices");
     expect(text).not.toContain("introduction");

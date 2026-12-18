@@ -3,11 +3,10 @@
   import { stats } from "../lib/stores";
   import { count, euro, euroCompact } from "../lib/format";
   import { conditionClasses, conditionLabel, gain, themeShares } from "../lib/collection";
-  import StatTile from "../components/StatTile.svelte";
   import PriceOverview from "../components/PriceOverview.svelte";
 
   // The worth view: one page that answers "what do I have and what is it worth".
-  // Every number here comes from the single /stats response, so the tiles can
+  // Every number here comes from the single /stats response, so the panes can
   // never contradict each other or the collection screen.
   const s = $derived($stats);
 
@@ -51,54 +50,78 @@
 {#if !s}
   <p class="py-10 text-center text-sm text-steel">Loading…</p>
 {:else}
-  <!-- The headline: the two numbers the whole app exists to answer. -->
-  <div class="mt-5 grid gap-3 sm:grid-cols-2">
-    <div class="relative overflow-hidden rounded-stud border-2 border-brick bg-brick p-5 text-white shadow-crisp">
-      <p class="text-xs font-semibold tracking-[0.14em] text-white/75 uppercase">Collection worth</p>
-      <p class="mt-1 text-4xl leading-none font-bold tabular-nums">{euro(s.total_value_cents)}</p>
+  <div class="mt-5 grid gap-4 lg:grid-cols-12">
+    <!-- The headline: what the collection is worth and what it cost. -->
+    <section
+      class="relative overflow-hidden rounded-stud border-2 border-brick bg-brick p-5 text-white shadow-crisp lg:col-span-7"
+      aria-labelledby="worth-title"
+    >
+      <p id="worth-title" class="text-xs font-semibold tracking-[0.14em] text-white/75 uppercase">
+        Collection worth
+      </p>
+      <p class="price mt-1 text-4xl leading-none font-bold tabular-nums">{euro(s.total_value_cents)}</p>
       <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-white/85">
         <span>{euro(s.kits_value_cents)} in kits</span>
       </div>
-    </div>
-
-    <div class="relative overflow-hidden rounded-stud border-2 border-plate bg-white p-5 shadow-crisp">
-      <p class="text-xs font-semibold tracking-[0.14em] text-steel uppercase">Overall pieces</p>
-      <p class="mt-1 text-4xl leading-none font-bold tabular-nums text-night">{count(s.total_pieces)}</p>
-      <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-steel">
-        <span>{count(s.kit_pieces)} in kits</span>
+      <div
+        class="mt-4 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-stud bg-white/15 px-3 py-1.5 text-xs"
+      >
+        <span class="font-semibold">Spent on kits</span>
+        <span class="price font-semibold">
+          {s.total_spent_known ? euro(s.total_spent_cents) : "—"}
+        </span>
+        {#if s.total_spent_known}
+          <span class="text-white/60" aria-hidden="true">·</span>
+          <span class="font-semibold">
+            {net >= 0 ? "up" : "down"} {euro(Math.abs(net))}
+          </span>
+        {/if}
       </div>
-    </div>
-  </div>
+    </section>
 
-  <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-    <StatTile value={count(s.kits)} label="Sets" hint={`${count(s.copies)} boxes owned`} />
-    <StatTile
-      value={euroCompact(s.total_spent_cents)}
-      label="Spent on kits"
-      hint={s.total_spent_known ? `${net >= 0 ? "up" : "down"} ${euroCompact(Math.abs(net))}` : "No prices recorded"}
-      accent={net >= 0 ? "yellow" : "brick"}
-    />
-    <StatTile
-      value={count(s.sold_count)}
-      label="Sold"
-      hint={s.sold_value_cents > 0 ? `${euroCompact(s.sold_value_cents)} received` : "Nothing sold"}
-    />
+    <!-- The rest of the snapshot, together in one pane instead of loose tiles. -->
+    <section class="card lg:col-span-5" aria-labelledby="snapshot-title">
+      <h2 id="snapshot-title" class="section-title">Collection at a glance</h2>
+      <dl class="mt-3 divide-y divide-plate sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div class="py-3 sm:py-0 sm:pr-4 sm:pl-0">
+          <dt class="text-xs font-semibold text-steel">Overall pieces</dt>
+          <dd class="price mt-1 text-2xl leading-none font-bold tabular-nums text-night">
+            {count(s.total_pieces)}
+          </dd>
+          <dd class="mt-1 text-xs text-steel">{count(s.kit_pieces)} in kits</dd>
+        </div>
+        <div class="py-3 sm:px-4 sm:py-0">
+          <dt class="text-xs font-semibold text-steel">Sets</dt>
+          <dd class="price mt-1 text-2xl leading-none font-bold tabular-nums text-night">
+            {count(s.kits)}
+          </dd>
+          <dd class="mt-1 text-xs text-steel">{count(s.copies)} boxes owned</dd>
+        </div>
+        <div class="py-3 sm:py-0 sm:pr-0 sm:pl-4">
+          <dt class="text-xs font-semibold text-steel">Sold</dt>
+          <dd class="price mt-1 text-2xl leading-none font-bold tabular-nums text-night">
+            {count(s.sold_count)}
+          </dd>
+          <dd class="mt-1 text-xs text-steel">
+            {s.sold_value_cents > 0 ? `${euroCompact(s.sold_value_cents)} received` : "Nothing sold"}
+          </dd>
+        </div>
+      </dl>
+    </section>
   </div>
 
   {#if s.total_pieces === 0}
-    <div class="card mt-5 text-center">
-      <p class="text-sm text-steel">
-        Add a kit and this page fills itself in.
-      </p>
+    <div class="card mt-4 text-center">
+      <p class="text-sm text-steel">Add a kit and this page fills itself in.</p>
       <a href="/" use:link class="btn-primary mt-3">Go to the collection</a>
     </div>
   {:else}
     <PriceOverview />
 
-    <div class="mt-6 grid gap-4 lg:grid-cols-2">
+    <div class="mt-4 grid gap-4 lg:grid-cols-2">
       <!-- Worth by theme, as a share of the kit collection. -->
-      <section class="card">
-        <h2 class="section-title">Worth by theme</h2>
+      <section class="card" aria-labelledby="theme-title">
+        <h2 id="theme-title" class="section-title">Worth by theme</h2>
         {#if s.themes.length === 0}
           <p class="mt-2 text-sm text-steel">No kits yet.</p>
         {:else}
@@ -128,8 +151,8 @@
       </section>
 
       <!-- Condition breakdown: how much of the collection is still boxed. -->
-      <section class="card">
-        <h2 class="section-title">By condition</h2>
+      <section class="card" aria-labelledby="condition-title">
+        <h2 id="condition-title" class="section-title">By condition</h2>
         {#if s.by_condition.length === 0}
           <p class="mt-2 text-sm text-steel">No copies recorded yet.</p>
         {:else}
@@ -154,15 +177,5 @@
         {/if}
       </section>
     </div>
-
-    {#if s.total_spent_known}
-      <p class="mt-4 text-center text-xs text-steel">
-        You have spent <span class="price font-semibold text-night">{euro(s.total_spent_cents)}</span>
-        on the kits you still own, and they are worth
-        <span class="price font-semibold {net >= 0 ? 'text-condSealed' : 'text-brick'}">{euro(s.total_value_cents)}</span>
-        — {net >= 0 ? "a gain of" : "a drop of"}
-        <span class="price font-semibold {net >= 0 ? 'text-condSealed' : 'text-brick'}">{euro(Math.abs(net))}</span>.
-      </p>
-    {/if}
   {/if}
 {/if}
