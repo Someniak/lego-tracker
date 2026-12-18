@@ -36,7 +36,11 @@ SELECT k.id, k.set_number, k.name, k.theme, k.release_year,
                           ELSE k2.market_used_cents END,
                      NULLIF(k2.retail_price_cents, 0)
                  ))                                                   AS value,
-             SUM(c.quantity * c.purchase_price_cents)                 AS spent,
+             SUM(c.quantity * COALESCE(
+                     NULLIF(c.purchase_price_cents, 0),
+                     NULLIF(k2.retail_price_cents, 0),
+                     0
+                 ))                                                   AS spent,
              MIN(CASE c.condition
                      WHEN 'complete'   THEN 0
                      WHEN 'built'      THEN 1

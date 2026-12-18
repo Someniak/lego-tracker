@@ -53,7 +53,7 @@
     if (copy) {
       condition = copy.condition;
       quantity = String(copy.quantity);
-      paid = centsToInput(copy.purchase_price_cents);
+      paid = copy.purchase_price_cents > 0 ? centsToInput(copy.purchase_price_cents) : "";
       value = copy.value_cents === null ? "" : centsToInput(copy.value_cents);
       purchased = copy.purchase_date ?? "";
       location = copy.storage_location;
@@ -173,7 +173,13 @@
             </div>
             <div>
               <label class="label" for="copy-paid">Paid (€)</label>
-              <input id="copy-paid" class="field" inputmode="decimal" bind:value={paid} placeholder="299.99" />
+              <input
+                id="copy-paid"
+                class="field"
+                inputmode="decimal"
+                bind:value={paid}
+                placeholder={kit.retail_price_cents > 0 ? centsToInput(kit.retail_price_cents) : "299.99"}
+              />
             </div>
             <div>
               <label class="label" for="copy-value">Worth now (€)</label>
@@ -187,8 +193,8 @@
             </div>
           </div>
           <p class="-mt-1 text-xs text-steel">
-            Leave “worth now” blank to use the latest collected market estimate for this condition,
-            else the set's retail price.
+            Leave “paid” blank to use the set's RRP. Leave “worth now” blank to use the latest
+            collected market estimate for this condition, else the set's retail price.
             {#if kit.market_fetched_at}
               Market data as of {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " (stale)" : ""}.
             {/if}

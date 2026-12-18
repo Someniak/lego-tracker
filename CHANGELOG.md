@@ -134,6 +134,11 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Paid falls back to RRP when unrecorded** — a copy's recorded purchase price
+  still wins, but when it is blank/zero Paid uses the set's RRP/retail price in
+  the collection list, kit detail, dashboard totals and Excel export; if neither
+  exists it stays `—`. Imported sets now show a meaningful Paid baseline without
+  fabricating a zero, and unknown paid no longer creates a fake full-worth gain.
 - **Worth now follows the latest collected market data** — catalog New/Used
   figures and explicit price rescans are stored as a timestamped kit snapshot;
   a copy uses its manual appraisal, else the latest figure for its condition,

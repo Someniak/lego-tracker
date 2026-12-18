@@ -290,17 +290,24 @@ fn write_copy_row(
     sheet
         .write_number_with_format(row, 3, c.copy.quantity as f64, int)
         .map_err(xlsx_err)?;
-    sheet
-        .write_number_with_format(row, 4, money(c.copy.purchase_price_cents), num)
-        .map_err(xlsx_err)?;
-    sheet
-        .write_number_with_format(
-            row,
-            5,
-            money(c.copy.purchase_price_cents * c.copy.quantity),
-            num,
-        )
-        .map_err(xlsx_err)?;
+    match c.effective_paid_cents {
+        Some(cents) => {
+            sheet
+                .write_number_with_format(row, 4, money(cents), num)
+                .map_err(xlsx_err)?;
+            sheet
+                .write_number_with_format(row, 5, money(cents * c.copy.quantity), num)
+                .map_err(xlsx_err)?;
+        }
+        None => {
+            sheet
+                .write_string_with_format(row, 4, "—", style)
+                .map_err(xlsx_err)?;
+            sheet
+                .write_string_with_format(row, 5, "—", style)
+                .map_err(xlsx_err)?;
+        }
+    }
     if let Some(d) = &c.copy.purchase_date {
         sheet
             .write_string_with_format(row, 6, d, style)

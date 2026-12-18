@@ -327,6 +327,65 @@ async fn pieces_and_value_multiply_by_copy_quantity() {
 }
 
 #[tokio::test]
+async fn paid_falls_back_to_rrp_until_a_purchase_price_is_recorded() {
+    let mut app = TestApp::new().await;
+    app.register_and_login().await;
+    let kit = app.create_kit("10305", 1679, 30000).await;
+
+    let (status, copy) = app
+        .call(
+            "POST",
+            &format!("/api/kits/{kit}/copies"),
+            Some(json!({"condition": "sealed", "quantity": 2})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(copy["purchase_price_cents"], 0);
+    assert_eq!(copy["effective_paid_cents"], 30000);
+    assert_eq!(copy["paid_source"], "retail");
+
+    let (_, kits) = app.call("GET", "/api/kits", None).await;
+    assert_eq!(kits[0]["spent_cents"], 2 * 30000);
+    let (_, stats) = app.call("GET", "/api/stats", None).await;
+    assert_eq!(stats["total_spent_cents"], 2 * 30000);
+
+    // Recording what was actually paid overrides the RRP fallback.
+    let copy_id = copy["id"].as_i64().unwrap();
+    let (status, updated) = app
+        .call(
+            "PATCH",
+            &format!("/api/copies/{copy_id}"),
+            Some(json!({
+                "condition": "sealed",
+                "quantity": 2,
+                "purchase_price_cents": 20000
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["effective_paid_cents"], 20000);
+    assert_eq!(updated["paid_source"], "recorded");
+    let (_, kits) = app.call("GET", "/api/kits", None).await;
+    assert_eq!(kits[0]["spent_cents"], 2 * 20000);
+    let (_, stats) = app.call("GET", "/api/stats", None).await;
+    assert_eq!(stats["total_spent_cents"], 2 * 20000);
+
+    // With no purchase price and no RRP, Paid stays unknown rather than 0.
+    let free = app.create_kit("75192", 100, 0).await;
+    let (_, copy) = app
+        .call(
+            "POST",
+            &format!("/api/kits/{free}/copies"),
+            Some(json!({"condition": "sealed", "quantity": 1})),
+        )
+        .await;
+    assert_eq!(copy["effective_paid_cents"], Value::Null);
+    assert_eq!(copy["paid_source"], "none");
+    let (_, stats) = app.call("GET", "/api/stats", None).await;
+    assert_eq!(stats["total_spent_cents"], 2 * 20000);
+}
+
+#[tokio::test]
 async fn an_appraised_value_overrides_retail_and_sold_copies_leave_the_total() {
     let mut app = TestApp::new().await;
     app.register_and_login().await;

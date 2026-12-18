@@ -376,7 +376,7 @@
                         class="field"
                         inputmode="decimal"
                         bind:value={copyPaid}
-                        placeholder="299.99"
+                        placeholder={retail || "299.99"}
                       />
                     </div>
                   </div>
@@ -424,8 +424,9 @@
                   {/if}
 
                   <p class="text-xs text-steel">
-                    Leave “worth now” blank to use the latest collected market estimate for the
-                    chosen condition, else the set's retail price.
+                    Leave “paid” blank to use the set's RRP. Leave “worth now” blank to use the
+                    latest collected market estimate for the chosen condition, else the set's
+                    retail price.
                   </p>
                 </div>
               {/if}

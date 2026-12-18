@@ -66,8 +66,11 @@
       .filter((v): v is number => v !== null);
     return known.length > 0 ? known.reduce((sum, v) => sum + v, 0) : null;
   });
-  const spent = $derived(liveCopies.reduce((sum, c) => sum + c.quantity * c.purchase_price_cents, 0));
-  const gainValue = $derived(liveValue === null ? null : gain(liveValue, spent));
+  const spent = $derived(
+    liveCopies.reduce((sum, c) => sum + c.quantity * (c.effective_paid_cents ?? 0), 0),
+  );
+  const paidKnown = $derived(liveCopies.some((c) => c.effective_paid_cents !== null));
+  const gainValue = $derived(liveValue === null || !paidKnown ? null : gain(liveValue, spent));
   const soldTotal = $derived(soldCopies.reduce((sum, c) => sum + c.quantity * (c.sold_price_cents ?? 0), 0));
 
   async function runPending() {
@@ -225,7 +228,7 @@
     </div>
     <div class="rounded-stud border-2 border-plate bg-white p-3">
       <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Paid</dt>
-      <dd class="price text-lg font-bold text-night">{euro(spent)}</dd>
+      <dd class="price text-lg font-bold text-night">{paidKnown ? euro(spent) : "—"}</dd>
       {#if ownedCount > 0 && gainValue !== null}
         <!-- The comparison is the reason someone records a purchase price. -->
         <dd class="text-xs font-semibold {gainValue >= 0 ? 'text-condSealed' : 'text-brick'}">
@@ -264,7 +267,9 @@
               </div>
               <p class="mt-1 text-xs text-steel">
                 {copyValueCaption(copy)}
-                {#if copy.purchase_price_cents > 0}· paid {euro(copy.purchase_price_cents)} each{/if}
+                {#if copy.effective_paid_cents !== null}
+                  · paid {euro(copy.effective_paid_cents)} each{copy.paid_source === "retail" ? " (RRP)" : ""}
+                {/if}
                 {#if copy.purchase_date}· {shortDate(copy.purchase_date)}{/if}
               </p>
               {#if copy.notes}<p class="mt-1 text-xs text-night/70">{copy.notes}</p>{/if}
@@ -313,8 +318,8 @@
                 </p>
                 <p class="mt-0.5 text-xs text-steel">
                   Sold {shortDate(copy.sold_at)} for {euro(copy.sold_price_cents ?? 0)}
-                  {#if copy.purchase_price_cents > 0}
-                    · paid {euro(copy.quantity * copy.purchase_price_cents)}
+                  {#if copy.effective_paid_cents !== null}
+                    · paid {euro(copy.quantity * copy.effective_paid_cents)}{copy.paid_source === "retail" ? " (RRP)" : ""}
                   {/if}
                 </p>
               </div>

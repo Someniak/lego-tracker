@@ -93,6 +93,8 @@ describe("copiesForKit", () => {
       set_number: "",
       total_value_cents: null,
       effective_value_cents: null,
+      effective_paid_cents: null,
+      paid_source: "none",
       value_source: "none",
       value_fetched_at: null,
       value_is_stale: false,

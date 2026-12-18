@@ -38,7 +38,7 @@ The central decision: **a set and a box are different things.**
   set_number  "10305"           kit_id      ──▶ kits.id
   name        Lion Knights…     condition   sealed|complete|built|incomplete
   theme       Icons             quantity    3        ← identical duplicates
-  piece_count 4514              paid        35000    ← cents
+  piece_count 4514              paid        35000    ← recorded, else RRP
   retail      39999             value       45000    ← your appraisal, nullable
                                 location    "Attic shelf B"
                                 sold_at     nullable ← the ledger
@@ -52,6 +52,12 @@ a sealed one at the same time — which is exactly what a collection looks like.
 `quantity` exists so three identical sealed polybags are one row, not three. It
 is not an optimisation: it is the difference between a list you maintain and a
 list you stop maintaining.
+
+A copy's **Paid** uses the recorded purchase price when present; a blank/zero
+purchase price falls back to the set's RRP/retail price so imported or
+unpriced copies still show a meaningful baseline, and `—` when neither is known.
+The fallback is multiplied by the copy quantity and flows through the same
+aggregates as worth (list, kit detail, dashboard, export).
 
 The app tracks sets only; the former loose-parts table and part-catalog lookup
 were removed (migration `0011` drops their tables and cached part images).
@@ -305,6 +311,7 @@ aggregate query so the dashboard and the list can never disagree:
 | A copy whose kit is soft-deleted is unreadable, unwritable and uncounted | `copies.rs`, `stats.rs` |
 | **Pieces** = Σ(copy qty × set pieces) | `stats.rs` |
 | A copy is worth its **appraised value, else latest market for its condition, else retail**, × qty | both |
+| **Paid** = recorded purchase price, else RRP/retail, × qty (or `null`/`—` if neither exists) | both |
 | **Worth** = live kit copies | `stats.rs` |
 
 `sold_at IS NOT NULL` is what removes a copy from the worth without deleting its

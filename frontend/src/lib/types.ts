@@ -34,7 +34,7 @@ export type Kit = {
   owned_pieces: number;
   /** Live worth of the owned copies (appraised, else latest market, else retail). */
   owned_value_cents: number;
-  /** What the owned copies cost to acquire. */
+  /** What the owned copies cost to acquire (RRP fallback where unrecorded). */
   spent_cents: number;
   /** The condition to show on the card, or "" when you own none. */
   condition: string;
@@ -69,6 +69,10 @@ export type Copy = {
   total_value_cents: number | null;
   /** Manual appraisal, else latest collected market estimate for the condition, else retail. */
   effective_value_cents: number | null;
+  /** Recorded purchase price, else the set's RRP when unrecorded. */
+  effective_paid_cents: number | null;
+  /** Where effective_paid_cents came from. */
+  paid_source: "recorded" | "retail" | "none";
   /** Where effective_value_cents came from. */
   value_source: "manual" | "market" | "retail" | "none";
   /** When the market snapshot behind a "market" value was collected. */

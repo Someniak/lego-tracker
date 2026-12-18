@@ -108,7 +108,8 @@ pub struct KitOut {
     pub owned_pieces: i64,
     /// Live worth of every owned copy (appraised value, else retail).
     pub owned_value_cents: i64,
-    /// What the owned copies cost to acquire.
+    /// What the owned copies cost to acquire: recorded purchase prices, with
+    /// unrecorded copies falling back to the set's retail price.
     pub spent_cents: i64,
     /// Preferred condition to show on the card when there are several copies.
     pub condition: String,
@@ -174,6 +175,12 @@ pub struct CopyOut {
     /// Per-copy value: manual appraisal, else the latest collected market
     /// estimate for the copy's condition, else the set's retail price.
     pub effective_value_cents: Option<i64>,
+    /// Per-copy paid amount: the recorded purchase price, else the set's RRP
+    /// when no purchase price was recorded.
+    pub effective_paid_cents: Option<i64>,
+    /// Where `effective_paid_cents` came from: `"recorded"`, `"retail"` or
+    /// `"none"`.
+    pub paid_source: String,
     /// Where `effective_value_cents` came from: `"manual"`, `"market"`,
     /// `"retail"` or `"none"`.
     pub value_source: String,
@@ -232,7 +239,8 @@ pub struct StatsOut {
     /// Live worth of owned kits.
     pub kits_value_cents: i64,
     pub total_value_cents: i64,
-    /// What the live collection cost to acquire.
+    /// What the live collection cost to acquire: recorded purchase prices,
+    /// with unrecorded copies falling back to each set's retail price.
     pub total_spent_cents: i64,
     /// Sold copies: count and what they fetched.
     pub sold_count: i64,

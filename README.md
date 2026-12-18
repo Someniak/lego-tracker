@@ -57,7 +57,7 @@ setup: [`docs/OPS.MD`](docs/OPS.MD).
 
 ## How the totals work
 
-These four rules are the whole app. They are implemented once, in
+These rules are the whole app. They are implemented once, in
 `backend/src/services/`, and every screen reads the same answer.
 
 | Rule                       | Meaning                                                                                     |
@@ -65,6 +65,7 @@ These four rules are the whole app. They are implemented once, in
 | **Live copy**        | Not deleted and not sold. Only live copies count.                                           |
 | **Pieces**           | `Σ (copy quantity × set piece count)`                                                |
 | **A copy's value**   | What you appraised it at; otherwise the latest collected market estimate for its condition; otherwise the set's retail price — times quantity. Unknown stays `—`, not €0.00. |
+| **Paid**             | The copy's recorded purchase price; if blank, the set's RRP/retail price — times quantity. Unknown stays `—` when neither exists. |
 | **Collection worth** | Live kit copies                                                                      |
 
 Selling a copy removes it from the worth but keeps its row, so the ledger of
@@ -110,9 +111,10 @@ semicolons, spaces or newlines, whatever the list arrives in:
 1. Paste `10305, 75192, 10276`.
 2. Press **Import 3 sets**.
 3. Each number is looked up once, then becomes a kit with **one copy** in the
-   condition you pick. No purchase price is recorded, so the copy's worth uses
-   the latest collected market estimate for that condition (else the set's
-   retail price) until you appraise it.
+   condition you pick. No purchase price is recorded, so Paid defaults to the
+   set's RRP until you enter what you paid; the copy's worth uses the latest
+   collected market estimate for that condition (else the set's retail price)
+   until you appraise it.
 
 Every row says what happened to it — **Added**, **Already yours**, **Not in the
 catalog**, or a failure with its own **Retry**. Repeats, numbers you already own

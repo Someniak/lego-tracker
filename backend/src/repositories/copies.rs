@@ -31,6 +31,12 @@ SELECT c.id, c.kit_id, c.condition, c.quantity, c.purchase_price_cents,
                           ELSE k.market_used_cents END,
                      NULLIF(k.retail_price_cents, 0)
                  ) END                                             AS total_value_cents,
+       CASE WHEN c.purchase_price_cents > 0 THEN c.purchase_price_cents
+            WHEN k.retail_price_cents > 0 THEN k.retail_price_cents
+            ELSE NULL END                                          AS effective_paid_cents,
+       CASE WHEN c.purchase_price_cents > 0 THEN 'recorded'
+            WHEN k.retail_price_cents > 0 THEN 'retail'
+            ELSE 'none' END                                        AS paid_source,
        CASE WHEN c.value_cents IS NOT NULL THEN 'manual'
             WHEN (CASE WHEN c.condition = 'sealed'
                        THEN k.market_new_cents
@@ -66,6 +72,8 @@ struct CopyOutRow {
     kit_name: String,
     set_number: String,
     effective_value_cents: Option<i64>,
+    effective_paid_cents: Option<i64>,
+    paid_source: String,
     total_value_cents: Option<i64>,
     value_source: String,
     value_fetched_at: Option<String>,
@@ -94,6 +102,8 @@ impl From<CopyOutRow> for CopyOut {
             set_number: r.set_number,
             total_value_cents: r.total_value_cents,
             effective_value_cents: r.effective_value_cents,
+            effective_paid_cents: r.effective_paid_cents,
+            paid_source: r.paid_source,
             value_source: r.value_source,
             value_fetched_at: r.value_fetched_at,
             value_is_stale: false,

@@ -21,7 +21,11 @@ pub async fn kit_totals(
                    ELSE k.market_used_cents END,
               NULLIF(k.retail_price_cents, 0)
           )), 0),
-          COALESCE(SUM(c.quantity * c.purchase_price_cents), 0)
+          COALESCE(SUM(c.quantity * COALESCE(
+              NULLIF(c.purchase_price_cents, 0),
+              NULLIF(k.retail_price_cents, 0),
+              0
+          )), 0)
           FROM copies c
           JOIN kits k ON k.id = c.kit_id
          WHERE c.owner_id = ? AND c.is_deleted = 0 AND c.sold_at IS NULL
