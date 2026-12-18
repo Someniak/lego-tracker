@@ -4,7 +4,8 @@
  * Every call in the app goes through here, so there is one place that knows how
  * an error looks. Callers show `err.message`; only `err.code` is for branching.
  */
-import { sessionExpired } from "./stores";
+import { get } from "svelte/store";
+import { me, sessionExpired } from "./stores";
 
 export class ApiError extends Error {
   code: string;
@@ -20,6 +21,23 @@ type Options = {
   method?: string;
   body?: unknown;
 };
+
+/** AbortSignal.timeout() rejects with a TimeoutError DOMException, while a
+ * manual abort uses AbortError; both mean the request ran out of time. */
+function isTimeout(err: unknown): boolean {
+  const name = (err as Error | undefined)?.name;
+  return name === "AbortError" || name === "TimeoutError";
+}
+
+/** A 401 on the initial /me probe is just "not logged in", not an expired
+ * session. Only flag expiry once the app actually has a session, and clear
+ * `me` so App renders the login form with the banner. */
+function handleUnauthorized(): void {
+  if (get(me) !== null) {
+    sessionExpired.set(true);
+  }
+  me.set(null);
+}
 
 async function request<T>(path: string, opts: Options = {}): Promise<T> {
   const method = opts.method ?? "GET";
@@ -42,7 +60,7 @@ async function request<T>(path: string, opts: Options = {}): Promise<T> {
   try {
     res = await fetch(`/api${path}`, { method, headers, body, credentials: "same-origin", signal });
   } catch (err) {
-    if ((err as Error)?.name === "AbortError") {
+    if (isTimeout(err)) {
       throw new ApiError("timeout", "The server took too long to answer.", 0);
     }
     throw new ApiError("network", "Can't reach the server.", 0);
@@ -59,9 +77,7 @@ async function request<T>(path: string, opts: Options = {}): Promise<T> {
     // covers a proxy answering with something that is not our API at all.
     const code = env?.code ?? "error";
     if (res.status === 401 && code === "not_authenticated") {
-      // Mid-run session expiry: clear the store so App.svelte renders the login
-      // form rather than a logged-in shell over an empty collection.
-      sessionExpired.set(true);
+      handleUnauthorized();
     }
     throw new ApiError(code, env?.message ?? `Request failed (${res.status}).`, res.status);
   }
@@ -131,7 +147,7 @@ export async function requestWithTimeout<T>(
   try {
     res = await fetch(`/api${path}`, { method, credentials: "same-origin", signal });
   } catch (err) {
-    if ((err as Error)?.name === "AbortError") {
+    if (isTimeout(err)) {
       throw new ApiError("timeout", "The rescan took too long to answer.", 0);
     }
     throw new ApiError("network", "Can't reach the server.", 0);
@@ -144,7 +160,7 @@ export async function requestWithTimeout<T>(
     const env = payload?.error;
     const code = env?.code ?? "error";
     if (res.status === 401 && code === "not_authenticated") {
-      sessionExpired.set(true);
+      handleUnauthorized();
     }
     throw new ApiError(code, env?.message ?? `Request failed (${res.status}).`, res.status);
   }
