@@ -17,8 +17,6 @@ pub mod copies;
 pub mod health;
 pub mod images;
 pub mod kits;
-pub mod part_catalog;
-pub mod parts;
 pub mod pricing;
 pub mod sessions;
 pub mod stats;

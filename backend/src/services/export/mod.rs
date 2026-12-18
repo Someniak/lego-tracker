@@ -1,6 +1,6 @@
 //! Excel export of the whole collection.
 //!
-//! One workbook, four sheets: Summary, Sets, Copies, Loose parts. Build
+//! One workbook, three sheets: Summary, Sets, Copies. Build
 //! orchestration lives in `builder.rs`, workbook rendering in `render.rs`.
 mod builder;
 pub mod render;

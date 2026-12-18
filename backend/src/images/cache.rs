@@ -140,7 +140,7 @@ async fn fetch_and_store_canonical(
                     }
                 }
                 // 404 is the common case: that source has no picture for this
-                // part. Move on to the next CDN.
+                // set. Move on to the next CDN.
                 Err(ureq::Error::Status(404, _)) => continue,
                 Err(ureq::Error::Status(429, _)) => {
                     tracing::warn!(%url, "image CDN rate-limited the request");

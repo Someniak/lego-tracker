@@ -9,10 +9,10 @@
  *   * `auth`     — password hashing + session tokens
  *   * `session`  — the `CurrentUser` extractor and cookie helpers
  *   * `integrations` — provider folders, discovery, public scrapers and APIs
- *   * `images`   — permanent image cache (set and part pictures, stored as bytes)
+ *   * `images`   — permanent image cache (set pictures, stored as bytes)
  *   * `repositories` — persistence: every SQL query and row mapping
  *   * `models`   — row + wire types
- *   * `services` — domain logic (kits, copies, parts, stats, accounts)
+ *   * `services` — domain logic (kits, copies, stats, accounts)
  *   * `state`    — the pool + configuration
  *   * `error`    — `ServiceError` and the `{"error":{code,message}}` envelope
  *

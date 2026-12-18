@@ -93,18 +93,12 @@ impl Provider for BricksetPublic {
         true
     }
 
-    fn canonical_image_key(&self, kind: ImageKind, raw: &str) -> Option<String> {
-        match kind {
-            ImageKind::Set => normalize_set_number(raw),
-            ImageKind::Part => None,
-        }
+    fn canonical_image_key(&self, _kind: ImageKind, raw: &str) -> Option<String> {
+        normalize_set_number(raw)
     }
 
-    fn image_urls(&self, kind: ImageKind, canonical_key: &str) -> Vec<String> {
-        match kind {
-            ImageKind::Set => vec![set_image_url(canonical_key)],
-            ImageKind::Part => Vec::new(),
-        }
+    fn image_urls(&self, _kind: ImageKind, canonical_key: &str) -> Vec<String> {
+        vec![set_image_url(canonical_key)]
     }
 
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {

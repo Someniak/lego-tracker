@@ -204,8 +204,8 @@ fn set_page_html() -> Vec<u8> {
 }
 
 #[test]
-fn lock_keys_are_canonical_for_set_and_part_aliases() {
-    use lego_tracker::services::{catalog, partcatalog};
+fn lock_keys_are_canonical_for_set_aliases() {
+    use lego_tracker::services::catalog;
 
     let set = catalog::lock_key("10305").expect("valid");
     assert_eq!(set, "catalog:10305-1");
@@ -213,22 +213,6 @@ fn lock_keys_are_canonical_for_set_and_part_aliases() {
     assert_eq!(
         catalog::lock_key("not a set").unwrap_err().code(),
         "invalid_set_number"
-    );
-
-    assert_eq!(partcatalog::lock_key(" 3001 ").expect("valid"), "part:3001");
-    // Part cache keys preserve case for the CSV lookup, so 3062B and 3062b
-    // are distinct canonical keys even though surrounding whitespace is not.
-    assert_eq!(
-        partcatalog::lock_key(" 3062B ").expect("valid"),
-        "part:3062B"
-    );
-    assert_ne!(
-        partcatalog::lock_key("3062B").expect("valid"),
-        partcatalog::lock_key("3062b").expect("valid")
-    );
-    assert_eq!(
-        partcatalog::lock_key("../etc").unwrap_err().code(),
-        "invalid_part_number"
     );
 }
 
@@ -279,6 +263,27 @@ async fn the_image_route_requires_a_session_and_sets_security_headers() {
         fake.requests.load(Ordering::SeqCst),
         1,
         "the cached image must not be refetched"
+    );
+}
+
+#[tokio::test]
+async fn part_image_requests_are_not_served() {
+    let fake = start_fake(vec![("*", 200, "image/png", png_bytes(), 0)]);
+    let mut app = TestApp::new(
+        Registry::new(vec![]),
+        images::Sources::fixed(&fake.base_url),
+    )
+    .await;
+    app.register_and_login().await;
+
+    let (status, _, _) = app
+        .call("GET", "/api/catalog/image/part/3001:Red", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        fake.requests.load(Ordering::SeqCst),
+        0,
+        "part image requests must not reach any CDN"
     );
 }
 

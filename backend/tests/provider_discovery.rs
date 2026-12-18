@@ -10,8 +10,7 @@
 use std::sync::Arc;
 
 use lego_tracker::integrations::{
-    CatalogRegistry, PartRegistry, PriceRegistry, Provider, Registry, discover_providers,
-    provider_folders,
+    CatalogRegistry, PriceRegistry, Provider, Registry, discover_providers, provider_folders,
 };
 
 fn ids(providers: &[Arc<dyn Provider>]) -> Vec<&'static str> {
@@ -117,12 +116,6 @@ fn public_providers_are_configured_and_every_core_capability_exists() {
     assert!(providers.iter().any(|provider| provider.supports_catalog()));
     assert!(providers.iter().any(|provider| provider.supports_prices()));
     assert!(providers.iter().any(|provider| provider.supports_images()));
-    assert!(providers.iter().any(|provider| provider.supports_parts()));
-    assert!(
-        providers
-            .iter()
-            .any(|provider| provider.supports_part_list())
-    );
 }
 
 #[test]
@@ -144,13 +137,6 @@ fn registry_views_filter_the_discovered_set_by_capability_and_identity() {
             .map(|provider| provider.id())
             .collect()
     };
-    let configured_part_ids = |items: &[Arc<dyn Provider>]| -> Vec<&'static str> {
-        items
-            .iter()
-            .filter(|provider| provider.configured() && provider.supports_parts())
-            .map(|provider| provider.id())
-            .collect()
-    };
 
     let mut sorted = providers;
     sorted.sort_by_key(|provider| provider.priority());
@@ -161,21 +147,6 @@ fn registry_views_filter_the_discovered_set_by_capability_and_identity() {
     assert_eq!(
         registry.prices().configured_names(),
         configured_price_ids(&sorted)
-    );
-    assert_eq!(
-        registry.parts().configured_names(),
-        configured_part_ids(&sorted)
-    );
-    let expected_part_list = sorted
-        .iter()
-        .find(|provider| provider.configured() && provider.supports_part_list())
-        .map(|provider| provider.id());
-    assert_eq!(
-        registry
-            .parts()
-            .part_list_provider()
-            .map(|provider| provider.id()),
-        expected_part_list
     );
 }
 
@@ -189,8 +160,6 @@ struct StubProvider {
     keyed: bool,
     catalog: bool,
     prices: bool,
-    parts: bool,
-    part_list: bool,
     images: bool,
 }
 
@@ -223,14 +192,6 @@ impl Provider for StubProvider {
         self.prices
     }
 
-    fn supports_parts(&self) -> bool {
-        self.parts
-    }
-
-    fn supports_part_list(&self) -> bool {
-        self.part_list
-    }
-
     fn supports_images(&self) -> bool {
         self.images
     }
@@ -245,8 +206,6 @@ fn stub(id: &'static str, configured: bool, keyed: bool, capabilities: &[&str]) 
         keyed,
         catalog: capabilities.contains(&"catalog"),
         prices: capabilities.contains(&"prices"),
-        parts: capabilities.contains(&"parts"),
-        part_list: capabilities.contains(&"part_list"),
         images: capabilities.contains(&"images"),
     }
 }
@@ -255,8 +214,7 @@ fn stub(id: &'static str, configured: bool, keyed: bool, capabilities: &[&str]) 
 fn registry_filters_by_credentials_and_capability_in_priority_order() {
     let providers: Vec<Arc<dyn Provider>> = vec![
         Arc::new(stub("public-catalog", true, false, &["catalog", "prices"])),
-        Arc::new(stub("part-list", true, false, &["part_list"])),
-        Arc::new(stub("keyed-parts", false, true, &["parts", "catalog"])),
+        Arc::new(stub("keyed-catalog", false, true, &["catalog"])),
     ];
     let without_keys = Registry::new(providers);
     assert_eq!(
@@ -267,36 +225,19 @@ fn registry_filters_by_credentials_and_capability_in_priority_order() {
         without_keys.prices().configured_names(),
         vec!["public-catalog"]
     );
-    assert!(without_keys.parts().configured_names().is_empty());
-    assert_eq!(
-        without_keys
-            .parts()
-            .part_list_provider()
-            .map(|provider| provider.id()),
-        Some("part-list")
-    );
 
     let providers: Vec<Arc<dyn Provider>> = vec![
         Arc::new(stub("public-catalog", true, false, &["catalog", "prices"])),
-        Arc::new(stub("part-list", true, false, &["part_list"])),
-        Arc::new(stub("keyed-parts", true, true, &["parts", "catalog"])),
+        Arc::new(stub("keyed-catalog", true, true, &["catalog"])),
     ];
     let with_keys = Registry::new(providers);
     assert_eq!(
         with_keys.catalog().configured_names(),
-        vec!["keyed-parts", "public-catalog"]
+        vec!["keyed-catalog", "public-catalog"]
     );
     assert_eq!(
         with_keys.prices().configured_names(),
         vec!["public-catalog"]
-    );
-    assert_eq!(with_keys.parts().configured_names(), vec!["keyed-parts"]);
-    assert_eq!(
-        with_keys
-            .parts()
-            .part_list_provider()
-            .map(|provider| provider.id()),
-        Some("part-list")
     );
 }
 
@@ -308,8 +249,6 @@ fn standalone_registries_share_the_same_filtering_contract() {
     ];
     let catalog = CatalogRegistry::new(providers.clone());
     assert!(catalog.configured_names().is_empty());
-    let parts = PartRegistry::new(providers.clone());
-    assert!(parts.configured_names().is_empty());
     let prices = PriceRegistry::new(providers);
     assert_eq!(prices.configured_names(), vec!["p2", "p1"]);
 }

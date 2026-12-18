@@ -2,7 +2,7 @@
 use rust_xlsxwriter::{Format, Workbook, Worksheet, XlsxError};
 
 use crate::error::{ApiResult, ServiceError};
-use crate::models::{CopyOut, KitOut, PartOut, StatsOut};
+use crate::models::{CopyOut, KitOut, StatsOut};
 
 /// Money: cents in, a spreadsheet number out. One division, one place.
 pub fn money(cents: i64) -> f64 {
@@ -30,12 +30,7 @@ struct Formats {
     dimmed_integer: Format,
 }
 
-pub fn render(
-    totals: &StatsOut,
-    kit_rows: &[KitOut],
-    copy_rows: &[CopyOut],
-    part_rows: &[PartOut],
-) -> ApiResult<Vec<u8>> {
+pub fn render(totals: &StatsOut, kit_rows: &[KitOut], copy_rows: &[CopyOut]) -> ApiResult<Vec<u8>> {
     let mut workbook = Workbook::new();
     let formats = Formats {
         header: Format::new()
@@ -63,7 +58,6 @@ pub fn render(
     write_summary(&mut workbook, totals, &formats)?;
     write_sets(&mut workbook, kit_rows, &formats)?;
     write_copies(&mut workbook, copy_rows, &formats)?;
-    write_parts(&mut workbook, part_rows, &formats)?;
 
     workbook.save_to_buffer().map_err(|err| {
         tracing::error!(error = %err, "could not serialise the workbook");
@@ -92,14 +86,8 @@ fn write_summary(workbook: &mut Workbook, totals: &StatsOut, formats: &Formats) 
         ("Sets (distinct)", totals.kits as f64, false),
         ("Boxes owned", totals.copies as f64, false),
         ("Pieces in kits", totals.kit_pieces as f64, false),
-        ("Loose pieces", totals.part_pieces as f64, false),
         ("Overall pieces", totals.total_pieces as f64, false),
         ("Worth in kits (€)", money(totals.kits_value_cents), true),
-        (
-            "Worth in loose parts (€)",
-            money(totals.parts_value_cents),
-            true,
-        ),
         (
             "Total collection worth (€)",
             money(totals.total_value_cents),
@@ -353,63 +341,6 @@ fn write_copy_row(
     sheet
         .write_string_with_format(row, 13, &c.copy.notes, style)
         .map_err(xlsx_err)?;
-    Ok(())
-}
-
-fn write_parts(workbook: &mut Workbook, part_rows: &[PartOut], formats: &Formats) -> ApiResult<()> {
-    let sheet = workbook.add_worksheet();
-    sheet.set_name("Loose parts").map_err(xlsx_err)?;
-    let headers = [
-        "Part number",
-        "Name",
-        "Colour",
-        "Category",
-        "Quantity",
-        "Value each (€)",
-        "Worth (€)",
-        "Storage",
-        "Notes",
-    ];
-    for (c, h) in headers.iter().enumerate() {
-        sheet
-            .write_string_with_format(0, c as u16, *h, &formats.header)
-            .map_err(xlsx_err)?;
-    }
-    for (i, p) in part_rows.iter().enumerate() {
-        let row = 1 + i as u32;
-        sheet
-            .write_string(row, 0, &p.part.part_number)
-            .map_err(xlsx_err)?;
-        sheet.write_string(row, 1, &p.part.name).map_err(xlsx_err)?;
-        sheet
-            .write_string(row, 2, &p.part.color)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_string(row, 3, &p.part.category)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_number_with_format(row, 4, p.part.quantity as f64, &formats.integer)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_number_with_format(row, 5, money(p.part.unit_value_cents), &formats.currency)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_number_with_format(row, 6, money(p.total_value_cents), &formats.currency)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_string(row, 7, &p.part.storage_location)
-            .map_err(xlsx_err)?;
-        sheet
-            .write_string(row, 8, &p.part.notes)
-            .map_err(xlsx_err)?;
-    }
-    sheet.set_freeze_panes(1, 0).map_err(xlsx_err)?;
-    for (c, w) in [13.0, 34.0, 20.0, 18.0, 11.0, 14.0, 12.0, 20.0, 36.0]
-        .iter()
-        .enumerate()
-    {
-        sheet.set_column_width(c as u16, *w).map_err(xlsx_err)?;
-    }
     Ok(())
 }
 

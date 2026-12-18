@@ -315,6 +315,9 @@ async fn pieces_and_value_multiply_by_copy_quantity() {
     // No appraised value, so the kit's retail price is the fallback.
     assert_eq!(stats["total_value_cents"], 3 * 30000);
     assert_eq!(stats["total_spent_cents"], 3 * 20000);
+    assert!(stats.get("parts_rows").is_none());
+    assert!(stats.get("part_pieces").is_none());
+    assert!(stats.get("parts_value_cents").is_none());
 
     // The list screen must tell the same story as the dashboard.
     let (_, kits) = app.call("GET", "/api/kits", None).await;
@@ -378,62 +381,6 @@ async fn an_appraised_value_overrides_retail_and_sold_copies_leave_the_total() {
         .find(|c| c["is_sold"] == true)
         .unwrap();
     assert_eq!(sold["sold_price_cents"], 95000);
-}
-
-#[tokio::test]
-async fn loose_parts_add_to_pieces_and_worth() {
-    let mut app = TestApp::new().await;
-    app.register_and_login().await;
-    let kit = app.create_kit("10305", 1000, 10000).await;
-    app.call(
-        "POST",
-        &format!("/api/kits/{kit}/copies"),
-        Some(json!({"condition": "complete", "quantity": 1})),
-    )
-    .await;
-
-    let (status, part) = app
-        .call(
-            "POST",
-            "/api/parts",
-            Some(json!({
-                "name": "Brick 2x4", "color": "Light Bluish Gray",
-                "quantity": 300, "unit_value_cents": 3
-            })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED);
-    let part_id = part["id"].as_i64().unwrap();
-    assert_eq!(part["total_value_cents"], 900);
-
-    let (_, stats) = app.call("GET", "/api/stats", None).await;
-    assert_eq!(stats["kit_pieces"], 1000);
-    assert_eq!(stats["part_pieces"], 300);
-    assert_eq!(stats["total_pieces"], 1300);
-    assert_eq!(stats["parts_value_cents"], 900);
-    assert_eq!(stats["total_value_cents"], 10000 + 900);
-
-    // The +/- control: a delta adjusts and re-prices.
-    let (status, part) = app
-        .call(
-            "PATCH",
-            &format!("/api/parts/{part_id}/adjust"),
-            Some(json!({"delta": -50})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(part["quantity"], 250);
-    assert_eq!(part["total_value_cents"], 750);
-
-    // Clamped at zero rather than going negative.
-    let (_, part) = app
-        .call(
-            "PATCH",
-            &format!("/api/parts/{part_id}/adjust"),
-            Some(json!({"delta": -9999})),
-        )
-        .await;
-    assert_eq!(part["quantity"], 0);
 }
 
 #[tokio::test]
@@ -663,6 +610,14 @@ async fn export_omits_copies_of_a_deleted_kit() {
         "kept copy missing from export"
     );
     assert!(
+        !xml.contains("Loose parts"),
+        "loose-parts sheet must be gone from the export"
+    );
+    assert!(
+        !xml.contains("Loose pieces"),
+        "loose-pieces summary row must be gone from the export"
+    );
+    assert!(
         !xml.contains("Set 10002"),
         "deleted kit leaked into Sets sheet"
     );
@@ -836,27 +791,6 @@ async fn search_and_sort_reach_only_this_collection() {
 async fn invalid_input_is_rejected_with_a_code() {
     let mut app = TestApp::new().await;
     app.register_and_login().await;
-
-    let (status, err) = app
-        .call(
-            "POST",
-            "/api/parts",
-            Some(json!({"name": "  ", "quantity": 1})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(err["error"]["code"], "invalid_name");
-
-    let (status, err) = app
-        .call(
-            "POST",
-            "/api/parts",
-            Some(json!({"name": "Brick", "quantity": -5})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(err["error"]["code"], "invalid_quantity");
-
     let kit = app.create_kit("10305", 100, 1000).await;
 
     let (status, err) = app

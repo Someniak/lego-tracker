@@ -218,56 +218,6 @@ pub struct SellIn {
     pub sold_at: Option<String>,
 }
 
-// ---------------------------------------------------------------- parts
-
-/// Bulk loose pieces. Counted, not catalogued per piece.
-#[derive(Debug, Serialize, sqlx::FromRow)]
-pub struct PartRow {
-    pub id: i64,
-    pub part_number: String,
-    pub name: String,
-    pub color: String,
-    pub category: String,
-    pub quantity: i64,
-    pub unit_value_cents: i64,
-    pub storage_location: String,
-    pub notes: String,
-    pub created_at: String,
-    pub updated_at: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct PartOut {
-    #[serde(flatten)]
-    pub part: PartRow,
-    pub total_value_cents: i64,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct PartIn {
-    #[serde(default)]
-    pub part_number: String,
-    pub name: String,
-    #[serde(default)]
-    pub color: String,
-    #[serde(default)]
-    pub category: String,
-    #[serde(default)]
-    pub quantity: i64,
-    #[serde(default)]
-    pub unit_value_cents: i64,
-    #[serde(default)]
-    pub storage_location: String,
-    #[serde(default)]
-    pub notes: String,
-}
-
-/// A stock adjustment, used by the quick +/- controls on the parts list.
-#[derive(Debug, Deserialize)]
-pub struct PartAdjustIn {
-    pub delta: i64,
-}
-
 // ---------------------------------------------------------------- stats
 
 /// Everything the dashboard renders, computed in one round trip.
@@ -275,19 +225,14 @@ pub struct PartAdjustIn {
 pub struct StatsOut {
     pub kits: i64,
     pub copies: i64,
-    pub parts_rows: i64,
     /// Pieces inside owned (live) kits, multiplied by copy quantity.
     pub kit_pieces: i64,
-    /// Loose pieces on hand.
-    pub part_pieces: i64,
-    /// kit_pieces + part_pieces — "overall pieces collection".
+    /// Overall pieces collection (kits only).
     pub total_pieces: i64,
-    /// Live worth of kits + parts.
+    /// Live worth of owned kits.
     pub kits_value_cents: i64,
-    pub parts_value_cents: i64,
     pub total_value_cents: i64,
-    /// What the live collection cost to acquire (kits only; parts have no
-    /// per-row purchase price in this model).
+    /// What the live collection cost to acquire.
     pub total_spent_cents: i64,
     /// Sold copies: count and what they fetched.
     pub sold_count: i64,

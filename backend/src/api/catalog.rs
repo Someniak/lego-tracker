@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use crate::error::{ApiResult, ServiceError};
 use crate::images;
 use crate::models::KitId;
-use crate::services::{catalog, partcatalog};
+use crate::services::catalog;
 use crate::session::CurrentUser;
 use crate::state::AppState;
 
@@ -18,8 +18,6 @@ pub(super) fn router() -> Router<AppState> {
         // and never write to your kits.
         .route("/catalog/status", get(catalog_status))
         .route("/catalog/set/{set_number}", get(catalog_set))
-        // Part names are cached permanently in the database.
-        .route("/catalog/part/{part_number}", get(catalog_part))
         // Public and cacheable: an <img> cannot authenticate.
         .route("/catalog/image/{kind}/{key}", get(catalog_image))
 }
@@ -60,21 +58,6 @@ async fn catalog_set(
     Ok(Json(imported))
 }
 
-async fn catalog_part(
-    State(state): State<AppState>,
-    _user: CurrentUser,
-    Path(part_number): Path<String>,
-) -> ApiResult<impl IntoResponse> {
-    // The cache key is case-preserving, so the lock key must be too, after
-    // trimming and validation.
-    let lock_key = partcatalog::lock_key(&part_number)?;
-    let _guard = state.key_locks.lock(&lock_key).await;
-    let found =
-        partcatalog::lookup_with_providers(&state.db, state.providers.parts(), &part_number)
-            .await?;
-    Ok(Json(found))
-}
-
 /// Serve a cached image.
 ///
 /// Authentication tradeoff: catalog pictures are not private, and an `<img>`
@@ -91,7 +74,6 @@ async fn catalog_image(
 ) -> ApiResult<axum::response::Response> {
     let (kind_label, kind) = match kind.as_str() {
         "set" => ("set", images::Kind::Set),
-        "part" => ("part", images::Kind::Part),
         _ => return Err(ServiceError::not_found("not_found", "Not found.")),
     };
     let Some(canonical) = state.images.canonical_key(kind, &key) else {

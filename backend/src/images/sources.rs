@@ -12,24 +12,19 @@ use crate::integrations::{Provider, discover_providers};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Set,
-    Part,
 }
 
 impl Kind {
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Kind::Set => "set",
-            Kind::Part => "part",
         }
     }
 }
 
 impl From<Kind> for ImageKind {
-    fn from(kind: Kind) -> Self {
-        match kind {
-            Kind::Set => ImageKind::Set,
-            Kind::Part => ImageKind::Part,
-        }
+    fn from(_: Kind) -> Self {
+        ImageKind::Set
     }
 }
 
@@ -138,9 +133,6 @@ impl Sources {
 /// Overrides every CDN host when set, so local development can point at saved
 /// files instead of the network.
 const BASE_URL_ENV: &str = "IMAGE_BASE_URL";
-
-/// Validate a part number before it reaches a URL path (LDraw image namespace).
-pub use crate::integrations::model::normalize_image_part_number as normalize_part_number;
 
 fn canonical_key(providers: &[Arc<dyn Provider>], kind: Kind, key: &str) -> Option<String> {
     let image_kind = ImageKind::from(kind);

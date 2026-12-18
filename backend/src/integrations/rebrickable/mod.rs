@@ -1,4 +1,4 @@
-//! Rebrickable provider: public CSV/image functionality and the keyed API.
+//! Rebrickable provider: public CDN set images and the keyed API.
 use std::sync::Arc;
 
 use crate::integrations::traits::Provider;
