@@ -325,10 +325,6 @@
                 {count(kit.owned_count)}
                 <span class="text-xs font-normal text-steel">{kit.owned_count === 1 ? "set" : "sets"}</span>
               </p>
-              <p class="text-xs text-steel xl:text-right">
-                <span class="price">{count(kit.owned_pieces)}</span> /
-                <span class="price">{count(kit.piece_count)}</span> pcs
-              </p>
             </div>
 
             <div class="min-w-0">
