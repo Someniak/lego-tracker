@@ -158,6 +158,16 @@ describe("collection list view", () => {
     expect(flat).not.toContain("Market");
   });
 
+  it("shows the gain amount when Paid is zero so no percentage can be computed", () => {
+    localStorage.setItem("lego-collection-view", "list");
+    kits.set([{ ...sampleKit, owned_value_cents: 50000, spent_cents: 0, paid_known: true }]);
+    mountCollection();
+    const row = target.querySelector('a[href="/kit/1"]');
+    const flat = (row!.textContent ?? "").replace(/\s+/g, " ");
+    expect(flat).toContain("+€500.00");
+    expect(flat).not.toContain("+100%");
+  });
+
   it("does not own the price actions or popup anymore", () => {
     mountCollection();
     expect(target.querySelector('[aria-haspopup="menu"]')).toBeNull();

@@ -60,7 +60,9 @@ See `src/routes/KitDetail.svelte` for working examples.
   Keep Paid and Total value unknown as `—`, never €0. All lines share
   `leading-5`; the block is left-anchored after Condition and fits in `25rem`
   without wrapping, with the date group unbreakable. `ValueChangeBadge` owns the
-  tinted pill styling; `ownedValueChange` owns the signed movement.
+  tinted pill styling; `ownedValueChange` owns the signed movement — percent is
+  always `(total value − Paid) / Paid`, and a known Paid €0 shows the gain
+  amount because percentage has no base.
 
 ## The catalog lookup
 

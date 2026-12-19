@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { euro } from "../lib/format";
   import { gainLine, signedPct } from "../lib/pricing";
   import type { ValueChange } from "../lib/collection";
 
@@ -41,6 +42,11 @@
     {/if}
     {#if change.pct !== null}
       <span class="price">{signedPct(change.pct)}</span>
+    {:else}
+      <!-- Paid €0 has no percentage base; show the gain amount instead of a bare arrow. -->
+      <span class="price">
+        {change.deltaCents > 0 ? "+" : change.deltaCents < 0 ? "−" : ""}{euro(Math.abs(change.deltaCents))}
+      </span>
     {/if}
     <span class="sr-only">{gainLine(change.deltaCents, change.pct)} versus Paid</span>
   </span>

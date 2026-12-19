@@ -150,7 +150,9 @@ current work sits under **Unreleased**.
 - **Collection list prices are one stock-style Value cell** — bold total value,
   a tinted arrow/percent pill, compact Paid with Retail price only when it
   differs, and a second Market line shown only when market figures exist. The
-  header reads “Value” rather than repeating “Total value” on every row,
+  pill percentage is `(total value − Paid) / Paid`; when Paid is €0 it shows the
+  gain amount (`+€X`) instead of a bare arrow because percentage has no base.
+  The header reads “Value” rather than repeating “Total value” on every row,
   unknown dash-only rows are trimmed, and all lines keep uniform `leading-5`
   and an unbreakable date group. “RRP” labels across the UI now say “Retail
   price”.
