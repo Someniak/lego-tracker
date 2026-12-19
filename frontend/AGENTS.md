@@ -79,17 +79,21 @@ form. Four rules there are deliberate, not accidents:
   catalog's RRP into an **empty** price field — money you entered is never
   replaced by a market figure.
 - **Add kit is a two-step wizard.** Both steps keep the same compact `max-w-md`
-  modal width. Step 1 has the two-step stepper, set number and one full-width
-  primary Fetch details action. Step 2 groups fields into separate bordered
-  sections: Set details, then an optional Add a copy now checkbox that expands
-  the copy fields inside its own section. The footer Back button is the only
-  return to lookup. Editing an existing kit goes straight to its fields, stays
-  editable and uses `max-w-lg`. Enter in the set-number field triggers Fetch
-  details, never a form submit. Do not dump the whole form in step 1 or
-  reintroduce the old locked-fields helper paragraph. Step 1's search row is one
-  line: leading search icon inside the set-number input and the Fetch details
-  button beside it (`CatalogLookup` uses `display: contents` when prominent so
-  its result/error children span the grid below).
+  modal width. Step 1 has the two-step stepper and one condensed search row: a
+  leading magnifier icon inside the set-number input with the compact primary
+  Fetch details button beside it. Step 2 groups fields into separate bordered
+  sections: a fetched catalog hit reuses `CatalogResultCard` with no
+  Use/Refresh actions, or manual/editing shows editable fields; then the
+  optional Add a copy now checkbox expands the copy fields inside its own
+  section. Keep that copy section concise: label and placeholders only, no
+  subtitle paragraph or permanent paid/worth explainer. The footer Back button
+  is the only return to lookup. Editing an existing kit goes straight to its
+  fields, stays editable and uses `max-w-lg`. Enter in the set-number field
+  triggers Fetch details, never a form submit. Do not dump the whole form in
+  step 1 or reintroduce the old locked-fields helper paragraph. Step 1's search
+  row is one line: leading search icon inside the set-number input and the Fetch
+  details button beside it (`CatalogLookup` uses `display: contents` when
+  prominent so its result/error children span the grid below).
 - **Fetched catalog facts reuse the same result frame in step 2, not form fields.**
   `CatalogResultCard` is shared: step 1 renders the compact picture/text frame
   with Use these details / Refresh; step 2 renders the exact same frame without
