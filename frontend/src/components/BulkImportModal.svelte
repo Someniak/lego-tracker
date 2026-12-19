@@ -49,10 +49,12 @@
     message?: string;
     /** Catalog response for the preview and for saving without a second lookup. */
     result?: CatalogSet;
+    /** False for a kit imported with no copy; defaults to true once a copy is attempted. */
+    withCopy?: boolean;
   };
 
   let text = $state("");
-  let condition = $state<Condition>("sealed");
+  let condition = $state<Condition | "none">("sealed");
   let running = $state(false);
   let hasRun = $state(false);
   let outcomes = $state<Record<string, Outcome>>({});
@@ -131,13 +133,16 @@
     if (targets.length === 0) return "";
     if (!allDone) return `Importing ${count(done)} of ${count(targets.length)}…`;
     let added = 0;
+    let addedWithoutCopy = 0;
     let owned = 0;
     let missing = 0;
     let failed = 0;
     for (const entry of targets) {
-      switch (outcomes[entry.key]?.state) {
+      const outcome = outcomes[entry.key];
+      switch (outcome?.state) {
         case "added":
-          added += 1;
+          if (outcome.withCopy === false) addedWithoutCopy += 1;
+          else added += 1;
           break;
         case "owned":
           owned += 1;
@@ -153,6 +158,11 @@
     }
     const parts: string[] = [];
     if (added) parts.push(`${count(added)} ${plural(added, "set", "sets")} added with a copy`);
+    if (addedWithoutCopy) {
+      parts.push(
+        `${count(addedWithoutCopy)} ${plural(addedWithoutCopy, "set", "sets")} added without a copy`,
+      );
+    }
     if (owned) parts.push(`${count(owned)} already in your collection`);
     if (missing) parts.push(`${count(missing)} not in the catalog`);
     if (failed) parts.push(`${count(failed)} failed`);
@@ -342,6 +352,11 @@
       return;
     }
 
+    if (condition === "none") {
+      setOutcome(key, { state: "added", name: found.kit.name, withCopy: false });
+      return;
+    }
+
     await addCopy(key, created.id, found.kit.name);
   }
 
@@ -354,10 +369,11 @@
   }
 
   async function addCopy(key: string, kitId: number, name: string): Promise<void> {
-    setOutcome(key, { state: "adding", name, kitId });
+    if (condition === "none") return;
+    setOutcome(key, { state: "adding", name, kitId, withCopy: true });
     try {
       await api.post<Copy>(`/kits/${kitId}/copies`, importCopy(condition));
-      setOutcome(key, { state: "added", name, kitId });
+      setOutcome(key, { state: "added", name, kitId, withCopy: true });
     } catch (err) {
       // The kit survived; saying "failed" would send the user to re-add it and
       // collide with its set number.
@@ -520,23 +536,24 @@
 
           <div>
             <div class="mb-1 flex items-center gap-1.5">
-              <span id="bulk-condition" class="text-xs font-semibold text-steel">These copies are</span>
+              <span id="bulk-condition" class="text-xs font-semibold text-steel">Copies</span>
               <span
                 class="inline-flex cursor-help items-center text-steel"
-                title="One copy each. Paid uses the set's retail price until you enter what you paid; worth comes from the market estimate or price scan."
+                title="One copy each in the chosen condition, or No copies to catalogue the sets without owning a box. Paid uses retail price until you enter what you paid; worth comes from the market estimate or price scan."
               >
                 <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" />
                   <path d="M12 11v5M12 8h.01" stroke-linecap="round" />
                 </svg>
                 <span class="sr-only">
-                  One copy each. Paid uses the set's retail price until you enter what you paid;
-                  worth comes from the market estimate or price scan.
+                  One copy each in the chosen condition, or No copies to catalogue the sets without
+                  owning a box. Paid uses retail price until you enter what you paid; worth comes
+                  from the market estimate or price scan.
                 </span>
               </span>
             </div>
             <div
-              class="grid grid-cols-2 gap-2 sm:grid-cols-4"
+              class="grid grid-cols-2 gap-2 sm:grid-cols-5"
               role="group"
               aria-labelledby="bulk-condition"
             >
@@ -555,6 +572,19 @@
                   {CONDITION_LABELS[option]}
                 </button>
               {/each}
+              <button
+                type="button"
+                aria-pressed={condition === "none"}
+                disabled={running || started}
+                class="rounded-stud border-2 px-2 py-2 text-xs font-semibold transition
+                       {condition === 'none'
+                  ? 'border-brick bg-brick/10 text-brick'
+                  : 'border-plate bg-white text-steel hover:border-steel/40'}
+                       disabled:opacity-60 disabled:pointer-events-none"
+                onclick={() => (condition = "none")}
+              >
+                No copies
+              </button>
             </div>
           </div>
 

@@ -117,9 +117,11 @@ semicolons, spaces or newlines, whatever the list arrives in:
    the found set's picture, name, pieces and retail price, or **Not in the
    catalog**.
 3. Press **Import N sets**. Saving reuses the fetched catalog facts, adding
-   **one copy** per set in the chosen condition. No purchase price is recorded,
-   so Paid defaults to the set's RRP until you enter what you paid; worth comes
-   from the latest collected market estimate (else retail) and later price scans.
+   **one copy** per set in the chosen condition (Sealed by default) — or choose
+   **No copies** to catalogue the kits without owning a box. No purchase price
+   is recorded, so Paid defaults to the set's RRP until you enter what you paid;
+   worth comes from the latest collected market estimate (else retail) and later
+   price scans.
 
 Every row says what happened to it — **Added**, **Already yours**, **Not in the
 catalog**, or a failure with its own **Retry**. Repeats, numbers you already own

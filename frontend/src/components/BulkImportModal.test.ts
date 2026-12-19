@@ -174,6 +174,24 @@ describe("BulkImportModal", () => {
     ]);
   });
 
+  it("can import sets without adding any copies", async () => {
+    const calls: Call[] = [];
+    open(calls);
+    type("10305");
+    await waitForSummary("1 set ready");
+
+    button("No copies").click();
+    flushSync();
+    expect(button("No copies").getAttribute("aria-pressed")).toBe("true");
+    button("Import 1 set").click();
+
+    await vi.waitFor(() => {
+      expect(target.textContent).toContain("1 set added without a copy");
+    });
+    const writes = calls.filter((c) => c.method === "POST");
+    expect(writes.map((c) => c.url)).toEqual(["/api/kits"]);
+  });
+
   it("keeps the results visible after the collection refreshes", async () => {
     const calls: Call[] = [];
     open(calls);

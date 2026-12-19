@@ -450,10 +450,11 @@ It auto-previews each ready number after a short debounce, sequentially calling
 `GET /catalog/set/<number>` and storing the match in its row (`ready` /
 `notfound` / `failed`) so the user sees facts before importing. Import then
 saves only ready matches with `POST /kits` and `POST /kits/<id>/copies`, reusing
-the preview result with no second catalog read. That is a deliberate trade: no
-batch endpoint hides progress, and a retry after a run re-reads the catalog
-except a kit that saved whose copy failed, which repeats only the copy. Help
-copy stays in tooltips rather than paragraphs above the form.
+the preview result with no second catalog read. Choosing **No copies** skips
+the copy POST and adds the kit alone. That is a deliberate trade: no batch
+endpoint hides progress, and a retry after a run re-reads the catalog except a
+kit that saved whose copy failed, which repeats only the copy. Help copy stays
+in tooltips rather than paragraphs above the form.
 
 The rules worth knowing live in `lib/bulkImport.ts` and are unit-tested there:
 what can be a set number, when two pasted numbers are the same set (`10305` and

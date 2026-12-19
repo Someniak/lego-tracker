@@ -154,9 +154,10 @@ current work sits under **Unreleased**.
   theme/year, pieces and retail price with **Ready**, **Not in the catalog** or
   lookup-failed status. **Import N sets** saves only the ready matches, reusing
   the fetched facts without another catalog request; retries after a run
-  re-read the catalog, and a saved-kit copy failure retries only the copy.
-  Removed the long header/condition helper paragraphs; guidance lives in info
-  tooltips beside the title/label.
+  re-read the catalog, and a saved-kit copy failure retries only the copy. A
+  **No copies** choice imports the kits without adding boxes (`POST /kits`
+  only, summary says “added without a copy”). Removed the long header/condition
+  helper paragraphs; guidance lives in info tooltips beside the title/label.
 - **Add kit is a lookup-first wizard** — both steps share a compact `max-w-md`
   modal width. Step 1 has the two-step stepper and a single condensed search
   row: a leading magnifier icon inside the set-number input with the primary
