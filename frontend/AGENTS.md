@@ -55,8 +55,8 @@ See `src/routes/KitDetail.svelte` for working examples.
 - **The Collection list has one stock-style Value cell, not four money columns.**
   Lead with the bold total value and a tinted up/down pill showing the signed
   EUR gain and percentage — e.g. `↑ +€200.00 (+67%)` — followed by Paid and —
-  only when it adds information — Retail price; Market New/Used/as-of sits on a
-  second line. Omit an unknown/duplicate retail value and omit the Market line
+  only when it adds information — Retail price; Market New/Used with a
+  “Last updated” date sits on a second line. Omit an unknown/duplicate retail value and omit the Market line
   when neither quote exists instead of printing `—`. Keep Paid and Total value
   unknown as `—`, never €0. All lines share `leading-5`; the block is
   left-anchored after Condition and fits in `25rem` without wrapping, with the

@@ -351,7 +351,7 @@
                   {#if kit.market_fetched_at}
                     <span class="whitespace-nowrap">
                       <span class="mx-0.5 text-plate" aria-hidden="true">·</span>
-                      {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " · stale" : ""}
+                      Last updated {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " · stale" : ""}
                     </span>
                   {/if}
                 </p>

@@ -153,7 +153,7 @@ current work sits under **Unreleased**.
 - **Collection list prices are one stock-style Value cell** — bold total value,
   a tinted pill showing the signed EUR gain and percentage (`+€200.00 (+67%)`),
   compact Paid with Retail price only when it differs, and a second Market line
-  shown only when market figures exist. The pill percentage is
+  with a “Last updated” date shown only when market figures exist. The pill percentage is
   `(total value − Paid) / Paid`; when Paid is €0 it shows only the gain amount
   because percentage has no base. The Dashboard Collection worth stat shows the
   same EUR gain + percentage against paid. The header reads “Value” rather than
