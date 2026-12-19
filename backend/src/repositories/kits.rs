@@ -1,8 +1,10 @@
 //! Kit persistence and collection aggregates.
+use std::collections::HashMap;
+
 use sqlx::SqlitePool;
 
 use crate::error::ApiResult;
-use crate::models::{KitId, KitIn, KitOut, KitRow, MarketSnapshot, OwnerId};
+use crate::models::{ConditionCount, KitId, KitIn, KitOut, KitRow, MarketSnapshot, OwnerId};
 
 /// The aggregates every kit read needs, written once because the collection
 /// screen, the kit detail and the storage overview must agree on what "owned"
@@ -106,12 +108,77 @@ impl From<KitOutRow> for KitOut {
             spent_cents: r.spent_cents,
             paid_known: r.paid_known != 0,
             condition: r.condition,
+            conditions: Vec::new(),
             market_new_cents: r.market_new_cents,
             market_used_cents: r.market_used_cents,
             market_fetched_at: r.market_fetched_at,
             market_is_stale: false,
         }
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct KitConditionRow {
+    kit_id: i64,
+    condition: String,
+    copies: i64,
+}
+
+fn condition_rank(condition: &str) -> u8 {
+    match condition {
+        "sealed" => 0,
+        "complete" => 1,
+        "built" => 2,
+        "incomplete" => 3,
+        _ => 4,
+    }
+}
+
+/// Attach each live kit's per-condition box counts in one query, so a card
+/// with two sealed and one built copy can name both tags with their counts.
+async fn attach_conditions(
+    pool: &SqlitePool,
+    owner_id: OwnerId,
+    kits: &mut [KitOut],
+) -> ApiResult<()> {
+    if kits.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<KitConditionRow> = sqlx::query_as(
+        r#"
+        SELECT c.kit_id, c.condition, SUM(c.quantity) AS copies
+          FROM copies c
+          JOIN kits k ON k.id = c.kit_id
+         WHERE c.owner_id = ? AND c.is_deleted = 0 AND c.sold_at IS NULL
+           AND k.owner_id = ? AND k.is_deleted = 0
+         GROUP BY c.kit_id, c.condition
+        "#,
+    )
+    .bind(owner_id.get())
+    .bind(owner_id.get())
+    .fetch_all(pool)
+    .await?;
+
+    let mut by_kit: HashMap<i64, Vec<ConditionCount>> = HashMap::new();
+    for row in rows {
+        by_kit.entry(row.kit_id).or_default().push(ConditionCount {
+            condition: row.condition,
+            copies: row.copies,
+        });
+    }
+    for counts in by_kit.values_mut() {
+        counts.sort_by(|a, b| {
+            condition_rank(&a.condition)
+                .cmp(&condition_rank(&b.condition))
+                .then_with(|| a.condition.cmp(&b.condition))
+        });
+    }
+    for kit in kits {
+        if let Some(counts) = by_kit.remove(&kit.kit.id) {
+            kit.conditions = counts;
+        }
+    }
+    Ok(())
 }
 
 pub async fn list_kits(
@@ -158,7 +225,9 @@ pub async fn list_kits(
         .fetch_all(pool)
         .await?;
 
-    Ok(rows.into_iter().map(KitOut::from).collect())
+    let mut kits: Vec<KitOut> = rows.into_iter().map(KitOut::from).collect();
+    attach_conditions(pool, owner_id, &mut kits).await?;
+    Ok(kits)
 }
 
 pub async fn find_kit(
@@ -172,7 +241,9 @@ pub async fn find_kit(
         .bind(kit_id.get())
         .fetch_optional(pool)
         .await?;
-    Ok(row.map(KitOut::from))
+    let mut kits: Vec<KitOut> = row.into_iter().map(KitOut::from).collect();
+    attach_conditions(pool, owner_id, &mut kits).await?;
+    Ok(kits.pop())
 }
 
 pub async fn list_themes(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<Vec<String>> {

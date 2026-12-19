@@ -2,9 +2,10 @@
   import { link } from "../lib/router";
   import { kits, stats, themes } from "../lib/stores";
   import { count, euro, euroCompact, shortDate } from "../lib/format";
-  import { conditionClasses, conditionLabel, filterKits } from "../lib/collection";
+  import { filterKits } from "../lib/collection";
   import KitFormModal from "../components/KitFormModal.svelte";
   import BulkImportModal from "../components/BulkImportModal.svelte";
+  import ConditionTags from "../components/ConditionTags.svelte";
   import SetThumb from "../components/SetThumb.svelte";
 
   // The home screen: every kit you own, searchable and sortable. Filtering runs
@@ -245,13 +246,9 @@
               {kit.theme || "No theme"}{kit.release_year ? ` · ${kit.release_year}` : ""}
             </p>
           </div>
-          {#if kit.owned_count > 0}
-            <span class="tag shrink-0 {conditionClasses(kit.condition)}">
-              {conditionLabel(kit.condition)}
-            </span>
-          {:else}
-            <span class="tag shrink-0 border-plate bg-plate/40 text-steel">Not owned</span>
-          {/if}
+          <div class="flex max-w-[55%] shrink-0 justify-end">
+            <ConditionTags conditions={kit.conditions} ownedCount={kit.owned_count} />
+          </div>
         </div>
 
         <dl class="mt-3 grid grid-cols-3 gap-2 border-t border-plate pt-3">
@@ -283,7 +280,7 @@
        metrics wrap into a compact grid; from xl it becomes a table-like row. -->
   <div class="mt-5 overflow-hidden rounded-stud border-2 border-plate bg-white shadow-crisp">
     <div
-      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_6rem_6.5rem_5.5rem_5.5rem_6rem_8rem]"
+      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_6rem_9rem_5.5rem_5.5rem_6rem_8rem]"
     >
       <span class="section-title">Set</span>
       <span class="section-title text-right">Owned</span>
@@ -301,7 +298,7 @@
             href="/kit/{kit.id}"
             use:link
             class="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 transition-colors hover:bg-stud/60
-                   xl:grid-cols-[minmax(0,1fr)_6rem_6.5rem_5.5rem_5.5rem_6rem_8rem] xl:items-center xl:gap-3"
+                   xl:grid-cols-[minmax(0,1fr)_6rem_9rem_5.5rem_5.5rem_6rem_8rem] xl:items-center xl:gap-3"
           >
             <div class="col-span-full flex min-w-0 items-start gap-3 xl:col-span-1 xl:items-center">
               <SetThumb setNumber={kit.set_number} name={kit.name} size="row" alt={false} />
@@ -336,11 +333,7 @@
 
             <div class="min-w-0">
               <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Condition</p>
-              {#if kit.owned_count > 0}
-                <span class="tag {conditionClasses(kit.condition)}">{conditionLabel(kit.condition)}</span>
-              {:else}
-                <span class="tag border-plate bg-plate/40 text-steel">Not owned</span>
-              {/if}
+              <ConditionTags conditions={kit.conditions} ownedCount={kit.owned_count} />
             </div>
 
             <div class="min-w-0">

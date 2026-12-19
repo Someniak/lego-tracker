@@ -45,6 +45,7 @@ fn stored(retail: i64, notes: &str) -> KitOut {
         spent_cents: 0,
         paid_known: false,
         condition: String::new(),
+        conditions: vec![],
         market_new_cents: None,
         market_used_cents: None,
         market_fetched_at: None,

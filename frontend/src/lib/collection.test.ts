@@ -21,6 +21,7 @@ function kit(overrides: Partial<Kit>): Kit {
     spent_cents: 30000,
     paid_known: true,
     condition: "complete",
+    conditions: [{ condition: "complete", copies: 1 }],
     market_new_cents: null,
     market_used_cents: null,
     market_fetched_at: null,

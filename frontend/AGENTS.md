@@ -48,6 +48,10 @@ See `src/routes/KitDetail.svelte` for working examples.
   them in the client is how a dashboard drifts from its list.
 - HTTP goes through the `api` wrapper in `src/lib/api.ts`. On error show
   `err.message`; branch on `err.code`.
+- **Condition tags are per condition, never one preferred chip.**
+  `kit.conditions` carries every owned condition with its own box count; render
+  them through `ConditionTags.svelte` and show counts when more than one set is
+  owned, so `Built ×2` cannot hide a sealed copy.
 
 ## The catalog lookup
 

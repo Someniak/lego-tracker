@@ -158,6 +158,11 @@ the kit's retail price, else unknown (`null`, shown as `—`) — never a fabric
 €0.00. The copy row reports where that value came from and whether the market
 snapshot is stale. Paid is always manual.
 
+Kit reads keep the preferred `condition` for exports and add `conditions`: one
+bucket per owned condition with its live quantity, so the Collection cards can
+render every condition tag and its count rather than collapsing a mixed set to
+one chip.
+
 Pictures are served only to a `CurrentUser` session, even though they are not
 collection data: the route can trigger an outbound CDN fetch and write a
 permanent cache row, so anonymous callers must not be able to grow it. Pixels

@@ -95,6 +95,13 @@ pub struct MarketSnapshot {
     pub fetched_at: String,
 }
 
+/// One condition bucket on a kit card: how many live boxes of that condition.
+#[derive(Debug, Clone, Serialize)]
+pub struct ConditionCount {
+    pub condition: String,
+    pub copies: i64,
+}
+
 /// A kit as the collection screen sees it: the catalog row plus the aggregates
 /// over the copies you own.
 #[derive(Debug, Serialize)]
@@ -113,8 +120,10 @@ pub struct KitOut {
     pub spent_cents: i64,
     /// True when a live copy has a known paid amount (recorded or RRP fallback).
     pub paid_known: bool,
-    /// Preferred condition to show on the card when there are several copies.
+    /// Preferred condition kept for single-label consumers such as the export.
     pub condition: String,
+    /// Live boxes of this set split by condition, in display order.
+    pub conditions: Vec<ConditionCount>,
     /// Newest collected market estimate for a sealed copy, when known.
     pub market_new_cents: Option<i64>,
     /// Newest collected market estimate for an opened copy, when known.

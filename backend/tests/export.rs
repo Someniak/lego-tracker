@@ -51,6 +51,7 @@ fn kit() -> lego_tracker::models::KitOut {
         spent_cents: 35000,
         paid_known: true,
         condition: "sealed".into(),
+        conditions: vec![],
         market_new_cents: None,
         market_used_cents: None,
         market_fetched_at: None,

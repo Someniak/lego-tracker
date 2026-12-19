@@ -13,6 +13,12 @@ export type User = {
 
 export type Condition = "sealed" | "complete" | "built" | "incomplete";
 
+/** One condition bucket on a kit card, with how many live sets it covers. */
+export type ConditionCount = {
+  condition: string;
+  copies: number;
+};
+
 export const CONDITIONS: Condition[] = ["sealed", "complete", "built", "incomplete"];
 
 /** A catalog entry: what a set IS. */
@@ -38,8 +44,10 @@ export type Kit = {
   spent_cents: number;
   /** True when a live copy has a known paid amount (recorded or RRP fallback). */
   paid_known: boolean;
-  /** The condition to show on the card, or "" when you own none. */
+  /** Preferred condition for single-tag consumers such as the export, or "" when none. */
   condition: string;
+  /** Every condition you own this set in, with its own count. */
+  conditions: ConditionCount[];
   /** Newest collected market estimate for a sealed copy, when known. */
   market_new_cents: number | null;
   /** Newest collected market estimate for an opened copy, when known. */

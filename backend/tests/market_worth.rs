@@ -244,8 +244,22 @@ async fn worth_uses_latest_market_data_by_condition_in_copies_kits_and_stats() {
     assert_eq!(opened["total_value_cents"], 45_000);
     assert_eq!(opened["value_fetched_at"], old);
 
-    let (_, kit) = app.call("GET", &format!("/api/kits/{kit_id}"), None).await;
-    assert_eq!(kit["owned_value_cents"], 145_000, "market beats retail");
+    let (_, detail) = app.call("GET", &format!("/api/kits/{kit_id}"), None).await;
+    assert_eq!(detail["owned_value_cents"], 145_000, "market beats retail");
+    let conditions = detail["conditions"].as_array().unwrap();
+    assert_eq!(
+        conditions,
+        &vec![
+            json!({"condition": "sealed", "copies": 2}),
+            json!({"condition": "complete", "copies": 1}),
+        ],
+        "the kit reports every condition with its own count"
+    );
+    let (_, listed) = app.call("GET", "/api/kits", None).await;
+    assert_eq!(
+        listed[0]["conditions"], detail["conditions"],
+        "the collection list carries the same condition buckets as kit detail"
+    );
 
     let (_, stats) = app.call("GET", "/api/stats", None).await;
     assert_eq!(stats["total_value_cents"], 145_000);

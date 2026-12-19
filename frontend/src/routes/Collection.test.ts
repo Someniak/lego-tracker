@@ -22,6 +22,10 @@ const sampleKit: Kit = {
   spent_cents: 30000,
   paid_known: true,
   condition: "sealed",
+  conditions: [
+    { condition: "sealed", copies: 1 },
+    { condition: "built", copies: 1 },
+  ],
   market_new_cents: 50000,
   market_used_cents: 45000,
   market_fetched_at: "2026-12-01T00:00:00Z",
@@ -85,7 +89,9 @@ describe("collection list view", () => {
     expect(text).toContain("22 minifigs");
     expect(text).toContain("4,514 pieces/set");
     expect(text).toContain("2 sets");
-    expect(text).toContain("Sealed");
+    const flat = text.replace(/\s+/g, " ");
+    expect(flat).toContain("Sealed ×1");
+    expect(flat).toContain("Built ×1");
     expect(text).toContain("€399.99");
     expect(text).toContain("€300.00");
     expect(text).toContain("€500.00");
@@ -105,6 +111,24 @@ describe("collection list view", () => {
     flushSync();
     expect(localStorage.getItem("lego-collection-view")).toBe("grid");
     expect(target.querySelector("ul")).toBeNull();
+  });
+
+  it("shows one tag per condition without counts when only one set is owned", () => {
+    kits.set([
+      {
+        ...sampleKit,
+        owned_count: 1,
+        owned_pieces: 4514,
+        condition: "sealed",
+        conditions: [{ condition: "sealed", copies: 1 }],
+      },
+    ]);
+    mountCollection();
+    const card = target.querySelector('a[href="/kit/1"]');
+    expect(card).not.toBeNull();
+    const flat = (card!.textContent ?? "").replace(/\s+/g, " ");
+    expect(flat).toContain("Sealed");
+    expect(flat).not.toContain("×");
   });
 
   it("does not own the price actions or popup anymore", () => {
