@@ -83,7 +83,9 @@ form. Four rules there are deliberate, not accidents:
   `readonly` while lookup is available. `CatalogLookup` calls `onempty` on any
   error or a result with no set name; only then does `manualDetails` unlock the
   fields for manual entry. Notes and copy fields stay editable, the set number
-  stays editable, and submit stays disabled while locked details are empty.
+  stays editable, and submit stays disabled while locked details are empty. The
+  locked helper text appears only while the set name is still empty (before a
+  catalog result has been applied), not on filled/editing forms.
 - **Images come from our own origin** (`/api/catalog/image/set/<number>`), never a
   hotlinked CDN URL. The backend stores the bytes. The route requires the normal
   same-origin session (the `<img>` request carries the cookie) and serves only

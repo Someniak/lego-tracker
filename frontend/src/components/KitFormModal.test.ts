@@ -161,5 +161,6 @@ describe("KitFormModal catalog-gated details", () => {
     expect(input("#kit-theme").readOnly).toBe(true);
     expect(input("#kit-pieces").readOnly).toBe(true);
     expect(input("#kit-retail").readOnly).toBe(true);
+    expect(target.textContent).not.toContain("Catalog facts stay locked");
   });
 });

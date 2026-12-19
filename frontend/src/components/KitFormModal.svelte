@@ -307,7 +307,7 @@
             />
           {/if}
 
-          {#if detailsLocked}
+          {#if detailsLocked && !name.trim()}
             <p class="text-xs text-steel">
               Catalog facts stay locked while lookup is available. Manual entry unlocks only if Fetch
               details finds nothing for this set.

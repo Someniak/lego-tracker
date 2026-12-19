@@ -150,7 +150,8 @@ current work sits under **Unreleased**.
   kit form keeps name, theme, year, pieces, minifigs and retail read-only while
   catalog lookup is available. A failed/empty lookup unlocks them for manual
   entry (with a clear note); notes, copy fields and set number remain editable,
-  and submit stays disabled while locked details are empty.
+  and submit stays disabled while locked details are empty. The locked-fields
+  helper only appears while the set name still needs filling.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
   `tabular-nums` instead of monospace, so euro values align in columns without
   clashing with labels; set numbers stay monospace as identifiers.
