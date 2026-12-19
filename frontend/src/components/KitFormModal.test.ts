@@ -96,7 +96,7 @@ async function mountForm() {
 }
 
 describe("KitFormModal lookup-first wizard", () => {
-  it("starts with only set number, Fetch details and Add a copy now; a failed lookup unlocks manual details", async () => {
+  it("starts with only set number and Fetch details; a failed lookup unlocks manual details and step 2 offers Add a copy now", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/catalog/status") return json({ configured: true });
@@ -110,8 +110,8 @@ describe("KitFormModal lookup-first wizard", () => {
 
     expect(target.querySelector('[aria-current="step"]')?.textContent).toContain("Find set");
     expect(input("#kit-number").readOnly).toBe(false);
-    expect(target.querySelector<HTMLInputElement>('input[type="checkbox"]')).not.toBeNull();
-    expect(target.textContent).toContain("Add a copy now");
+    expect(target.querySelector<HTMLInputElement>('input[type="checkbox"]')).toBeNull();
+    expect(target.textContent).not.toContain("Add a copy now");
     expect(target.querySelector("#kit-name")).toBeNull();
     expect(target.querySelector("#kit-theme")).toBeNull();
     expect(target.querySelector("#kit-pieces")).toBeNull();
@@ -131,6 +131,9 @@ describe("KitFormModal lookup-first wizard", () => {
 
     expect(target.querySelector('[aria-current="step"]')?.textContent).toContain("Details");
     expect(target.textContent).toContain("enter them manually below");
+    expect(target.textContent).toContain("Add a copy now");
+    expect(target.querySelector<HTMLInputElement>('input[type="checkbox"]')).not.toBeNull();
+    expect(target.querySelector("#kit-copy-qty")).toBeNull();
     expect(input("#kit-name").readOnly).toBe(false);
     expect(input("#kit-theme").readOnly).toBe(false);
     expect(input("#kit-year").readOnly).toBe(false);
@@ -174,8 +177,6 @@ describe("KitFormModal lookup-first wizard", () => {
     vi.stubGlobal("fetch", fetchMock);
     await mountForm();
 
-    target.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
-    flushSync();
     type(input("#kit-number"), "21312");
     button("Fetch details").click();
     flushSync();
@@ -198,8 +199,14 @@ describe("KitFormModal lookup-first wizard", () => {
     expect(input("#kit-theme").readOnly).toBe(true);
     expect(input("#kit-pieces").readOnly).toBe(true);
     expect(input("#kit-retail").readOnly).toBe(true);
-    expect(target.textContent).toContain("Copy details");
     expect(target.textContent).not.toContain("Catalog facts stay locked");
     expect(target.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
+
+    const addCopy = target.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(addCopy).not.toBeNull();
+    expect(target.querySelector("#kit-copy-qty")).toBeNull();
+    addCopy!.click();
+    flushSync();
+    expect(target.querySelector("#kit-copy-qty")).not.toBeNull();
   });
 });

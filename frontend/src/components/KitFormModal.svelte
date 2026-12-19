@@ -357,21 +357,6 @@
                 </button>
               {/if}
 
-              <label
-                class="flex cursor-pointer items-start gap-3 rounded-stud border-2 border-plate bg-stud/40 p-3 transition hover:border-brick/35"
-              >
-                <input
-                  type="checkbox"
-                  class="mt-0.5 h-4 w-4 shrink-0 accent-brick"
-                  bind:checked={withCopy}
-                />
-                <span class="min-w-0">
-                  <span class="block text-sm font-semibold text-night">Add a copy now</span>
-                  <span class="block text-xs text-steel">
-                    Optional — set condition, quantity and price in the next step.
-                  </span>
-                </span>
-              </label>
             </div>
           {:else}
             {#if editing}
@@ -526,25 +511,24 @@
                  the kit page owns the copies. The three fields that matter at
                  registration are visible; the rest stay behind a disclosure so
                  the form does not double in length. -->
-            {#if !editing && withCopy}
+            {#if !editing}
               <section class="rounded-stud border-2 border-plate bg-stud/40 p-3.5">
-                <div class="flex flex-wrap items-start justify-between gap-2 border-b border-plate pb-2.5">
-                  <div>
-                    <h3 class="text-sm font-semibold text-night">Copy details</h3>
-                    <p class="text-xs text-steel">
-                      Added with this kit — choose its condition, quantity and price.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    class="text-xs font-semibold text-steel underline hover:text-brick"
-                    onclick={() => (withCopy = false)}
-                  >
-                    Remove
-                  </button>
-                </div>
+                <label class="flex cursor-pointer items-start gap-3">
+                  <input
+                    type="checkbox"
+                    class="mt-0.5 h-4 w-4 shrink-0 accent-brick"
+                    bind:checked={withCopy}
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-semibold text-night">Add a copy now</span>
+                    <span class="block text-xs text-steel">
+                      Optional — record condition, quantity and what you paid.
+                    </span>
+                  </span>
+                </label>
 
-                <div class="mt-3 space-y-3">
+                {#if withCopy}
+                  <div id="kit-copy-fields" class="mt-3 space-y-3 border-t border-plate pt-3">
                   <div>
                     <span id="kit-copy-condition" class="label">Condition</span>
                     <div class="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-labelledby="kit-copy-condition">
@@ -628,7 +612,8 @@
                     “worth now” blank to use the latest collected market estimate for the chosen
                     condition, else the set's retail price.
                   </p>
-                </div>
+                  </div>
+                {/if}
               </section>
             {/if}
           {/if}

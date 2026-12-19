@@ -79,13 +79,13 @@ form. Four rules there are deliberate, not accidents:
   catalog's RRP into an **empty** price field — money you entered is never
   replaced by a market figure.
 - **Add kit is a two-step wizard.** Step 1 is a narrower modal with a two-step
-  stepper, set number, one full-width primary Fetch details action and a
-  bordered optional Add a copy now row with a short description; the
-  set-detail and copy fields live in step 2 inside separate bordered sections
-  (Set details and Copy details), with Back / Change to return. Editing an
-  existing kit goes straight to the fields and stays editable. Enter in the
-  set-number field triggers Fetch details, never a form submit. Do not dump the
-  whole form in step 1 or reintroduce the old locked-fields helper paragraph.
+  stepper, set number and one full-width primary Fetch details action. Step 2
+  groups fields into separate bordered sections: Set details, then an optional
+  Add a copy now checkbox that expands the copy fields inside its own section.
+  Back / Change return to lookup. Editing an existing kit goes straight to the
+  fields and stays editable. Enter in the set-number field triggers Fetch
+  details, never a form submit. Do not dump the whole form in step 1 or
+  reintroduce the old locked-fields helper paragraph.
 - **Catalog facts are editable only when lookup recovers nothing.**
   In the add wizard's step 2, `KitFormModal` keeps name, theme, year, pieces,
   minifigs and retail `readonly` while lookup is available. `CatalogLookup`

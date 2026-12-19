@@ -147,12 +147,12 @@ current work sits under **Unreleased**.
 ### Fixed
 
 - **Add kit is a lookup-first wizard** — step 1 is a compact modal with a
-  two-step stepper, the set number, one full-width primary **Fetch details**
-  action and a bordered **Add a copy now** option with a short description.
-  Enter in the set-number field triggers lookup (never a form submit, so no
-  stray “A name is required” error). After a catalog hit (or **Enter details
-  manually** when lookup recovers nothing) step 2 groups fields into separate
-  **Set details** and **Copy details** panels with Back/Change navigation.
+  two-step stepper, the set number and one full-width primary **Fetch details**
+  action. Enter in the set-number field triggers lookup (never a form submit,
+  so no stray “A name is required” error). After a catalog hit (or **Enter
+  details manually** when lookup recovers nothing) step 2 shows a bordered
+  **Set details** panel and an optional **Add a copy now** checkbox that expands
+  the copy fields inside its own bordered panel, with Back/Change navigation.
   Editing an existing kit stays directly editable. Catalog facts stay read-only
   unless lookup failed; notes and copy fields are always editable.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
