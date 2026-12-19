@@ -91,7 +91,7 @@ current work sits under **Unreleased**.
 ### Changed
 
 - **Dashboard is the first nav item and owns Current prices** — moved Dashboard
-  ahead of Collection in the main navigation. The Dashboard renders as a dark
+  ahead of Collection in the main navigation. The Dashboard renders as a light
   Grafana-style board: a five-panel stat strip (worth, spent, sets, pieces,
   sold), the Current prices panel (sealed/opened columns against Paid, update
   action, fresh-quote notice and live scan status), then worth-by-theme and

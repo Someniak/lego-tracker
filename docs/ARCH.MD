@@ -190,7 +190,7 @@ sealed and opened, against what LEGO asked for it at launch?
   POST /api/pricing/refresh             ← 1 per owned set, sequential, 400 ms apart
 ```
 
-The UI is `PriceOverview`, a compact panel embedded in the dark Grafana-style
+The UI is `PriceOverview`, a compact panel embedded in the light Grafana-style
 Dashboard board — not a separate navigation destination or popup. Its two price
 columns (sealed and opened) come from `/api/stats` (`by_condition` value/paid
 plus the kit and total spent totals), so they match Collection worth and Spent

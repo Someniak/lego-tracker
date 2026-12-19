@@ -139,13 +139,13 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
 
 ## Dashboard visual language
 
-The Dashboard is a dark Grafana-style board: charcoal canvas `#111217`, flat
-bordered panels `#181b1f` on `#2c3235`, one stat strip, one full-width price
-panel and two breakdown panels. Panel headers are compact sentence case; text is
-light grey, metrics use Grafana threshold colours (`#73bf69`, `#f2495c`,
-`#ff9830`, `#5794f2`, `#b877d9`, `#f2cc0c`) and brand red is saved for app
-actions. Show each total once — the combined collection value is in the stat
-strip, not repeated in Current prices. Do not bring back hero cards, gradients,
+The Dashboard is a light Grafana-style board: white canvas and flat white panels
+with `1px` plate borders, one stat strip, one full-width price panel and two
+breakdown panels. Panel headers are compact sentence case; text is night/steel,
+metrics use darker Grafana threshold colours (`#37872d`, `#b42318`, `#b45309`,
+`#3274d9`, `#8f5bb8`, `#d97706`) and brand red is saved for app actions. Show
+each total once — the combined collection value is in the stat strip, not
+repeated in Current prices. Do not bring back hero cards, dark charcoal, gradients,
 uppercase eyebrows, nested rounded shadows or chip stacks.
 
 ## Other patterns
