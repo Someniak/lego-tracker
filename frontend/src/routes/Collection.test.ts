@@ -84,7 +84,7 @@ describe("collection list view", () => {
     expect(text).toContain("Icons · 2022");
     expect(text).toContain("22 minifigs");
     expect(text).toContain("4,514 pieces/set");
-    expect(text).toContain("2 boxes");
+    expect(text).toContain("2 sets");
     expect(text).toContain("Sealed");
     expect(text).toContain("€399.99");
     expect(text).toContain("€300.00");

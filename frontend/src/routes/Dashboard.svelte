@@ -23,7 +23,7 @@
       {#if !s || s.total_pieces === 0}
         Nothing to total yet.
       {:else}
-        {count(s.total_pieces)} pieces across {count(s.kits)} set{s.kits === 1 ? "" : "s"}.
+        {count(s.copies)} set{s.copies === 1 ? "" : "s"} · {count(s.total_pieces)} pieces
       {/if}
     </p>
   </div>
@@ -91,11 +91,11 @@
           <dd class="mt-1 text-xs text-steel">{count(s.kit_pieces)} in kits</dd>
         </div>
         <div class="py-3 sm:px-4 sm:py-0">
-          <dt class="text-xs font-semibold text-steel">Sets</dt>
+          <dt class="text-xs font-semibold text-steel">Sets owned</dt>
           <dd class="price mt-1 text-2xl leading-none font-bold tabular-nums text-night">
-            {count(s.kits)}
+            {count(s.copies)}
           </dd>
-          <dd class="mt-1 text-xs text-steel">{count(s.copies)} boxes owned</dd>
+          <dd class="mt-1 text-xs text-steel">{count(s.kits)} unique set numbers</dd>
         </div>
         <div class="py-3 sm:py-0 sm:pr-0 sm:pl-4">
           <dt class="text-xs font-semibold text-steel">Sold</dt>
@@ -161,7 +161,7 @@
               <li class="flex items-center justify-between gap-3 rounded-stud border border-plate px-3 py-2">
                 <span class="tag {conditionClasses(row.condition)}">{conditionLabel(row.condition)}</span>
                 <span class="ml-auto text-xs text-steel">
-                  {count(row.copies)} box{row.copies === 1 ? "" : "es"}
+                  {count(row.copies)} set{row.copies === 1 ? "" : "s"}
                 </span>
                 <span class="price text-sm font-semibold text-night">{euro(row.value_cents)}</span>
               </li>

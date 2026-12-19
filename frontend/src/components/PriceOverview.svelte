@@ -315,9 +315,9 @@
         </p>
         <p class="mt-1.5 text-xs text-steel">
           {#if sealedBoxes > 0}
-            {count(sealedBoxes)} sealed box{sealedBoxes === 1 ? "" : "es"} owned
+            {count(sealedBoxes)} sealed set{sealedBoxes === 1 ? "" : "s"} owned
           {:else}
-            No sealed boxes owned
+            No sealed sets owned
           {/if}
         </p>
         <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -360,9 +360,9 @@
         </p>
         <p class="mt-1.5 text-xs text-steel">
           {#if openedBoxes > 0}
-            {count(openedBoxes)} opened box{openedBoxes === 1 ? "" : "es"} owned
+            {count(openedBoxes)} opened set{openedBoxes === 1 ? "" : "s"} owned
           {:else}
-            No opened boxes owned
+            No opened sets owned
           {/if}
         </p>
         <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -405,9 +405,9 @@
         </p>
         <p class="mt-1.5 text-xs text-steel">
           {#if s.copies > 0}
-            {count(s.copies)} live box{s.copies === 1 ? "" : "es"} owned
+            {count(s.copies)} set{s.copies === 1 ? "" : "s"} owned
           {:else}
-            No boxes owned yet
+            No sets owned yet
           {/if}
         </p>
         <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">

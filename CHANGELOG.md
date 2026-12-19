@@ -142,6 +142,9 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Set counts read as sets, not boxes** — Dashboard and Collection now lead with
+  the number of sets owned (including duplicates) and name distinct set numbers
+  separately; the price pane captions use “sealed sets” and “opened sets”.
 - **Dashboard price tiles now reconcile with collection worth and paid** — the
   tiles previously used a separate `/api/pricing` cache total (only priced sets)
   and compared against LEGO’s introduction price, so they disagreed with the

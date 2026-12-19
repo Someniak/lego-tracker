@@ -158,6 +158,9 @@ describe("PriceOverview", () => {
     expect(text).toContain("€362.00");
     expect(text).toContain("€387.00");
     expect(text).toContain("€749.00");
+    expect(text).toContain("1 sealed set owned");
+    expect(text).toContain("1 opened set owned");
+    expect(text).toContain("3 sets owned");
     expect(text).toContain("Paid €300.00");
     expect(text.replace(/\s+/g, " ")).toContain(
       "These totals match Collection worth and Spent on kits above.",

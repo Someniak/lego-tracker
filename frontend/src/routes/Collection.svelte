@@ -48,9 +48,11 @@
       {#if $kits.length === 0}
         Nothing here yet — add the first kit you own.
       {:else}
-        {count($kits.length)} set{$kits.length === 1 ? "" : "s"} ·
-        {count(ownedTotal)} box{ownedTotal === 1 ? "" : "es"} ·
-        {count($stats?.kit_pieces ?? 0)} pieces in kits
+        {count(ownedTotal)} set{ownedTotal === 1 ? "" : "s"}
+        {#if ownedTotal !== $kits.length}
+          · {count($kits.length)} unique set numbers
+        {/if}
+        · {count($stats?.kit_pieces ?? 0)} pieces in kits
       {/if}
     </p>
   </div>
@@ -324,7 +326,7 @@
               <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Owned</p>
               <p class="price text-sm font-semibold text-night xl:text-right">
                 {count(kit.owned_count)}
-                <span class="text-xs font-normal text-steel">{kit.owned_count === 1 ? "box" : "boxes"}</span>
+                <span class="text-xs font-normal text-steel">{kit.owned_count === 1 ? "set" : "sets"}</span>
               </p>
               <p class="text-xs text-steel xl:text-right">
                 <span class="price">{count(kit.owned_pieces)}</span> /
