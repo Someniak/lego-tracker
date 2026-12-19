@@ -108,7 +108,7 @@ describe("KitFormModal lookup-first wizard", () => {
     vi.stubGlobal("fetch", fetchMock);
     await mountForm();
 
-    expect(target.textContent).toContain("Step 1 of 2");
+    expect(target.querySelector('[aria-current="step"]')?.textContent).toContain("Find set");
     expect(input("#kit-number").readOnly).toBe(false);
     expect(target.querySelector<HTMLInputElement>('input[type="checkbox"]')).not.toBeNull();
     expect(target.textContent).toContain("Add a copy now");
@@ -129,7 +129,7 @@ describe("KitFormModal lookup-first wizard", () => {
     button("Enter details manually").click();
     flushSync();
 
-    expect(target.textContent).toContain("Step 2 of 2");
+    expect(target.querySelector('[aria-current="step"]')?.textContent).toContain("Details");
     expect(target.textContent).toContain("enter them manually below");
     expect(input("#kit-name").readOnly).toBe(false);
     expect(input("#kit-theme").readOnly).toBe(false);
@@ -164,7 +164,7 @@ describe("KitFormModal lookup-first wizard", () => {
     button("Use these details").click();
     flushSync();
 
-    expect(target.textContent).toContain("Step 2 of 2");
+    expect(target.querySelector('[aria-current="step"]')?.textContent).toContain("Details");
     expect(input("#kit-name").value).toBe("Women of NASA");
     expect(input("#kit-theme").value).toBe("Ideas · NASA");
     expect(input("#kit-year").value).toBe("2017");

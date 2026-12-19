@@ -264,20 +264,48 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="kit-form-title"
-        class="relative my-auto w-full max-w-lg rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
+        class="relative my-auto w-full {!editing && step === 'lookup' ? 'max-w-md' : 'max-w-lg'} rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
         in:scale={{ duration: 140, start: 0.96, opacity: 0 }}
         out:fade={{ duration: 110 }}
       >
         <h2 id="kit-form-title" class="text-xl">{editing ? "Edit kit" : "Add a kit"}</h2>
-        <p class="mt-0.5 text-sm text-steel">
-          {#if editing}
+        {#if editing}
+          <p class="mt-0.5 text-sm text-steel">
             Changing the piece count or retail price changes the collection's totals.
-          {:else if step === "lookup"}
-            Step 1 of 2 · Find the set
-          {:else}
-            Step 2 of 2 · Review and save
-          {/if}
-        </p>
+          </p>
+        {:else}
+          <ol class="mt-3 flex items-center gap-2 text-xs font-semibold" aria-label="Add kit steps">
+            <li
+              class="flex items-center gap-1.5 {step === 'lookup' ? 'text-brick' : 'text-steel'}"
+              aria-current={step === "lookup" ? "step" : undefined}
+            >
+              <span
+                class="flex h-5 w-5 shrink-0 items-center justify-center rounded-stud border-2 text-[0.65rem]
+                       {step === 'lookup'
+                  ? 'border-brick bg-brick text-white'
+                  : 'border-plate bg-white text-steel'}"
+              >
+                1
+              </span>
+              Find set
+            </li>
+            <span class="h-px min-w-4 flex-1 bg-plate" aria-hidden="true"></span>
+            <li
+              class="flex items-center gap-1.5 {step === 'details' ? 'text-brick' : 'text-steel'}"
+              aria-current={step === "details" ? "step" : undefined}
+            >
+              <span
+                class="flex h-5 w-5 shrink-0 items-center justify-center rounded-stud border-2 text-[0.65rem]
+                       {step === 'details'
+                  ? 'border-brick bg-brick text-white'
+                  : 'border-plate bg-white text-steel'}"
+              >
+                2
+              </span>
+              Details
+            </li>
+          </ol>
+        {/if}
 
         <form onsubmit={submit} class="mt-4 space-y-3">
           {#if !editing && step === "lookup"}
@@ -286,10 +314,11 @@
               <label class="label" for="kit-number">Set number</label>
               <input
                 id="kit-number"
-                class="field font-mono"
+                class="field font-mono text-base"
                 bind:value={setNumber}
-                placeholder="10305"
+                placeholder="e.g. 10305"
                 autocomplete="off"
+                spellcheck="false"
               />
             </div>
 
@@ -313,12 +342,10 @@
               </button>
             {/if}
 
-            <div class="rounded-stud border-2 border-plate bg-stud/60 p-3">
-              <label class="flex cursor-pointer items-center gap-3">
-                <input type="checkbox" class="h-4 w-4 shrink-0 accent-brick" bind:checked={withCopy} />
-                <span class="text-sm font-semibold text-night">Add a copy now</span>
-              </label>
-            </div>
+            <label class="flex cursor-pointer items-center gap-3 py-1">
+              <input type="checkbox" class="h-4 w-4 shrink-0 accent-brick" bind:checked={withCopy} />
+              <span class="text-sm font-medium text-night">Add a copy now</span>
+            </label>
           {:else}
             {#if editing}
               <!-- Set number + name share a row: a set is identified by its number. -->

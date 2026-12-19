@@ -80,12 +80,12 @@
   );
 </script>
 
-<div class="rounded-stud border-2 border-dashed border-plate bg-stud/60 p-3">
+<div class={prominent ? "" : "rounded-stud border-2 border-dashed border-plate bg-stud/60 p-3"}>
   <div class="flex flex-wrap items-center gap-2">
     <button
       type="button"
       class="{prominent
-        ? 'btn-primary min-h-[44px] px-4 text-sm'
+        ? 'btn-primary w-full min-h-[44px] px-4 text-sm'
         : 'btn-ghost min-h-[38px] px-3 py-1.5 text-xs'}
         disabled:opacity-50"
       disabled={busy || !canFetch}
