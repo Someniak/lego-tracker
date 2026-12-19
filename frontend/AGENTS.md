@@ -113,11 +113,12 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
   shared store; `GET /api/pricing` answers from the price cache only to know
   which sets need a fresh quote. The section only calls the full-rescan POST
   when the user presses **Update prices**. Do not add an on-mount rescan.
-- **The section is a summary, not a second collection table.** It shows the
-  three price columns, the fresh-quote notice, and update/progress/report status.
-  Per-set New/Used values and Worth now live in the Collection list and kit
-  detail; do not re-add the old per-set table/search/sort/row-rescan or source
-  panel.
+- **The section is a summary, not a second collection table.** It shows the two
+  price columns (sealed and opened; the combined total belongs to the stat strip
+  and must not be repeated), the fresh-quote notice, and update/progress/report
+  status. Per-set New/Used values and Worth now live in the Collection list and
+  kit detail; do not re-add the old per-set table/search/sort/row-rescan or
+  source panel.
 - **A full rescan gets its own timeout.** `api.post` aborts at 30 s, which is right
   for a page read and wrong for one fetch per set. Use `requestWithTimeout`
   (2 minutes) for `/pricing/refresh`, or the button strands mid-run.
@@ -138,11 +139,14 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
 
 ## Dashboard visual language
 
-The Dashboard is one flat ledger sheet divided by hairline rules, not a grid of
-floating cards. Labels stay sentence case; brand red is for the title, actions
-and progress while green/red are reserved for gain/loss. Do not reintroduce
-uppercase eyebrow labels, coloured dot legends, nested rounded cards with
-shadows, or chip stacks — that mechanical template look reads as AI-generated.
+The Dashboard is a dark Grafana-style board: charcoal canvas `#111217`, flat
+bordered panels `#181b1f` on `#2c3235`, one stat strip, one full-width price
+panel and two breakdown panels. Panel headers are compact sentence case; text is
+light grey, metrics use Grafana threshold colours (`#73bf69`, `#f2495c`,
+`#ff9830`, `#5794f2`, `#b877d9`, `#f2cc0c`) and brand red is saved for app
+actions. Show each total once — the combined collection value is in the stat
+strip, not repeated in Current prices. Do not bring back hero cards, gradients,
+uppercase eyebrows, nested rounded shadows or chip stacks.
 
 ## Other patterns
 

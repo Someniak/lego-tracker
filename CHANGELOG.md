@@ -56,15 +56,15 @@ current work sits under **Unreleased**.
   grid and a dense, remembered list showing set number, name, theme, year,
   minifigs, pieces owned/set, condition, RRP, paid, worth, notes and the latest
   New/Used market estimate with its as-of/stale state.
-- **Current prices** — the Dashboard’s **Current prices** tiles split
-  **Collection worth** into sealed today, opened today and sealed + opened, and
-  show each total against **Paid** (recorded purchase price, else RRP) with its
-  amount and percentage gain. The combined tile equals Collection worth and its
-  gain equals Collection worth minus Spent on kits, so all Dashboard numbers
-  reconcile. The latest per-set New/Used figures live in the Collection list and
-  drive Worth now. Brickset, BrickOwl and BrickLink are all asked and each set’s
-  market estimate is the mean of the figures they provide; introduction is never
-  averaged in the price cache.
+- **Current prices** — the Dashboard’s **Current prices** panel splits
+  **Collection worth** into sealed today and opened today, and shows each
+  column against **Paid** (recorded purchase price, else RRP) with its amount and
+  percentage gain. The combined value is shown once in the top stat strip rather
+  than repeated; adding sealed + opened reconciles with Collection worth and
+  Spent on kits. The latest per-set New/Used figures live in the Collection list
+  and drive Worth now. Brickset, BrickOwl and BrickLink are all asked and each
+  set’s market estimate is the mean of the figures they provide; introduction
+  is never averaged in the price cache.
 - **Price cache, provenance and rescans** — opening the Dashboard spends no
   requests and works offline. Missing cached quotes read as “no price”, never €0;
   quotes older than 30 days are still used as the last known value and flagged so
@@ -91,14 +91,14 @@ current work sits under **Unreleased**.
 ### Changed
 
 - **Dashboard is the first nav item and owns Current prices** — moved Dashboard
-  ahead of Collection in the main navigation. The Dashboard renders as one flat
-  ledger sheet divided by rules: a worth/spent summary with compact snapshot
-  stats, the Current prices section (sealed/opened worth against Paid, update
+  ahead of Collection in the main navigation. The Dashboard renders as a dark
+  Grafana-style board: a five-panel stat strip (worth, spent, sets, pieces,
+  sold), the Current prices panel (sealed/opened columns against Paid, update
   action, fresh-quote notice and live scan status), then worth-by-theme and
-  by-condition sections. Removed the separate Collection-value heading band,
-  Collection Actions menu and prices popup. `/api/stats` now reports
-  `total_spent_known` and per-condition `spent_cents` / `spent_known` to support
-  the reconciled prices section.
+  by-condition panels. Removed duplicate combined-value and snapshot cards, the
+  separate Collection-value heading band, Collection Actions menu and prices
+  popup. `/api/stats` now reports `total_spent_known` and per-condition
+  `spent_cents` / `spent_known` to support the reconciled prices panel.
 - **Loose parts removed** — the app now tracks sets only. Removed the Loose-parts
   tab/route, bulk-part rows, quantity steppers, `/api/parts`, part-name lookup,
   part images and their caches/providers, part totals from stats/dashboard/export,

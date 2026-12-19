@@ -136,7 +136,7 @@ function updateButton(): HTMLButtonElement {
 }
 
 describe("PriceOverview", () => {
-  it("reconciles the price tiles with the dashboard worth and paid totals without scanning on mount", async () => {
+  it("reconciles sealed and opened price columns with dashboard worth and paid without scanning on mount", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
@@ -154,21 +154,19 @@ describe("PriceOverview", () => {
     expect(text).toContain("Current prices");
     expect(text).toContain("Sealed today");
     expect(text).toContain("Opened today");
-    expect(text).toContain("Sealed + opened");
+    expect(text).not.toContain("Sealed + opened");
     expect(text).toContain("€362.00");
     expect(text).toContain("€387.00");
-    expect(text).toContain("€749.00");
+    expect(text).not.toContain("€749.00");
     expect(text).toContain("1 sealed set owned");
     expect(text).toContain("1 opened set owned");
-    expect(text).toContain("3 sets owned");
     expect(text).toContain("Paid €300.00");
     expect(text.replace(/\s+/g, " ")).toContain(
       "These totals match Collection worth and Spent on kits above.",
     );
     expect(text).toContain("up €62.00 (+21%)");
     expect(text).toContain("up €87.00 (+29%)");
-    expect(text).toContain("up €149.00 (+25%)");
-    expect(text).toContain("Paid €600.00");
+    expect(text).not.toContain("Paid €600.00");
     expect(text.replace(/\s+/g, " ")).toContain("1 set needs a fresh quote");
     expect(text).toContain("Update prices");
     expect(text).not.toContain("introduction");

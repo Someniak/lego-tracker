@@ -190,19 +190,20 @@ sealed and opened, against what LEGO asked for it at launch?
   POST /api/pricing/refresh             ← 1 per owned set, sequential, 400 ms apart
 ```
 
-The UI is `PriceOverview`, a compact section embedded on the Dashboard — not a
-separate navigation destination or popup. Its three price columns come from
-`/api/stats` (`by_condition` value/paid plus the kit and total spent totals), so
-they match Collection worth and Spent on kits above them; `GET /api/pricing` is
-read only to know which sets need a fresh quote for the update notice and report.
-The section shows the three columns, update status and final report, and does not
-repeat the per-set table; the Collection list and kit detail carry each set's
-New/Used estimates and Worth now. **Update prices** on the Dashboard starts the
-full scan. While it runs, the dashboard polls `refresh-status` for a determinate
-progress bar (or an indeterminate preparing state), the current set and the
-refreshed/unpriced/failed counts, then renders the final report. The status is
-read from the same per-owner `RescanGuard` permit that holds the one-per-owner
-lock, so it is owner-scoped and disappears when the permit drops.
+The UI is `PriceOverview`, a compact panel embedded in the dark Grafana-style
+Dashboard board — not a separate navigation destination or popup. Its two price
+columns (sealed and opened) come from `/api/stats` (`by_condition` value/paid
+plus the kit and total spent totals), so they match Collection worth and Spent
+on kits in the stat strip; the combined total is not repeated. `GET /api/pricing`
+is read only to know which sets need a fresh quote for the update notice and
+report. The panel shows the two columns, update status and final report, and
+does not repeat the per-set table; the Collection list and kit detail carry each
+set's New/Used estimates and Worth now. **Update prices** on the Dashboard starts
+the full scan. While it runs, the dashboard polls `refresh-status` for a
+determinate progress bar (or an indeterminate preparing state), the current set
+and the refreshed/unpriced/failed counts, then renders the final report. The
+status is read from the same per-owner `RescanGuard` permit that holds the
+one-per-owner lock, so it is owner-scoped and disappears when the permit drops.
 
 | Column | Where it comes from |
 | --- | --- |

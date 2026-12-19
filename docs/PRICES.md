@@ -7,10 +7,9 @@ These pictures exist because the numbers it shows are only trustworthy if you
 can see what they are made of — and because "the price is the mean of every
 source" is easier to check against a picture than against a paragraph.
 
-> The section stays a compact summary: three price columns, update status and
-> report. The Dashboard splits **Collection worth** into sealed and opened and
-> compares each against **Paid** (recorded purchase price, else RRP), so they
-> reconcile with the Dashboard totals above them. Some screenshots below show the
+> The panel stays a compact Grafana-style summary: two price columns (sealed and
+> opened), update status and report. The combined value is shown once in the
+> Dashboard stat strip rather than repeated here. Some screenshots below show the
 > earlier summary that compared against introduction price; those pictures are
 > retained for reference.
 

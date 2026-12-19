@@ -124,15 +124,17 @@ set, one after another.
 
 ## Current prices
 
-The **Dashboard** includes **Current prices** tiles that answer "what would this
-collection fetch today?". They are built from the same totals as **Collection
-worth** and **Spent on kits**, so the numbers always reconcile: **sealed today**
-(unopened boxes), **opened today** (used, complete boxes), and **sealed +
-opened**. Each box counts at its appraised value, else its latest collected
-market estimate for its condition, else the set's retail price. Each tile shows
-the boxes it covers, **Paid** (recorded purchase price, else the set's RRP), and
-the signed gain and percentage against Paid. **Sealed + opened** equals
-Collection worth, and its gain equals Collection worth minus Spent on kits.
+The **Dashboard** includes a **Current prices** panel that answers "what would
+this collection fetch today?". Its columns are built from the same totals as
+**Collection worth** and **Spent on kits**, so the numbers always reconcile:
+**sealed today** (unopened boxes) and **opened today** (used, complete boxes).
+Each box counts at its appraised value, else its latest collected market
+estimate for its condition, else the set's retail price. Each column shows the
+boxes it covers, **Paid** (recorded purchase price, else the set's RRP), and the
+signed gain and percentage against Paid. Adding the two columns gives Collection
+worth, and their gains add up to Collection worth minus Spent on kits; the
+combined value is shown once in the top stat strip, not repeated in the price
+panel.
 
 **Every public source is asked, and a set's market estimate is the mean of what
 they say.** Brickset publishes both figures for nearly every set; **BrickOwl**
