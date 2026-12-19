@@ -156,8 +156,11 @@
     @apply inline-flex items-center gap-1 rounded-stud px-2.5 py-0.5
            text-xs font-semibold border;
   }
+  /* Numeric values use the UI sans with tabular figures, not monospace: columns
+     still align, while values sit naturally beside labels like a stock/Grafana
+     dashboard. Set numbers remain monospace because they are identifiers. */
   .price {
-    @apply font-mono tabular-nums;
+    @apply font-body tabular-nums;
   }
   .field {
     @apply w-full min-w-0 rounded-stud border-2 border-plate bg-white

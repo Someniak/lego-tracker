@@ -145,6 +145,9 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Money values use sans tabular figures** — `.price` now uses the UI sans with
+  `tabular-nums` instead of monospace, so euro values align in columns without
+  clashing with labels; set numbers stay monospace as identifiers.
 - **Every condition gets its own counted tag** — a set owned in several
   conditions no longer shows only one preferred chip. `/api/kits` now returns
   `conditions` as per-condition counts, and every tag carries its own `×N`

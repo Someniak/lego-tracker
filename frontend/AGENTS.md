@@ -164,7 +164,9 @@ uppercase eyebrows, nested rounded shadows or chip stacks.
   throws without it.
 - Money is integer cents. Format with `euro` / `euroCompact` and parse input with
   `parseEuroToCents` (both in `src/lib/format.ts`) — never `parseFloat` on a
-  display string.
+  display string. `.price` is the UI sans with `tabular-nums` (not monospace),
+  so values align in columns without looking detached from their labels; set
+  numbers keep `font-mono` as identifiers.
 - Copy is literal English. This app is English-only by design; adding an i18n
   layer is a product decision, not a refactor.
 - Run `npm run check` before considering frontend work done — it must report
