@@ -146,6 +146,9 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **New copies default to sealed** — Add kit (Add a copy now), Add/Edit copy and
+  pasted-list import all start with Sealed selected instead of Complete; the
+  user can still switch condition explicitly.
 - **Add kit is a lookup-first wizard** — both steps share a compact `max-w-md`
   modal width. Step 1 has the two-step stepper and a single condensed search
   row: a leading magnifier icon inside the set-number input with the primary
