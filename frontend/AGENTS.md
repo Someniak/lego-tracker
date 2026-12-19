@@ -86,7 +86,10 @@ form. Four rules there are deliberate, not accidents:
   return to lookup. Editing an existing kit goes straight to its fields, stays
   editable and uses `max-w-lg`. Enter in the set-number field triggers Fetch
   details, never a form submit. Do not dump the whole form in step 1 or
-  reintroduce the old locked-fields helper paragraph.
+  reintroduce the old locked-fields helper paragraph. Step 1's search row is one
+  line: leading search icon inside the set-number input and the Fetch details
+  button beside it (`CatalogLookup` uses `display: contents` when prominent so
+  its result/error children span the grid below).
 - **Fetched catalog facts reuse the same result frame in step 2, not form fields.**
   `CatalogResultCard` is shared: step 1 renders the compact picture/text frame
   with Use these details / Refresh; step 2 renders the exact same frame without

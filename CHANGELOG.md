@@ -147,9 +147,11 @@ current work sits under **Unreleased**.
 ### Fixed
 
 - **Add kit is a lookup-first wizard** — both steps share a compact `max-w-md`
-  modal width. Step 1 has the two-step stepper, set number and one full-width
-  primary **Fetch details** action. Enter in the set-number field triggers
-  lookup (never a form submit, so no stray “A name is required” error). After a
+  modal width. Step 1 has the two-step stepper and a single condensed search
+  row: a leading magnifier icon inside the set-number input with the primary
+  **Fetch details** button on the same line; results/errors span below. Enter in
+  the set-number field triggers lookup (never a form submit, so no stray “A name
+  is required” error). After a
   catalog hit, step 2 reuses the exact same picture/text **CatalogResultCard**
   frame without Use/Refresh (plus Notes and the optional Add a copy now panel);
   after **Enter details manually** it shows editable fields with a manual-entry

@@ -68,12 +68,12 @@
   }
 </script>
 
-<div class={prominent ? "" : "rounded-stud border-2 border-dashed border-plate bg-stud/60 p-3"}>
+<div class={prominent ? "contents" : "rounded-stud border-2 border-dashed border-plate bg-stud/60 p-3"}>
   <div class="flex flex-wrap items-center gap-2">
     <button
       type="button"
       class="{prominent
-        ? 'btn-primary w-full min-h-[44px] px-4 text-sm'
+        ? 'btn-primary h-[44px] px-3 text-sm whitespace-nowrap'
         : 'btn-ghost min-h-[38px] px-3 py-1.5 text-xs'}
         disabled:opacity-50"
       disabled={busy || !canFetch}
@@ -82,17 +82,19 @@
       {#if busy}
         Looking up…
       {:else}
-        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m16 16 4.5 4.5" stroke-linecap="round" />
-        </svg>
+        {#if !prominent}
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m16 16 4.5 4.5" stroke-linecap="round" />
+          </svg>
+        {/if}
         Fetch details
       {/if}
     </button>
   </div>
 
   {#if error}
-    <div class="mt-2 flex items-start gap-2 rounded-stud border-2 border-brick/30 bg-brick/8 px-3 py-2">
+    <div class="{prominent ? 'col-span-2' : 'mt-2'} flex items-start gap-2 rounded-stud border-2 border-brick/30 bg-brick/8 px-3 py-2">
       <p class="text-xs font-semibold text-brick" role="alert">{error}</p>
       <!-- A failure is not always final: a timeout is worth one retry, and the
            button below is cheaper than closing the form and losing the fields. -->
@@ -107,7 +109,7 @@
   {/if}
 
   {#if result}
-    <div class="mt-3">
+    <div class={prominent ? "col-span-2" : "mt-3"}>
       <CatalogResultCard
         {result}
         onaction={apply}

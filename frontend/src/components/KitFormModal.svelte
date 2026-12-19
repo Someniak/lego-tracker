@@ -321,32 +321,47 @@
             <div class="space-y-3">
               <div>
                 <label class="label" for="kit-number">Set number</label>
-                <input
-                  id="kit-number"
-                  class="field font-mono text-base"
-                  bind:value={setNumber}
-                  placeholder="e.g. 10305"
-                  autocomplete="off"
-                  spellcheck="false"
-                  onkeydown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      if (setNumber.trim()) void lookupPanel?.lookup();
-                    }
-                  }}
-                />
-              </div>
+                <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <div class="relative min-w-0">
+                    <svg
+                      viewBox="0 0 24 24"
+                      class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-steel"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      aria-hidden="true"
+                    >
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="m16 16 4.5 4.5" stroke-linecap="round" />
+                    </svg>
+                    <input
+                      id="kit-number"
+                      class="field font-mono pl-9 text-base"
+                      bind:value={setNumber}
+                      placeholder="e.g. 10305"
+                      autocomplete="off"
+                      spellcheck="false"
+                      onkeydown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          if (setNumber.trim()) void lookupPanel?.lookup();
+                        }
+                      }}
+                    />
+                  </div>
 
-              {#if catalogReady}
-                <CatalogLookup
-                  bind:this={lookupPanel}
-                  {setNumber}
-                  disabled={busy}
-                  prominent
-                  onapply={applyCatalog}
-                  onempty={() => (manualDetails = true)}
-                />
-              {/if}
+                  {#if catalogReady}
+                    <CatalogLookup
+                      bind:this={lookupPanel}
+                      {setNumber}
+                      disabled={busy}
+                      prominent
+                      onapply={applyCatalog}
+                      onempty={() => (manualDetails = true)}
+                    />
+                  {/if}
+                </div>
+              </div>
 
               {#if manualDetails || catalogReady === false}
                 <button
