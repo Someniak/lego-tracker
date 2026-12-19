@@ -172,7 +172,7 @@ codes.
 
 ## Export to Excel
 
-The **Export to Excel** button on the dashboard downloads your whole collection as
+**Actions → Export to Excel** on the Dashboard downloads your whole collection as
 one `.xlsx` workbook — no plugin needed, it is built by the backend. Three sheets:
 
 | Sheet                 | What is in it                                                          |

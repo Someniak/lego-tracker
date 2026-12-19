@@ -93,12 +93,14 @@ current work sits under **Unreleased**.
 - **Dashboard is the first nav item and owns Current prices** — moved Dashboard
   ahead of Collection in the main navigation. The Dashboard renders as a light
   Grafana-style board: a five-panel stat strip (worth, spent, sets, pieces,
-  sold), the Current prices panel (sealed/opened columns against Paid, update
-  action, fresh-quote notice and live scan status), then worth-by-theme and
-  by-condition panels. Removed duplicate combined-value and snapshot cards, the
-  separate Collection-value heading band, Collection Actions menu and prices
-  popup. `/api/stats` now reports `total_spent_known` and per-condition
-  `spent_cents` / `spent_known` to support the reconciled prices panel.
+  sold), the Current prices panel (sealed/opened columns against Paid,
+  fresh-quote notice and live scan status), then worth-by-theme and
+  by-condition panels. **Export to Excel** and **Update prices** are combined in
+  one Dashboard **Actions** dropdown. Removed duplicate combined-value and
+  snapshot cards, the separate Collection-value heading band, Collection Actions
+  menu and prices popup. `/api/stats` now reports `total_spent_known` and
+  per-condition `spent_cents` / `spent_known` to support the reconciled prices
+  panel.
 - **Loose parts removed** — the app now tracks sets only. Removed the Loose-parts
   tab/route, bulk-part rows, quantity steppers, `/api/parts`, part-name lookup,
   part images and their caches/providers, part totals from stats/dashboard/export,

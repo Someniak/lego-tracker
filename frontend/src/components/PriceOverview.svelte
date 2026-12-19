@@ -62,8 +62,8 @@
   let loadError = $state("");
   let loading = $state(true);
 
-  /** True while the whole-collection scan runs. */
-  let scanningAll = $state(false);
+  /** True while the whole-collection scan runs; bindable so the Actions menu can disable it. */
+  let { scanningAll = $bindable(false) }: { scanningAll?: boolean } = $props();
   /** Live progress from the server while the full scan runs. */
   let scanStatus = $state<RescanStatus | null>(null);
   let scanError = $state("");
@@ -106,7 +106,7 @@
     statusTimer = setTimeout(() => void pollStatus(generation), 600);
   }
 
-  async function rescanAll() {
+  export async function rescanAll() {
     if (scanningAll) return;
     scanningAll = true;
     report = null;
@@ -154,35 +154,21 @@
       <h2 id="prices-title" class="text-sm font-semibold text-night">Current prices</h2>
       <p class="text-xs text-steel">Sealed and opened worth today, against what you paid.</p>
     </div>
-
-    <!-- The one control that spends requests for every set. -->
-    {#if s && s.kits > 0}
-      <button
-        class="btn-ghost shrink-0"
-        disabled={scanningAll}
-        onclick={rescanAll}
-        title="Re-read the catalog for every set in the collection"
-      >
-        {#if scanningAll}
-          <svg
-            viewBox="0 0 24 24"
-            class="h-4 w-4 animate-spin motion-reduce:animate-none"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.5"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="9" stroke-opacity="0.25" />
-            <path d="M21 12a9 9 0 0 0-9-9" stroke-linecap="round" />
-          </svg>
-        {:else}
-          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
-            <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        {/if}
-        {scanningAll ? "Updating prices…" : "Update prices"}
-      </button>
+    {#if scanningAll}
+      <span class="flex items-center gap-1.5 text-xs font-medium text-[#b45309]">
+        <svg
+          viewBox="0 0 24 24"
+          class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9" stroke-opacity="0.25" />
+          <path d="M21 12a9 9 0 0 0-9-9" stroke-linecap="round" />
+        </svg>
+        Updating prices…
+      </span>
     {/if}
   </div>
 

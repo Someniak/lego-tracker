@@ -127,14 +127,6 @@ function refreshDbResponses(url: string): Response | null {
   return null;
 }
 
-function updateButton(): HTMLButtonElement {
-  const button = target.querySelector<HTMLButtonElement>(
-    'button[title="Re-read the catalog for every set in the collection"]',
-  );
-  if (!button) throw new Error("Update prices button missing");
-  return button;
-}
-
 describe("PriceOverview", () => {
   it("reconciles sealed and opened price columns with dashboard worth and paid without scanning on mount", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -168,7 +160,6 @@ describe("PriceOverview", () => {
     expect(text).toContain("up €87.00 (+29%)");
     expect(text).not.toContain("Paid €600.00");
     expect(text.replace(/\s+/g, " ")).toContain("1 set needs a fresh quote");
-    expect(text).toContain("Update prices");
     expect(text).not.toContain("introduction");
     expect(target.querySelector("table")).toBeNull();
     expect(text).not.toContain("Price sources");
@@ -206,8 +197,7 @@ describe("PriceOverview", () => {
     flushSync();
     vi.useFakeTimers();
 
-    const button = updateButton();
-    button.click();
+    (app as unknown as { rescanAll: () => Promise<void> }).rescanAll();
     flushSync();
     for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(0);
     flushSync();
@@ -219,7 +209,6 @@ describe("PriceOverview", () => {
     const bar = target.querySelector('[role="progressbar"][aria-label="Price update progress"]');
     expect(bar?.getAttribute("aria-valuenow")).toBe("5");
     expect(bar?.getAttribute("aria-valuemax")).toBe("27");
-    expect(updateButton().disabled).toBe(true);
     expect(
       fetchMock.mock.calls.some(([u]) => String(u) === "/api/pricing/refresh-status"),
     ).toBe(true);

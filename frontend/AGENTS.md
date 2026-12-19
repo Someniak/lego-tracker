@@ -112,7 +112,9 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
 - **Opening the Dashboard must never spend a request.** The stats come from the
   shared store; `GET /api/pricing` answers from the price cache only to know
   which sets need a fresh quote. The section only calls the full-rescan POST
-  when the user presses **Update prices**. Do not add an on-mount rescan.
+  when the user presses **Actions → Update prices** in the Dashboard header. Do
+  not add an on-mount rescan, and keep Export to Excel in that same Actions menu
+  rather than as separate header buttons.
 - **The section is a summary, not a second collection table.** It shows the two
   price columns (sealed and opened; the combined total belongs to the stat strip
   and must not be repeated), the fresh-quote notice, and update/progress/report
