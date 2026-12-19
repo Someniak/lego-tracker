@@ -147,9 +147,10 @@ current work sits under **Unreleased**.
   `conditions` as per-condition counts, and every tag carries its own `×N`
   count. The Collection list folds the separate Owned and Condition columns
   into one Condition column so quantity and condition are read together.
-- **Collection list prices are one column** — Worth, Paid, RRP and Market
-  New/Used/date are grouped in a single Prices cell led by Worth, replacing the
-  four sparse columns that each often showed only a dash.
+- **Collection list prices are one column** — Worth, Paid, Retail price and
+  Market New/Used/date are grouped in a single Prices cell led by Worth,
+  replacing the four sparse columns that each often showed only a dash. “RRP”
+  labels across the UI now say “Retail price”.
 - **Set counts read as sets, not boxes** — Dashboard and Collection now lead with
   the number of sets owned (including duplicates) and name distinct set numbers
   separately; the price pane captions use “sealed sets” and “opened sets”. The

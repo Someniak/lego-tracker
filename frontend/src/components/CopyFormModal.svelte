@@ -194,7 +194,7 @@
             </div>
           </div>
           <p class="-mt-1 text-xs text-steel">
-            Leave “paid” blank to use the set's RRP, or enter 0 if you paid nothing. Leave “worth
+            Leave “paid” blank to use the set's retail price, or enter 0 if you paid nothing. Leave “worth
             now” blank to use the latest collected market estimate for this condition, else the
             set's retail price.
             {#if kit.market_fetched_at}

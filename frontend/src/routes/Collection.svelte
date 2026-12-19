@@ -331,7 +331,7 @@
               <p class="mt-0.5 text-xs text-steel">
                 Paid <span class="price text-night">{kit.paid_known ? euro(kit.spent_cents) : "—"}</span>
                 <span class="mx-1 text-plate" aria-hidden="true">·</span>
-                RRP <span class="price text-night">
+                Retail price <span class="price text-night">
                   {kit.retail_price_cents > 0 ? euro(kit.retail_price_cents) : "—"}
                 </span>
               </p>

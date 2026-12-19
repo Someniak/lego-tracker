@@ -444,7 +444,7 @@
     <div class="mt-3 flex flex-col gap-1.5 border-t border-plate pt-3 text-[0.65rem] text-steel sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <p class="max-w-xl">
         Valued from the latest market estimate, else retail. Paid is your recorded purchase price,
-        else RRP. These totals match Collection worth and Spent on kits above.
+        else retail price. These totals match Collection worth and Spent on kits above.
       </p>
       <div class="shrink-0 sm:text-right">
         {#if loading && !data}

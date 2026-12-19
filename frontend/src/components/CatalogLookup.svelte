@@ -137,9 +137,9 @@
           </p>
           <p class="mt-0.5 text-xs text-steel">
             {#if result.suggested_retail_cents !== null}
-              RRP {euro(result.suggested_retail_cents)}
+              Retail price {euro(result.suggested_retail_cents)}
             {:else}
-              No RRP on record
+              No retail price on record
             {/if}
             {#if result.market_value_new_cents !== null}
               · new ~{euro(result.market_value_new_cents)}

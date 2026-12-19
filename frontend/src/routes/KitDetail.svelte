@@ -268,7 +268,7 @@
               <p class="mt-1 text-xs text-steel">
                 {copyValueCaption(copy)}
                 {#if copy.effective_paid_cents !== null}
-                  · paid {euro(copy.effective_paid_cents)} each{copy.paid_source === "retail" ? " (RRP)" : ""}
+                  · paid {euro(copy.effective_paid_cents)} each{copy.paid_source === "retail" ? " (retail price)" : ""}
                 {/if}
                 {#if copy.purchase_date}· {shortDate(copy.purchase_date)}{/if}
               </p>
@@ -319,7 +319,7 @@
                 <p class="mt-0.5 text-xs text-steel">
                   Sold {shortDate(copy.sold_at)} for {euro(copy.sold_price_cents ?? 0)}
                   {#if copy.effective_paid_cents !== null}
-                    · paid {euro(copy.quantity * copy.effective_paid_cents)}{copy.paid_source === "retail" ? " (RRP)" : ""}
+                    · paid {euro(copy.quantity * copy.effective_paid_cents)}{copy.paid_source === "retail" ? " (retail price)" : ""}
                   {/if}
                 </p>
               </div>
