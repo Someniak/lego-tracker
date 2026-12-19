@@ -280,10 +280,9 @@
        metrics wrap into a compact grid; from xl it becomes a table-like row. -->
   <div class="mt-5 overflow-hidden rounded-stud border-2 border-plate bg-white shadow-crisp">
     <div
-      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_6rem_9rem_5.5rem_5.5rem_6rem_8rem]"
+      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_5.5rem_5.5rem_6rem_8rem]"
     >
       <span class="section-title">Set</span>
-      <span class="section-title text-right">Owned</span>
       <span class="section-title">Condition</span>
       <span class="section-title text-right">RRP</span>
       <span class="section-title text-right">Paid</span>
@@ -298,7 +297,7 @@
             href="/kit/{kit.id}"
             use:link
             class="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 transition-colors hover:bg-stud/60
-                   xl:grid-cols-[minmax(0,1fr)_6rem_9rem_5.5rem_5.5rem_6rem_8rem] xl:items-center xl:gap-3"
+                   xl:grid-cols-[minmax(0,1fr)_10rem_5.5rem_5.5rem_6rem_8rem] xl:items-center xl:gap-3"
           >
             <div class="col-span-full flex min-w-0 items-start gap-3 xl:col-span-1 xl:items-center">
               <SetThumb setNumber={kit.set_number} name={kit.name} size="row" alt={false} />
@@ -317,14 +316,6 @@
                   <p class="mt-1 line-clamp-2 text-xs text-night/70">{kit.notes}</p>
                 {/if}
               </div>
-            </div>
-
-            <div class="min-w-0">
-              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Owned</p>
-              <p class="price text-sm font-semibold text-night xl:text-right">
-                {count(kit.owned_count)}
-                <span class="text-xs font-normal text-steel">{kit.owned_count === 1 ? "set" : "sets"}</span>
-              </p>
             </div>
 
             <div class="min-w-0">

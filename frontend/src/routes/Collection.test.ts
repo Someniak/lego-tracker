@@ -88,8 +88,8 @@ describe("collection list view", () => {
     expect(text).toContain("Icons · 2022");
     expect(text).toContain("22 minifigs");
     expect(text).toContain("4,514 pieces/set");
-    expect(text).toContain("2 sets");
     const flat = text.replace(/\s+/g, " ");
+    expect(flat).not.toContain("2 sets");
     expect(flat).toContain("Sealed ×1");
     expect(flat).toContain("Built ×1");
     expect(text).toContain("€399.99");
@@ -113,7 +113,7 @@ describe("collection list view", () => {
     expect(target.querySelector("ul")).toBeNull();
   });
 
-  it("shows one tag per condition without counts when only one set is owned", () => {
+  it("carries the condition count in the tag when only one set is owned", () => {
     kits.set([
       {
         ...sampleKit,
@@ -127,8 +127,8 @@ describe("collection list view", () => {
     const card = target.querySelector('a[href="/kit/1"]');
     expect(card).not.toBeNull();
     const flat = (card!.textContent ?? "").replace(/\s+/g, " ");
-    expect(flat).toContain("Sealed");
-    expect(flat).not.toContain("×");
+    expect(flat).toContain("Sealed ×1");
+    expect(flat).not.toContain("1 set");
   });
 
   it("does not own the price actions or popup anymore", () => {

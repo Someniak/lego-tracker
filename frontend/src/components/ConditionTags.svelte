@@ -4,8 +4,9 @@
   import type { ConditionCount } from "../lib/types";
 
   // One tag per owned condition, in the order the API returns (sealed, complete,
-  // built, incomplete). Counts appear only when the user owns more than one set,
-  // so "Built ×2" never hides that a second copy is sealed or complete.
+  // built, incomplete). Every tag carries its own ×N count so the Collection list
+  // can fold the owned quantity and condition into one column, and "Built ×2"
+  // never hides that a second copy is sealed or complete.
   let {
     conditions,
     ownedCount,
@@ -13,8 +14,6 @@
     conditions: ConditionCount[];
     ownedCount: number;
   } = $props();
-
-  const showCounts = $derived(ownedCount > 1);
 </script>
 
 {#if ownedCount > 0}
@@ -27,9 +26,7 @@
           : 'sets'}"
       >
         {conditionLabel(entry.condition)}
-        {#if showCounts}
-          <span class="price opacity-80" aria-hidden="true">×{count(entry.copies)}</span>
-        {/if}
+        <span class="price opacity-80" aria-hidden="true">×{count(entry.copies)}</span>
       </span>
     {/each}
   </span>

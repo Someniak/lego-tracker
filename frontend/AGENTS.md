@@ -50,8 +50,8 @@ See `src/routes/KitDetail.svelte` for working examples.
   `err.message`; branch on `err.code`.
 - **Condition tags are per condition, never one preferred chip.**
   `kit.conditions` carries every owned condition with its own box count; render
-  them through `ConditionTags.svelte` and show counts when more than one set is
-  owned, so `Built ×2` cannot hide a sealed copy.
+  them through `ConditionTags.svelte`. Every tag carries `×N`, and the list view
+  reads quantity and condition together instead of duplicating an Owned column.
 
 ## The catalog lookup
 

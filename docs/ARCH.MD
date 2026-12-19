@@ -159,9 +159,9 @@ the kit's retail price, else unknown (`null`, shown as `—`) — never a fabric
 snapshot is stale. Paid is always manual.
 
 Kit reads keep the preferred `condition` for exports and add `conditions`: one
-bucket per owned condition with its live quantity, so the Collection cards can
-render every condition tag and its count rather than collapsing a mixed set to
-one chip.
+bucket per owned condition with its live quantity, so Collection cards render
+one counted condition tag per bucket and the list reads quantity and condition
+together instead of collapsing a mixed set to one chip.
 
 Pictures are served only to a `CurrentUser` session, even though they are not
 collection data: the route can trigger an outbound CDN fetch and write a

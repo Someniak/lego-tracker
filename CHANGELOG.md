@@ -144,8 +144,9 @@ current work sits under **Unreleased**.
 
 - **Every condition gets its own counted tag** — a set owned in several
   conditions no longer shows only one preferred chip. `/api/kits` now returns
-  `conditions` as per-condition counts, and Collection grid/list cards show one
-  tag per condition with `×N` when multiple sets are owned.
+  `conditions` as per-condition counts, and every tag carries its own `×N`
+  count. The Collection list folds the separate Owned and Condition columns
+  into one Condition column so quantity and condition are read together.
 - **Set counts read as sets, not boxes** — Dashboard and Collection now lead with
   the number of sets owned (including duplicates) and name distinct set numbers
   separately; the price pane captions use “sealed sets” and “opened sets”. The
