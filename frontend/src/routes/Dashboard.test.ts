@@ -113,6 +113,7 @@ describe("Dashboard actions menu", () => {
     flushSync();
 
     const actions = target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    expect(target.textContent).toContain("Up €10.00 (+25%) vs paid");
     expect(actions).not.toBeNull();
     expect(actions!.getAttribute("aria-expanded")).toBe("false");
 

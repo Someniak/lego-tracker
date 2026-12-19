@@ -253,7 +253,7 @@
           </div>
         </div>
 
-        <dl class="mt-3 grid grid-cols-3 gap-2 border-t border-plate pt-3">
+        <dl class="mt-3 grid grid-cols-2 gap-2 border-t border-plate pt-3">
           <div>
             <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Pieces</dt>
             <dd class="price text-sm font-semibold text-night">{count(kit.owned_pieces)}</dd>
@@ -262,14 +262,14 @@
             <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Copies</dt>
             <dd class="price text-sm font-semibold text-night">{count(kit.owned_count)}</dd>
           </div>
-          <div>
+          <div class="col-span-2 border-t border-plate pt-2">
             <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Total value</dt>
-            <dd class="price text-sm font-semibold text-night">
+            <dd class="mt-1 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-night">
               {#if kit.owned_value_cents > 0}
-                {euroCompact(kit.owned_value_cents)}
+                <span class="price">{euroCompact(kit.owned_value_cents)}</span>
                 <ValueChangeBadge change={valueChange} />
               {:else}
-                —
+                <span class="price">—</span>
               {/if}
             </dd>
           </div>

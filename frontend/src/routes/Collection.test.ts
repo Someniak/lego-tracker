@@ -98,6 +98,8 @@ describe("collection list view", () => {
     expect(flat).toContain("Built ×1");
     expect(flat).toContain("Total value €500.00");
     expect(flat).toContain("+67%");
+    expect(flat).toContain("+€200.00");
+    expect(flat).toContain("(+67%)");
     expect(row!.querySelector('[title="up €200.00 (+67%) vs Paid"]')).not.toBeNull();
     expect(flat).toContain("Paid €300.00");
     expect(flat).toContain("Retail price €399.99");

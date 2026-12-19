@@ -3,6 +3,7 @@
   import { stats } from "../lib/stores";
   import { count, euro, euroCompact } from "../lib/format";
   import { conditionLabel, gain, themeShares } from "../lib/collection";
+  import { signedPct } from "../lib/pricing";
   import PriceOverview from "../components/PriceOverview.svelte";
   import StatTile from "../components/StatTile.svelte";
 
@@ -12,6 +13,11 @@
 
   const shares = $derived(s ? themeShares(s.themes, s.kits_value_cents) : []);
   const net = $derived(s ? gain(s.total_value_cents, s.total_spent_cents) : 0);
+  const netPct = $derived(
+    s && s.total_spent_known && s.total_spent_cents > 0
+      ? Math.round((net / s.total_spent_cents) * 100)
+      : null,
+  );
   const topTheme = $derived(s && s.themes.length > 0 ? s.themes[0] : null);
 
   const CONDITION_COLORS: Record<string, string> = {
@@ -155,7 +161,7 @@
         label="Collection worth"
         value={euro(s.total_value_cents)}
         hint={s.total_spent_known
-          ? `${net >= 0 ? "Up" : "Down"} ${euro(Math.abs(net))} vs paid`
+          ? `${net >= 0 ? "Up" : "Down"} ${euro(Math.abs(net))}${netPct !== null ? ` (${signedPct(netPct)})` : ""} vs paid`
           : "Paid not recorded"}
         hintClass={s.total_spent_known
           ? net >= 0

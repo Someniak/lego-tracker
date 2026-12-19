@@ -53,16 +53,18 @@ See `src/routes/KitDetail.svelte` for working examples.
   them through `ConditionTags.svelte`. Every tag carries `×N`, and the list view
   reads quantity and condition together instead of duplicating an Owned column.
 - **The Collection list has one stock-style Value cell, not four money columns.**
-  Lead with the bold total value and a tinted up/down percentage pill, followed
-  by Paid and — only when it adds information — Retail price; Market
-  New/Used/as-of sits on a second line. Omit an unknown/duplicate retail value
-  and omit the Market line when neither quote exists instead of printing `—`.
-  Keep Paid and Total value unknown as `—`, never €0. All lines share
-  `leading-5`; the block is left-anchored after Condition and fits in `25rem`
-  without wrapping, with the date group unbreakable. `ValueChangeBadge` owns the
-  tinted pill styling; `ownedValueChange` owns the signed movement — percent is
-  always `(total value − Paid) / Paid`, and a known Paid €0 shows the gain
-  amount because percentage has no base.
+  Lead with the bold total value and a tinted up/down pill showing the signed
+  EUR gain and percentage — e.g. `↑ +€200.00 (+67%)` — followed by Paid and —
+  only when it adds information — Retail price; Market New/Used/as-of sits on a
+  second line. Omit an unknown/duplicate retail value and omit the Market line
+  when neither quote exists instead of printing `—`. Keep Paid and Total value
+  unknown as `—`, never €0. All lines share `leading-5`; the block is
+  left-anchored after Condition and fits in `25rem` without wrapping, with the
+  date group unbreakable. `ValueChangeBadge` owns the tinted pill styling;
+  `ownedValueChange` owns the signed movement — percent is always
+  `(total value − Paid) / Paid`, and a known Paid €0 shows only the gain amount
+  because percentage has no base. The Dashboard's Collection worth stat uses
+  the same amount + percentage shape.
 
 ## The catalog lookup
 

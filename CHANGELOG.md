@@ -151,14 +151,15 @@ current work sits under **Unreleased**.
   count. The Collection list folds the separate Owned and Condition columns
   into one Condition column so quantity and condition are read together.
 - **Collection list prices are one stock-style Value cell** — bold total value,
-  a tinted arrow/percent pill, compact Paid with Retail price only when it
-  differs, and a second Market line shown only when market figures exist. The
-  pill percentage is `(total value − Paid) / Paid`; when Paid is €0 it shows the
-  gain amount (`+€X`) instead of a bare arrow because percentage has no base.
-  The header reads “Value” rather than repeating “Total value” on every row,
-  unknown dash-only rows are trimmed, and all lines keep uniform `leading-5`
-  and an unbreakable date group. “RRP” labels across the UI now say “Retail
-  price”.
+  a tinted pill showing the signed EUR gain and percentage (`+€200.00 (+67%)`),
+  compact Paid with Retail price only when it differs, and a second Market line
+  shown only when market figures exist. The pill percentage is
+  `(total value − Paid) / Paid`; when Paid is €0 it shows only the gain amount
+  because percentage has no base. The Dashboard Collection worth stat shows the
+  same EUR gain + percentage against paid. The header reads “Value” rather than
+  repeating “Total value” on every row, unknown dash-only rows are trimmed, and
+  all lines keep uniform `leading-5` and an unbreakable date group. “RRP” labels
+  across the UI now say “Retail price”.
 - **Set counts read as sets, not boxes** — Dashboard and Collection now lead with
   the number of sets owned (including duplicates) and name distinct set numbers
   separately; the price pane captions use “sealed sets” and “opened sets”. The

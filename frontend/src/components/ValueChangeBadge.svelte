@@ -14,7 +14,7 @@
 
 {#if change}
   <span
-    class="inline-flex items-center gap-0.5 rounded-stud px-1.5 leading-5 whitespace-nowrap text-xs font-semibold {TONE_CLASSES[change.tone]}"
+    class="inline-flex items-center gap-1 rounded-stud px-1.5 leading-5 whitespace-nowrap text-xs font-semibold {TONE_CLASSES[change.tone]}"
     title="{gainLine(change.deltaCents, change.pct)} vs Paid"
   >
     {#if change.tone === "up"}
@@ -40,13 +40,15 @@
         <path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
     {/if}
-    {#if change.pct !== null}
-      <span class="price">{signedPct(change.pct)}</span>
+    {#if change.deltaCents > 0}
+      <span class="price">+{euro(change.deltaCents)}</span>
+    {:else if change.deltaCents < 0}
+      <span class="price">−{euro(Math.abs(change.deltaCents))}</span>
     {:else}
-      <!-- Paid €0 has no percentage base; show the gain amount instead of a bare arrow. -->
-      <span class="price">
-        {change.deltaCents > 0 ? "+" : change.deltaCents < 0 ? "−" : ""}{euro(Math.abs(change.deltaCents))}
-      </span>
+      <span class="price">€0.00</span>
+    {/if}
+    {#if change.pct !== null}
+      <span class="price opacity-80">({signedPct(change.pct)})</span>
     {/if}
     <span class="sr-only">{gainLine(change.deltaCents, change.pct)} versus Paid</span>
   </span>
