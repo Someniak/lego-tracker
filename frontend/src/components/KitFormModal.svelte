@@ -236,6 +236,52 @@
   }
 </script>
 
+{#snippet setNumberSearch()}
+  <div>
+    <label class="label" for="kit-number">Set number</label>
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+      <div class="relative min-w-0">
+        <svg
+          viewBox="0 0 24 24"
+          class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-steel"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="7" />
+          <path d="m16 16 4.5 4.5" stroke-linecap="round" />
+        </svg>
+        <input
+          id="kit-number"
+          class="field font-mono pl-9 text-base"
+          bind:value={setNumber}
+          placeholder="e.g. 10305"
+          autocomplete="off"
+          spellcheck="false"
+          onkeydown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              if (setNumber.trim()) void lookupPanel?.lookup();
+            }
+          }}
+        />
+      </div>
+
+      {#if catalogReady}
+        <CatalogLookup
+          bind:this={lookupPanel}
+          {setNumber}
+          disabled={busy}
+          prominent
+          onapply={applyCatalog}
+          onempty={() => (manualDetails = true)}
+        />
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
 {#if open}
   <div class="fixed inset-0 z-[60] overflow-y-auto">
     <button
@@ -250,7 +296,7 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="kit-form-title"
-        class="relative my-auto w-full {editing ? 'max-w-lg' : 'max-w-md'} rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
+        class="relative my-auto w-full max-w-md rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
         in:scale={{ duration: 140, start: 0.96, opacity: 0 }}
         out:fade={{ duration: 110 }}
       >
@@ -297,49 +343,7 @@
           {#if !editing && step === "lookup"}
             <!-- Wizard step 1: just identify the set, let the catalog fetch its facts. -->
             <div class="space-y-3">
-              <div>
-                <label class="label" for="kit-number">Set number</label>
-                <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                  <div class="relative min-w-0">
-                    <svg
-                      viewBox="0 0 24 24"
-                      class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-steel"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      aria-hidden="true"
-                    >
-                      <circle cx="11" cy="11" r="7" />
-                      <path d="m16 16 4.5 4.5" stroke-linecap="round" />
-                    </svg>
-                    <input
-                      id="kit-number"
-                      class="field font-mono pl-9 text-base"
-                      bind:value={setNumber}
-                      placeholder="e.g. 10305"
-                      autocomplete="off"
-                      spellcheck="false"
-                      onkeydown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          if (setNumber.trim()) void lookupPanel?.lookup();
-                        }
-                      }}
-                    />
-                  </div>
-
-                  {#if catalogReady}
-                    <CatalogLookup
-                      bind:this={lookupPanel}
-                      {setNumber}
-                      disabled={busy}
-                      prominent
-                      onapply={applyCatalog}
-                      onempty={() => (manualDetails = true)}
-                    />
-                  {/if}
-                </div>
-              </div>
+              {@render setNumberSearch()}
 
               {#if manualDetails || catalogReady === false}
                 <button
@@ -357,39 +361,7 @@
             </div>
           {:else}
             {#if editing}
-              <!-- Set number + name share a row: a set is identified by its number. -->
-              <div class="grid grid-cols-[7rem_1fr] gap-3">
-                <div>
-                  <label class="label" for="kit-number">Set number</label>
-                  <input
-                    id="kit-number"
-                    class="field font-mono"
-                    bind:value={setNumber}
-                    placeholder="10305"
-                    required
-                    autocomplete="off"
-                  />
-                </div>
-                <div>
-                  <label class="label" for="kit-name">Name</label>
-                  <input
-                    id="kit-name"
-                    class="field"
-                    bind:value={name}
-                    placeholder="Lion Knights' Castle"
-                    required
-                  />
-                </div>
-              </div>
-
-              {#if catalogReady}
-                <CatalogLookup
-                  {setNumber}
-                  disabled={busy}
-                  onapply={applyCatalog}
-                  onempty={() => (manualDetails = true)}
-                />
-              {/if}
+              {@render setNumberSearch()}
             {/if}
 
             {#if !editing && detailsLocked && catalogMatch}
@@ -415,18 +387,18 @@
                       The catalog had no details for that set — enter them manually below.
                     </p>
                   {/if}
-
-                  <div class="mt-3">
-                    <label class="label" for="kit-name">Name</label>
-                    <input
-                      id="kit-name"
-                      class="field"
-                      bind:value={name}
-                      placeholder="Lion Knights' Castle"
-                      required
-                    />
-                  </div>
                 {/if}
+
+                <div class={editing ? "" : "mt-3"}>
+                  <label class="label" for="kit-name">Name</label>
+                  <input
+                    id="kit-name"
+                    class="field"
+                    bind:value={name}
+                    placeholder="Lion Knights' Castle"
+                    required
+                  />
+                </div>
 
                 <div class="mt-3 grid grid-cols-2 gap-3">
                   <div>

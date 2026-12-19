@@ -159,7 +159,9 @@ current work sits under **Unreleased**.
   panel, with the footer Back button as the only return to lookup. The copy
   section keeps only the checkbox label, field labels and placeholders — no
   subtitle paragraph or permanent paid/worth explainer. Editing an existing
-  kit stays directly editable. Notes and copy fields are always editable. The
+  kit reuses the same compact `max-w-md` modal, inline search+Fetch row and
+  bordered field section, staying directly editable. Notes and copy fields are
+  always editable. The
   catalog hit card is compact: a `4rem` thumbnail beside set number/name and two
   muted metadata lines, with compact action buttons in step 1 only — no
   Found/(saved) status label.

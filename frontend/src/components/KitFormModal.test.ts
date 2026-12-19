@@ -167,6 +167,55 @@ describe("KitFormModal lookup-first wizard", () => {
     expect(target.textContent).not.toContain("A name is required");
   });
 
+  it("uses the same compact search row and details section styling when editing", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/catalog/status") return json({ configured: true });
+      return json({ error: { code: "not_found", message: "no route" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const editKit = {
+      id: 7,
+      set_number: "224-1",
+      name: "Curved Bricks",
+      theme: "System · Supplemental",
+      release_year: 1956,
+      piece_count: 14,
+      minifig_count: 22,
+      retail_price_cents: 0,
+      notes: "",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      owned_count: 1,
+      owned_pieces: 14,
+      owned_value_cents: 0,
+      spent_cents: 0,
+      paid_known: true,
+      condition: "complete",
+      conditions: [{ condition: "complete", copies: 1 }],
+      market_new_cents: null,
+      market_used_cents: null,
+      market_fetched_at: null,
+      market_is_stale: false,
+    };
+    app = mount(KitFormModal, {
+      target,
+      props: { open: true, kit: editKit, onclose: vi.fn() },
+    });
+    flushSync();
+    await settle();
+
+    expect(target.querySelector('[role="dialog"]')?.className).toContain("max-w-md");
+    expect(target.querySelector(".border-dashed")).toBeNull();
+    const fetch = button("Fetch details");
+    expect(fetch.className).toContain("btn-primary");
+    expect(input("#kit-number").value).toBe("224-1");
+    expect(input("#kit-number").className).toContain("pl-9");
+    expect(input("#kit-name").value).toBe("Curved Bricks");
+    expect(input("#kit-name").readOnly).toBe(false);
+    expect(input("#kit-theme").readOnly).toBe(false);
+  });
+
   it("keeps catalog fields locked after Fetch details finds the set and supports adding a copy", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
