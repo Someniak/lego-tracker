@@ -87,11 +87,11 @@ form. Four rules there are deliberate, not accidents:
   `max-w-lg`. Enter in the set-number field triggers Fetch details, never a form
   submit. Do not dump the whole form in step 1 or reintroduce the old
   locked-fields helper paragraph.
-- **Fetched catalog facts are a compact read-only summary, not form fields.**
-  When `detailsLocked` is true in step 2, show Name, Theme · Year and a
-  three-stat Pieces/Minifigs/Retail row instead of grey readonly inputs; state
-  still carries the values for submit. Manual fallback and editing keep real
-  editable inputs.
+- **Fetched catalog facts reuse the same result frame in step 2, not form fields.**
+  `CatalogResultCard` is shared: step 1 renders the compact picture/text frame
+  with Use these details / Refresh; step 2 renders the exact same frame without
+  those buttons, followed by the Notes field. State still carries the applied
+  values for submit. Manual fallback and editing keep real editable inputs.
 - **Keep the lookup result card compact.** A `4rem` thumbnail sits beside the
   set number/name with inline Found (saved), two muted metadata lines and compact
   Use these details / Refresh actions. Do not restore the oversized thumbnail,

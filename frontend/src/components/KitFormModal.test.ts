@@ -193,12 +193,14 @@ describe("KitFormModal lookup-first wizard", () => {
     expect(target.querySelector("#kit-theme")).toBeNull();
     expect(target.querySelector("#kit-pieces")).toBeNull();
     const flat = (target.textContent ?? "").replace(/\s+/g, " ");
-    expect(flat).toContain("Women of NASA");
+    expect(flat).toContain("21312-1 · Women of NASA");
     expect(flat).toContain("Ideas · NASA · 2017");
-    expect(flat).toContain("Pieces 231");
-    expect(flat).toContain("Minifigs 4");
-    expect(flat).toContain("Retail €24.99");
+    expect(flat).toContain("231 pieces");
+    expect(flat).toContain("4 minifigs");
+    expect(flat).toContain("Retail price €24.99");
     expect(target.querySelector("#kit-notes")).not.toBeNull();
+    expect(flat).not.toContain("Use these details");
+    expect(flat).not.toContain("Refresh");
     expect(target.textContent).not.toContain("Catalog facts stay locked");
     expect(target.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
 

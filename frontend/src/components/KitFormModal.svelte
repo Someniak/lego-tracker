@@ -2,7 +2,7 @@
   import { fade, scale } from "svelte/transition";
   import { ApiError, api } from "../lib/api";
   import { flash, refresh } from "../lib/stores";
-  import { centsToInput, count, euro, parseEuroToCents } from "../lib/format";
+  import { centsToInput, parseEuroToCents } from "../lib/format";
   import {
     CONDITIONS,
     type CatalogSet,
@@ -13,6 +13,7 @@
     type KitInput,
   } from "../lib/types";
   import CatalogLookup from "./CatalogLookup.svelte";
+  import CatalogResultCard from "./CatalogResultCard.svelte";
 
   // Add or edit a catalog entry. One component for both: the fields are identical
   // and the only difference is whether a row is created or replaced.
@@ -46,6 +47,7 @@
   // existing kit stays directly editable.
   let step = $state<"lookup" | "details">("lookup");
   let manualDetails = $state(false);
+  let catalogMatch = $state<CatalogSet | null>(null);
   let lookupPanel = $state<{ lookup: (refresh?: boolean) => Promise<void> } | null>(null);
   const editing = $derived(!!kit);
   const detailsLocked = $derived(!editing && catalogReady !== false && !manualDetails);
@@ -85,6 +87,7 @@
     if (!open) return;
     error = "";
     manualDetails = false;
+    catalogMatch = null;
     step = kit ? "details" : "lookup";
     if (catalogReady === null) {
       api
@@ -136,6 +139,7 @@
    */
   function applyCatalog(result: CatalogSet) {
     manualDetails = false;
+    catalogMatch = result;
     step = "details";
     setNumber = result.kit.set_number;
     name = result.kit.name;
@@ -395,142 +399,133 @@
               {/if}
             {/if}
 
-            <section class="rounded-stud border-2 border-plate bg-white p-3.5">
-              {#if !editing}
-                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-plate pb-2.5">
-                  <p class="text-xs text-steel">
-                    Set number
-                    <span class="font-mono text-sm font-semibold text-night">{setNumber}</span>
-                  </p>
-                  <button
-                    type="button"
-                    class="text-xs font-semibold text-steel underline hover:text-brick"
-                    onclick={() => {
-                      error = "";
-                      step = "lookup";
-                    }}
-                  >
-                    Change
-                  </button>
-                </div>
+            {#if !editing && detailsLocked && catalogMatch}
+              <div class="flex justify-end">
+                <button
+                  type="button"
+                  class="text-xs font-semibold text-steel underline hover:text-brick"
+                  onclick={() => {
+                    error = "";
+                    step = "lookup";
+                  }}
+                >
+                  Change set
+                </button>
+              </div>
 
-                {#if manualDetails && catalogReady !== false}
-                  <p
-                    class="mt-2.5 rounded-stud border border-condBuilt/30 bg-condBuilt/10 px-2.5 py-1.5 text-xs font-medium text-condBuilt"
-                    role="status"
-                  >
-                    The catalog had no details for that set — enter them manually below.
-                  </p>
-                {/if}
-              {/if}
+              <CatalogResultCard result={catalogMatch} />
 
-                {#if detailsLocked}
-                  <div class="mt-3">
-                    <p class="text-base leading-snug font-semibold text-night">{name}</p>
-                    <p class="mt-0.5 text-sm text-steel">
-                      {theme || "No theme"}{releaseYear ? ` · ${releaseYear}` : ""}
-                    </p>
-                  </div>
-                  <dl class="mt-3 grid grid-cols-3 gap-3 border-t border-plate pt-3">
-                    <div>
-                      <dt class="text-xs text-steel">Pieces</dt>
-                      <dd class="price mt-0.5 text-sm font-semibold text-night">
-                        {pieceCount.trim() ? count(Number(pieceCount)) : "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt class="text-xs text-steel">Minifigs</dt>
-                      <dd class="price mt-0.5 text-sm font-semibold text-night">
-                        {minifigCount.trim() ? count(Number(minifigCount)) : "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt class="text-xs text-steel">Retail</dt>
-                      <dd class="price mt-0.5 text-sm font-semibold text-night">
-                        {retail.trim() ? euro(parseEuroToCents(retail)) : "—"}
-                      </dd>
-                    </div>
-                  </dl>
-                {:else}
-                  {#if !editing}
-                    <div class="mt-3">
-                      <label class="label" for="kit-name">Name</label>
-                      <input
-                        id="kit-name"
-                        class="field"
-                        bind:value={name}
-                        placeholder="Lion Knights' Castle"
-                        required
-                      />
-                    </div>
-                  {/if}
-
-                  <div class="mt-3 grid grid-cols-2 gap-3">
-                    <div>
-                      <label class="label" for="kit-theme">Theme</label>
-                      <input
-                        id="kit-theme"
-                        class="field"
-                        bind:value={theme}
-                        placeholder="Icons"
-                        list="theme-suggestions"
-                      />
-                    </div>
-                    <div>
-                      <label class="label" for="kit-year">Release year</label>
-                      <input
-                        id="kit-year"
-                        class="field"
-                        type="number"
-                        min="1949"
-                        max="2100"
-                        bind:value={releaseYear}
-                        placeholder="2022"
-                      />
-                    </div>
-                  </div>
-
-                  <div class="mt-3 grid grid-cols-3 gap-3">
-                    <div>
-                      <label class="label" for="kit-pieces">Pieces</label>
-                      <input
-                        id="kit-pieces"
-                        class="field"
-                        type="number"
-                        min="0"
-                        bind:value={pieceCount}
-                        placeholder="4514"
-                      />
-                    </div>
-                    <div>
-                      <label class="label" for="kit-minifigs">Minifigs</label>
-                      <input
-                        id="kit-minifigs"
-                        class="field"
-                        type="number"
-                        min="0"
-                        bind:value={minifigCount}
-                        placeholder="22"
-                      />
-                    </div>
-                    <div>
-                      <label class="label" for="kit-retail">Retail (€)</label>
-                      <input
-                        id="kit-retail"
-                        class="field"
-                        inputmode="decimal"
-                        bind:value={retail}
-                        placeholder="399.99"
-                      />
-                    </div>
-                  </div>
-                {/if}
-
-              <div class="mt-3 border-t border-plate pt-3">
+              <section class="rounded-stud border-2 border-plate bg-white p-3.5">
                 <label class="label" for="kit-notes">Notes</label>
                 <textarea id="kit-notes" class="field resize-none" rows="2" bind:value={notes}></textarea>
-              </div>
-            </section>
+              </section>
+            {:else}
+              <section class="rounded-stud border-2 border-plate bg-white p-3.5">
+                {#if !editing}
+                  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-plate pb-2.5">
+                    <p class="text-xs text-steel">
+                      Set number
+                      <span class="font-mono text-sm font-semibold text-night">{setNumber}</span>
+                    </p>
+                    <button
+                      type="button"
+                      class="text-xs font-semibold text-steel underline hover:text-brick"
+                      onclick={() => {
+                        error = "";
+                        step = "lookup";
+                      }}
+                    >
+                      Change
+                    </button>
+                  </div>
+
+                  {#if manualDetails && catalogReady !== false}
+                    <p
+                      class="mt-2.5 rounded-stud border border-condBuilt/30 bg-condBuilt/10 px-2.5 py-1.5 text-xs font-medium text-condBuilt"
+                      role="status"
+                    >
+                      The catalog had no details for that set — enter them manually below.
+                    </p>
+                  {/if}
+
+                  <div class="mt-3">
+                    <label class="label" for="kit-name">Name</label>
+                    <input
+                      id="kit-name"
+                      class="field"
+                      bind:value={name}
+                      placeholder="Lion Knights' Castle"
+                      required
+                    />
+                  </div>
+                {/if}
+
+                <div class="mt-3 grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="label" for="kit-theme">Theme</label>
+                    <input
+                      id="kit-theme"
+                      class="field"
+                      bind:value={theme}
+                      placeholder="Icons"
+                      list="theme-suggestions"
+                    />
+                  </div>
+                  <div>
+                    <label class="label" for="kit-year">Release year</label>
+                    <input
+                      id="kit-year"
+                      class="field"
+                      type="number"
+                      min="1949"
+                      max="2100"
+                      bind:value={releaseYear}
+                      placeholder="2022"
+                    />
+                  </div>
+                </div>
+
+                <div class="mt-3 grid grid-cols-3 gap-3">
+                  <div>
+                    <label class="label" for="kit-pieces">Pieces</label>
+                    <input
+                      id="kit-pieces"
+                      class="field"
+                      type="number"
+                      min="0"
+                      bind:value={pieceCount}
+                      placeholder="4514"
+                    />
+                  </div>
+                  <div>
+                    <label class="label" for="kit-minifigs">Minifigs</label>
+                    <input
+                      id="kit-minifigs"
+                      class="field"
+                      type="number"
+                      min="0"
+                      bind:value={minifigCount}
+                      placeholder="22"
+                    />
+                  </div>
+                  <div>
+                    <label class="label" for="kit-retail">Retail (€)</label>
+                    <input
+                      id="kit-retail"
+                      class="field"
+                      inputmode="decimal"
+                      bind:value={retail}
+                      placeholder="399.99"
+                    />
+                  </div>
+                </div>
+
+                <div class="mt-3 border-t border-plate pt-3">
+                  <label class="label" for="kit-notes">Notes</label>
+                  <textarea id="kit-notes" class="field resize-none" rows="2" bind:value={notes}></textarea>
+                </div>
+              </section>
+            {/if}
 
             <!-- Optional, and only on create: editing stops at the kit's facts and
                  the kit page owns the copies. The three fields that matter at

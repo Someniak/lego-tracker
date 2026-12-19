@@ -150,15 +150,14 @@ current work sits under **Unreleased**.
   modal width. Step 1 has the two-step stepper, set number and one full-width
   primary **Fetch details** action. Enter in the set-number field triggers
   lookup (never a form submit, so no stray “A name is required” error). After a
-  catalog hit, step 2 condenses the fetched facts into a read-only summary
-  (Name, Theme · Year, Pieces/Minifigs/Retail stats) instead of grey form
-  fields; after **Enter details manually** it shows editable fields with a
-  manual-entry note. Step 2 also has a bordered **Add a copy now** checkbox
-  expanding copy fields inside its own panel, with Back/Change navigation.
-  Editing an existing kit stays directly editable. Notes and copy fields are
-  always editable. The catalog hit card is compact: a `4rem` thumbnail beside
-  set number/name with inline Found (saved), two muted metadata lines and
-  compact Use these details / Refresh actions.
+  catalog hit, step 2 reuses the exact same picture/text **CatalogResultCard**
+  frame without Use/Refresh (plus Notes and the optional Add a copy now panel);
+  after **Enter details manually** it shows editable fields with a manual-entry
+  note. Step 2's **Add a copy now** checkbox expands copy fields inside its own
+  panel, with Back/Change navigation. Editing an existing kit stays directly
+  editable. Notes and copy fields are always editable. The catalog hit card is
+  compact: a `4rem` thumbnail beside set number/name with inline Found (saved),
+  two muted metadata lines and, in step 1 only, compact action buttons.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
   `tabular-nums` instead of monospace, so euro values align in columns without
   clashing with labels; set numbers stay monospace as identifiers.
