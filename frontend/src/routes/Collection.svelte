@@ -335,9 +335,13 @@
                 <span class="price text-sm font-semibold text-night">
                   {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
                 </span>
-                {#if kit.owned_value_cents > 0}
-                  <ValueChangeBadge change={valueChange} />
-                {/if}
+                <!-- Reserve a fixed slot so Total value numbers still line up
+                     across rows whether or not a gain badge is present. -->
+                <span class="inline-flex w-14 shrink-0 justify-end">
+                  {#if kit.owned_value_cents > 0}
+                    <ValueChangeBadge change={valueChange} />
+                  {/if}
+                </span>
               </p>
               <p class="mt-0.5 text-xs text-steel">
                 Paid <span class="price text-night">{kit.paid_known ? euro(kit.spent_cents) : "—"}</span>
@@ -347,7 +351,7 @@
                 </span>
               </p>
               {#if kit.market_new_cents !== null || kit.market_used_cents !== null}
-                <p class="mt-0.5 text-[0.7rem] leading-snug text-steel">
+                <p class="mt-0.5 text-xs leading-snug text-steel">
                   Market New <span class="price text-night">{euro(kit.market_new_cents)}</span>
                   <span class="mx-0.5 text-plate" aria-hidden="true">·</span>
                   Used <span class="price text-night">{euro(kit.market_used_cents)}</span>
@@ -359,7 +363,7 @@
                   {/if}
                 </p>
               {:else}
-                <p class="mt-0.5 text-[0.7rem] text-steel">Market <span class="price">—</span></p>
+                <p class="mt-0.5 text-xs text-steel">Market <span class="price">—</span></p>
               {/if}
             </div>
           </a>

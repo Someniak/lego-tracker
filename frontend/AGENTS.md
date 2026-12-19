@@ -56,7 +56,9 @@ See `src/routes/KitDetail.svelte` for working examples.
   Total value, then Paid/Retail price, then Market New/Used/as-of, in that order.
   Keep Paid, Retail price and Total value separate values: unknown value and
   unknown Paid stay `—`, not €0. Total value carries the up/down arrow and
-  signed percent against Paid via `ownedValueChange` + `ValueChangeBadge`.
+  signed percent against Paid via `ownedValueChange` + `ValueChangeBadge`; keep
+  a fixed-width badge slot so values align across rows, and keep secondary lines
+  at the same text size for legibility.
 
 ## The catalog lookup
 
