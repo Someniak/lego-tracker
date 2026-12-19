@@ -136,6 +136,14 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
   local badge map exist because the source scan cannot see a runtime string; a
   composed class silently renders unstyled.
 
+## Dashboard visual language
+
+The Dashboard is one flat ledger sheet divided by hairline rules, not a grid of
+floating cards. Labels stay sentence case; brand red is for the title, actions
+and progress while green/red are reserved for gain/loss. Do not reintroduce
+uppercase eyebrow labels, coloured dot legends, nested rounded cards with
+shadows, or chip stacks — that mechanical template look reads as AI-generated.
+
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).

@@ -55,10 +55,10 @@
   );
 
   const GAIN_BADGE: Record<string, string> = {
-    up: "border-condSealed/30 bg-condSealed/10 text-condSealed",
-    down: "border-brick/30 bg-brick/10 text-brick",
-    flat: "border-plate bg-plate/40 text-steel",
-    none: "border-plate bg-plate/30 text-steel",
+    up: "text-condSealed",
+    down: "text-brick",
+    flat: "text-steel",
+    none: "text-steel",
   };
 
   function gainBadgeClass(gainCents: number): string {
@@ -154,11 +154,11 @@
   }
 </script>
 
-<section class="card mt-4" aria-labelledby="prices-title">
+<section class="px-5 py-5 sm:px-6" aria-labelledby="prices-title">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div class="min-w-0">
-      <h2 id="prices-title" class="text-lg font-semibold tracking-tight text-night">Current prices</h2>
-      <p class="mt-0.5 text-xs text-steel">
+      <h2 id="prices-title" class="text-base font-semibold text-night">Current prices</h2>
+      <p class="mt-0.5 text-sm text-steel">
         Sealed and opened worth today, against what you paid.
       </p>
     </div>
@@ -166,7 +166,7 @@
     <!-- The one control that spends requests for every set. -->
     {#if s && s.kits > 0}
       <button
-        class="btn-primary shrink-0"
+        class="btn-ghost shrink-0"
         disabled={scanningAll}
         onclick={rescanAll}
         title="Re-read the catalog for every set in the collection"
@@ -174,7 +174,7 @@
         {#if scanningAll}
           <svg
             viewBox="0 0 24 24"
-            class="h-5 w-5 animate-spin motion-reduce:animate-none"
+            class="h-4 w-4 animate-spin motion-reduce:animate-none"
             fill="none"
             stroke="currentColor"
             stroke-width="2.5"
@@ -184,7 +184,7 @@
             <path d="M21 12a9 9 0 0 0-9-9" stroke-linecap="round" />
           </svg>
         {:else}
-          <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
             <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
@@ -196,14 +196,14 @@
 
   {#if scanningAll}
     <div
-      class="mt-4 rounded-stud border-2 border-brick/30 bg-brick/5 p-4"
+      class="mt-4 border-l-2 border-brick bg-brick/5 px-4 py-3"
       role="status"
       aria-live="polite"
     >
       <div class="flex items-start gap-3">
         <svg
           viewBox="0 0 24 24"
-          class="mt-0.5 h-5 w-5 shrink-0 animate-spin text-brick motion-reduce:animate-none"
+          class="mt-0.5 h-4 w-4 shrink-0 animate-spin text-brick motion-reduce:animate-none"
           fill="none"
           stroke="currentColor"
           stroke-width="2.5"
@@ -225,7 +225,7 @@
           </div>
           <p class="mt-0.5 text-xs text-steel">{scanLabel}</p>
           <div
-            class="mt-2 h-2 overflow-hidden rounded-full bg-plate/70"
+            class="mt-2 h-1.5 overflow-hidden bg-plate"
             role="progressbar"
             aria-label="Price update progress"
             aria-valuemin="0"
@@ -251,7 +251,7 @@
       </div>
     </div>
   {:else if scanError}
-    <div class="mt-4 rounded-stud border-2 border-brick/30 bg-brick/8 px-3 py-2" role="alert">
+    <div class="mt-4 border-l-2 border-brick bg-brick/5 px-4 py-3" role="alert">
       <p class="text-sm font-semibold text-brick">{scanError}</p>
       {#if s && s.kits > 0}
         <button class="btn-ghost mt-2 min-h-[36px] px-3 py-1 text-xs" onclick={rescanAll}>
@@ -261,18 +261,18 @@
     </div>
   {:else if report}
     <div
-      class="mt-4 flex items-start gap-3 rounded-stud border-2 px-3 py-2 {report.failed.length === 0 && report.refused.length === 0
-        ? 'border-condSealed/35 bg-condSealed/8'
-        : 'border-brick/30 bg-brick/8'}"
+      class="mt-4 flex items-start gap-3 border-l-2 px-4 py-3 {report.failed.length === 0 && report.refused.length === 0
+        ? 'border-condSealed bg-condSealed/5'
+        : 'border-brick bg-brick/5'}"
       role="status"
     >
       {#if report.failed.length === 0 && report.refused.length === 0}
-        <svg viewBox="0 0 24 24" class="mt-0.5 h-5 w-5 shrink-0 text-condSealed" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0 text-condSealed" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="m8 12 2.5 2.5L16 9" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       {:else}
-        <svg viewBox="0 0 24 24" class="mt-0.5 h-5 w-5 shrink-0 text-brick" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0 text-brick" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
           <path d="M12 4 3 20h18L12 4Z" stroke-linejoin="round" />
           <path d="M12 10v4M12 17h.01" stroke-linecap="round" />
         </svg>
@@ -304,13 +304,10 @@
   {/if}
 
   {#if s}
-    <div class="mt-4 grid divide-y divide-plate overflow-hidden rounded-stud border border-plate sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-      <div class="p-4">
-        <div class="flex items-center gap-2">
-          <span class="h-2.5 w-2.5 rounded-full bg-condSealed" aria-hidden="true"></span>
-          <p class="section-title">Sealed today</p>
-        </div>
-        <p class="price mt-2 text-2xl leading-none font-bold tabular-nums text-night">
+    <div class="mt-5 grid gap-5 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-plate">
+      <div class="sm:pr-5">
+        <p class="text-sm font-medium text-steel">Sealed today</p>
+        <p class="price mt-1 text-2xl leading-none font-semibold tabular-nums text-night">
           {euro(sealedValue)}
         </p>
         <p class="mt-1.5 text-xs text-steel">
@@ -320,13 +317,11 @@
             No sealed sets owned
           {/if}
         </p>
-        <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div class="mt-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-xs">
           {#if sealedBoxes === 0}
-            <span class="text-xs text-steel">Nothing to compare yet</span>
+            <span class="text-steel">Nothing to compare yet</span>
           {:else if sealedGain !== null}
-            <span
-              class="inline-flex items-center gap-1 rounded-stud border px-2 py-0.5 text-xs font-semibold {gainBadgeClass(sealedGain)}"
-            >
+            <span class="inline-flex items-center gap-1 font-semibold {gainBadgeClass(sealedGain)}">
               {#if deltaTone(sealedGain) === "up" || deltaTone(sealedGain) === "down"}
                 <svg
                   viewBox="0 0 24 24"
@@ -342,20 +337,17 @@
               {gainLine(sealedGain, sealedGainPct)}
             </span>
           {:else}
-            <span class="text-xs text-steel">Paid not recorded</span>
+            <span class="text-steel">Paid not recorded</span>
           {/if}
-          <span class="price text-[0.65rem] text-steel">
-            Paid {sealedPaidKnown ? euro(sealedPaid) : "—"}
+          <span class="text-steel">
+            Paid <span class="price text-night">{sealedPaidKnown ? euro(sealedPaid) : "—"}</span>
           </span>
         </div>
       </div>
 
-      <div class="p-4">
-        <div class="flex items-center gap-2">
-          <span class="h-2.5 w-2.5 rounded-full bg-condComplete" aria-hidden="true"></span>
-          <p class="section-title">Opened today</p>
-        </div>
-        <p class="price mt-2 text-2xl leading-none font-bold tabular-nums text-night">
+      <div class="sm:px-5">
+        <p class="text-sm font-medium text-steel">Opened today</p>
+        <p class="price mt-1 text-2xl leading-none font-semibold tabular-nums text-night">
           {euro(openedValue)}
         </p>
         <p class="mt-1.5 text-xs text-steel">
@@ -365,13 +357,11 @@
             No opened sets owned
           {/if}
         </p>
-        <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div class="mt-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-xs">
           {#if openedBoxes === 0}
-            <span class="text-xs text-steel">Nothing to compare yet</span>
+            <span class="text-steel">Nothing to compare yet</span>
           {:else if openedGain !== null}
-            <span
-              class="inline-flex items-center gap-1 rounded-stud border px-2 py-0.5 text-xs font-semibold {gainBadgeClass(openedGain)}"
-            >
+            <span class="inline-flex items-center gap-1 font-semibold {gainBadgeClass(openedGain)}">
               {#if deltaTone(openedGain) === "up" || deltaTone(openedGain) === "down"}
                 <svg
                   viewBox="0 0 24 24"
@@ -387,20 +377,17 @@
               {gainLine(openedGain, openedGainPct)}
             </span>
           {:else}
-            <span class="text-xs text-steel">Paid not recorded</span>
+            <span class="text-steel">Paid not recorded</span>
           {/if}
-          <span class="price text-[0.65rem] text-steel">
-            Paid {openedPaidKnown ? euro(openedPaid) : "—"}
+          <span class="text-steel">
+            Paid <span class="price text-night">{openedPaidKnown ? euro(openedPaid) : "—"}</span>
           </span>
         </div>
       </div>
 
-      <div class="bg-stud/50 p-4">
-        <div class="flex items-center gap-2">
-          <span class="h-2.5 w-2.5 rounded-full bg-brick" aria-hidden="true"></span>
-          <p class="section-title">Sealed + opened</p>
-        </div>
-        <p class="price mt-2 text-2xl leading-none font-bold tabular-nums text-night">
+      <div class="sm:pl-5">
+        <p class="text-sm font-medium text-steel">Sealed + opened</p>
+        <p class="price mt-1 text-2xl leading-none font-semibold tabular-nums text-night">
           {euro(combinedValue)}
         </p>
         <p class="mt-1.5 text-xs text-steel">
@@ -410,13 +397,11 @@
             No sets owned yet
           {/if}
         </p>
-        <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div class="mt-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-xs">
           {#if s.copies === 0}
-            <span class="text-xs text-steel">Nothing to compare yet</span>
+            <span class="text-steel">Nothing to compare yet</span>
           {:else if combinedGain !== null}
-            <span
-              class="inline-flex items-center gap-1 rounded-stud border px-2 py-0.5 text-xs font-semibold {gainBadgeClass(combinedGain)}"
-            >
+            <span class="inline-flex items-center gap-1 font-semibold {gainBadgeClass(combinedGain)}">
               {#if deltaTone(combinedGain) === "up" || deltaTone(combinedGain) === "down"}
                 <svg
                   viewBox="0 0 24 24"
@@ -432,17 +417,17 @@
               {gainLine(combinedGain, combinedGainPct)}
             </span>
           {:else}
-            <span class="text-xs text-steel">Paid not recorded</span>
+            <span class="text-steel">Paid not recorded</span>
           {/if}
-          <span class="price text-[0.65rem] text-steel">
-            Paid {combinedPaidKnown ? euro(combinedPaid) : "—"}
+          <span class="text-steel">
+            Paid <span class="price text-night">{combinedPaidKnown ? euro(combinedPaid) : "—"}</span>
           </span>
         </div>
       </div>
     </div>
 
-    <div class="mt-3 flex flex-col gap-1.5 border-t border-plate pt-3 text-[0.65rem] text-steel sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-      <p class="max-w-xl">
+    <div class="mt-5 flex flex-col gap-2 border-t border-plate pt-3 text-xs text-steel sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+      <p class="max-w-2xl">
         Valued from the latest market estimate, else retail. Paid is your recorded purchase price,
         else retail price. These totals match Collection worth and Spent on kits above.
       </p>
@@ -455,26 +440,13 @@
             <button class="btn-ghost min-h-[36px] px-3 py-1 text-xs" onclick={load}>Try again</button>
           </div>
         {:else if rescanTargets.length > 0 && !scanningAll}
-          <p class="flex items-start gap-1.5 sm:justify-end">
-            <svg
-              viewBox="0 0 24 24"
-              class="mt-0.5 h-3.5 w-3.5 shrink-0 text-brick"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              aria-hidden="true"
-            >
-              <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
-              <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>
-              <span class="font-semibold text-night">
-                {count(rescanTargets.length)}
-                {rescanTargets.length === 1 ? "set needs" : "sets need"} a fresh quote
-              </span>
-              — <span class="font-semibold text-night">Update prices</span> refreshes
-              {rescanTargets.length === 1 ? "it" : "them"}.
+          <p>
+            <span class="font-semibold text-night">
+              {count(rescanTargets.length)}
+              {rescanTargets.length === 1 ? "set needs" : "sets need"} a fresh quote
             </span>
+            — <span class="font-semibold text-night">Update prices</span> refreshes
+            {rescanTargets.length === 1 ? "it" : "them"}.
           </p>
         {/if}
       </div>
