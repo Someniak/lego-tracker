@@ -56,10 +56,11 @@ See `src/routes/KitDetail.svelte` for working examples.
   Total value, then Paid/Retail price, then Market New/Used/as-of, in that order.
   Keep Paid, Retail price and Total value separate values: unknown value and
   unknown Paid stay `—`, not €0. Total value carries the up/down arrow and
-  signed percent against Paid via `ownedValueChange` + `ValueChangeBadge`; keep
-  a fixed-width badge slot so values align across rows, keep the badge left
-  aligned inside that slot, and keep the market line on one compact line with
-  its date group unbreakable.
+  signed percent against Paid via `ownedValueChange` + `ValueChangeBadge`. Keep
+  the Prices cell to two lines at most: total value + gain with Paid/Retail
+  price on the first line, Market New/Used/as-of on the second, with the date
+  group unbreakable. The field set is wide enough (`24rem`) that the primary
+  line does not wrap.
 
 ## The catalog lookup
 

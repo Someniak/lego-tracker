@@ -151,10 +151,10 @@ current work sits under **Unreleased**.
   Market New/Used/date are grouped in a single Prices cell led by Total value,
   replacing the four sparse columns that each often showed only a dash. A
   coloured up/down arrow and signed percentage sit beside Total value when Paid
-  is known, so the comparison is never colour-only. Total value numbers share a
-  fixed gain-badge slot so they align across rows, the badge sits tight against
-  the amount, and the market line stays compact with an unbreakable date group.
-  “RRP” labels across the UI now say “Retail price”.
+  is known, so the comparison is never colour-only. The Prices cell compacts to
+  two lines: total value/gain with Paid and Retail price, then Market
+  New/Used/date with an unbreakable date group. “RRP” labels across the UI now
+  say “Retail price”.
 - **Set counts read as sets, not boxes** — Dashboard and Collection now lead with
   the number of sets owned (including duplicates) and name distinct set numbers
   separately; the price pane captions use “sealed sets” and “opened sets”. The

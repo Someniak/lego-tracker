@@ -287,7 +287,7 @@
        metrics wrap into a compact grid; from xl it becomes a table-like row. -->
   <div class="mt-5 overflow-hidden rounded-stud border-2 border-plate bg-white shadow-crisp">
     <div
-      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_19rem]"
+      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_24rem]"
     >
       <span class="section-title">Set</span>
       <span class="section-title">Condition</span>
@@ -302,7 +302,7 @@
             href="/kit/{kit.id}"
             use:link
             class="grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-stud/60
-                   xl:grid-cols-[minmax(0,1fr)_10rem_19rem] xl:items-center xl:gap-3"
+                   xl:grid-cols-[minmax(0,1fr)_10rem_24rem] xl:items-center xl:gap-3"
           >
             <div class="col-span-full flex min-w-0 items-start gap-3 xl:col-span-1 xl:items-center">
               <SetThumb setNumber={kit.set_number} name={kit.name} size="row" alt={false} />
@@ -330,24 +330,22 @@
 
             <div class="min-w-0 xl:text-right">
               <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Prices</p>
-              <p class="flex flex-wrap items-baseline gap-x-1.5 xl:justify-end">
-                <span class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Total value</span>
-                <span class="price text-sm font-semibold text-night">
-                  {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
-                </span>
-                <!-- Reserve a fixed slot so Total value numbers still line up
-                     across rows whether or not a gain badge is present. -->
-                <span class="inline-flex w-14 shrink-0">
+              <p class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 xl:justify-end">
+                <span class="inline-flex flex-wrap items-baseline gap-x-1.5">
+                  <span class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Total value</span>
+                  <span class="price text-sm font-semibold text-night">
+                    {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
+                  </span>
                   {#if kit.owned_value_cents > 0}
                     <ValueChangeBadge change={valueChange} />
                   {/if}
                 </span>
-              </p>
-              <p class="mt-0.5 text-xs text-steel">
-                Paid <span class="price text-night">{kit.paid_known ? euro(kit.spent_cents) : "—"}</span>
-                <span class="mx-1 text-plate" aria-hidden="true">·</span>
-                Retail price <span class="price text-night">
-                  {kit.retail_price_cents > 0 ? euro(kit.retail_price_cents) : "—"}
+                <span class="text-xs text-steel">
+                  Paid <span class="price text-night">{kit.paid_known ? euro(kit.spent_cents) : "—"}</span>
+                  <span class="mx-1 text-plate" aria-hidden="true">·</span>
+                  Retail price <span class="price text-night">
+                    {kit.retail_price_cents > 0 ? euro(kit.retail_price_cents) : "—"}
+                  </span>
                 </span>
               </p>
               {#if kit.market_new_cents !== null || kit.market_used_cents !== null}
