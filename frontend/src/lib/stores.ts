@@ -53,6 +53,29 @@ export async function logout(): Promise<void> {
   }
 }
 
+/** ------------------------------------------------------------------ lightbox
+ *
+ * Any set picture can expand into the shared full-screen viewer. The trigger
+ * passes itself so closing restores keyboard focus.
+ */
+export type LightboxImage = {
+  src: string;
+  alt: string;
+  returnTo: HTMLElement | null;
+};
+
+export const lightbox = writable<LightboxImage | null>(null);
+
+export function showImage(src: string, alt: string, returnTo: HTMLElement | null = null): void {
+  lightbox.set({
+    src,
+    alt,
+    returnTo:
+      returnTo ??
+      (typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null),
+  });
+}
+
 // ------------------------------------------------------------------ toast
 
 export const toast = writable<{ kind: "ok" | "err"; msg: string } | null>(null);

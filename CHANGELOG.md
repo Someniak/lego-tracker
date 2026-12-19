@@ -52,7 +52,9 @@ current work sits under **Unreleased**.
   normalised (`10305` → `10305-1`) so CDN requests and cache keys agree.
 - **Box pictures on the collection and kit pages** — the collection grid and
   kit detail page show the cached set image; a missing render falls back to a
-  brick glyph rather than a broken image or a repeated request.
+  brick glyph rather than a broken image or a repeated request. Click any set
+  picture to expand it full-screen; click the image or backdrop, press Escape,
+  or use the close button to dismiss it with focus returned to the thumbnail.
 - **Collection list view** — the Collection screen toggles between the picture
   grid and a dense, remembered list showing set number, name, theme, year,
   minifigs, pieces owned/set, condition, RRP, paid, worth, notes and the latest

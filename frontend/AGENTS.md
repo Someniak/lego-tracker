@@ -142,6 +142,10 @@ collection grid/list and the kit page. Two rules:
 - **A missing picture is normal.** Many old, promo or obscure sets have no
   render, so a miss falls back to a brick glyph and is remembered, rather than
   showing a broken-image icon or re-requesting on every render.
+- **Pictures expand full-screen.** `SetThumb` is a keyboard-accessible trigger
+  (Enter/Space) that puts the same-origin image into the shared
+  `ImageLightbox`, mounted once by `App.svelte`. Clicking the enlarged image or
+  the backdrop closes it, as does Escape; closing restores focus to the thumb.
 
 ## The price tool
 

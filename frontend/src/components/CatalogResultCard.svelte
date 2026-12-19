@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { encodeSetNumber } from "../lib/api";
   import { euro } from "../lib/format";
   import type { CatalogSet } from "../lib/types";
+  import SetThumb from "./SetThumb.svelte";
 
   // The compact catalog match frame shared by the lookup result in step 1 and
   // the read-only summary in step 2. Actions are optional so step 2 can reuse
@@ -20,9 +20,6 @@
     busy?: boolean;
   } = $props();
 
-  const imageSrc = $derived(
-    `/api/catalog/image/set/${encodeSetNumber(result.kit.set_number)}`,
-  );
   const foundLabel = $derived(
     result.retail_is_estimate
       ? "The catalog's price for this set is an aftermarket estimate."
@@ -33,12 +30,7 @@
 <div class="rounded-stud border-2 border-condSealed/35 bg-white p-2.5">
   <div class="flex items-start gap-2.5">
     <!-- The picture is still the fastest recognition cue, just a compact thumb. -->
-    <img
-      src={imageSrc}
-      alt={result.kit.name}
-      class="h-16 w-16 shrink-0 rounded-stud border border-plate bg-stud/40 object-contain"
-      loading="lazy"
-    />
+    <SetThumb setNumber={result.kit.set_number} name={result.kit.name} size="compact" />
     <div class="min-w-0 flex-1">
       <p class="text-sm leading-snug font-semibold text-night">
         {result.kit.set_number} · {result.kit.name}

@@ -87,7 +87,9 @@ catalog — **no account or API key required**:
 
 Everything it learns is cached in your own database **permanently**, including the
 image bytes. So a set you have looked up once opens instantly forever, works with
-no internet, and never asks a third party for that picture again.
+no internet, and never asks a third party for that picture again. Click any set
+picture to expand it full-screen; click the image or backdrop, press Escape, or
+use the close button to dismiss it.
 
 What it deliberately does not do:
 

@@ -176,6 +176,9 @@ permanent cache row, so anonymous callers must not be able to grow it. Pixels
 are cached and served only for raster MIME types (SVG is rejected), responses
 carry `X-Content-Type-Options: nosniff`, and a missing-image 404 carries
 `Cache-Control` so a known miss is not re-requested on every page load.
+`SetThumb` makes every loaded picture a keyboard-focusable trigger for the
+app-wide `ImageLightbox`; the full-screen viewer closes on clicking the image
+or backdrop, on Escape, or via its close button, and returns focus to the thumb.
 
 ## Prices
 

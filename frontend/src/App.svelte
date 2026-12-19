@@ -4,6 +4,7 @@
   import { bootLoaded, loadMe, loading, me, refresh, sessionExpired } from "./lib/stores";
   import Nav from "./components/Nav.svelte";
   import Toast from "./components/Toast.svelte";
+  import ImageLightbox from "./components/ImageLightbox.svelte";
   import LoginScreen from "./components/LoginScreen.svelte";
 
   import Collection from "./routes/Collection.svelte";
@@ -74,4 +75,5 @@
   {/if}
 {/if}
 
+<ImageLightbox />
 <Toast />

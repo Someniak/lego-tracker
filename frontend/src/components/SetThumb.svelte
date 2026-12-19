@@ -1,5 +1,6 @@
 <script lang="ts">
   import { setImagePath } from "../lib/api";
+  import { showImage } from "../lib/stores";
 
   // A set's box picture, served from our own origin (the backend stores the
   // bytes, so this never hotlinks a CDN and works offline).
@@ -19,8 +20,9 @@
     setNumber: string;
     name?: string;
     /** `card` fills its container (collection grid); `thumb` is a fixed square;
-     * `row` is the compact square a list line uses. */
-    size?: "card" | "thumb" | "row";
+     * `row` is the compact square a list line uses; `compact` is a 4rem row
+     * thumbnail for lookup cards. */
+    size?: "card" | "thumb" | "row" | "compact";
     alt?: boolean;
   } = $props();
 
@@ -35,19 +37,49 @@
   });
 
   const box = $derived(
-    size === "card" ? "aspect-[4/3] w-full" : size === "row" ? "h-10 w-10 shrink-0" : "h-20 w-20 shrink-0",
+    size === "card"
+      ? "aspect-[4/3] w-full"
+      : size === "row"
+        ? "h-10 w-10 shrink-0"
+        : size === "compact"
+          ? "h-16 w-16 shrink-0"
+          : "h-20 w-20 shrink-0",
   );
+
+  function expand(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    showImage(src, name || setNumber, event.currentTarget as HTMLElement);
+  }
+
+  function onImageKey(event: KeyboardEvent): void {
+    if (event.key === "Enter" || event.key === " ") {
+      expand(event);
+    }
+  }
 </script>
 
 {#if src && !failed}
-  <img
-    {src}
-    alt={alt ? name : ""}
-    class="{box} rounded-stud border border-plate bg-white object-contain"
-    loading="lazy"
-    decoding="async"
-    onerror={() => (failed = true)}
-  />
+  <span
+    role="button"
+    tabindex="0"
+    aria-label={`Expand image of ${name || setNumber}`}
+    aria-haspopup="dialog"
+    title="Expand image"
+    class="{box} block cursor-zoom-in rounded-stud border border-plate bg-white transition hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brick"
+    onclick={expand}
+    onkeydown={onImageKey}
+  >
+    <img
+      {src}
+      alt={alt ? name : ""}
+      class="h-full w-full rounded-stud object-contain"
+      loading="lazy"
+      decoding="async"
+      draggable="false"
+      onerror={() => (failed = true)}
+    />
+  </span>
 {:else}
   <span
     class="{box} flex items-center justify-center rounded-stud border border-plate bg-stud/60 text-plate"
