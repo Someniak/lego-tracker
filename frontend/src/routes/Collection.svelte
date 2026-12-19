@@ -280,14 +280,11 @@
        metrics wrap into a compact grid; from xl it becomes a table-like row. -->
   <div class="mt-5 overflow-hidden rounded-stud border-2 border-plate bg-white shadow-crisp">
     <div
-      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_5.5rem_5.5rem_6rem_8rem]"
+      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_18rem]"
     >
       <span class="section-title">Set</span>
       <span class="section-title">Condition</span>
-      <span class="section-title text-right">RRP</span>
-      <span class="section-title text-right">Paid</span>
-      <span class="section-title text-right">Worth</span>
-      <span class="section-title text-right">Market</span>
+      <span class="section-title text-right">Prices</span>
     </div>
 
     <ul class="divide-y divide-plate">
@@ -296,8 +293,8 @@
           <a
             href="/kit/{kit.id}"
             use:link
-            class="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 transition-colors hover:bg-stud/60
-                   xl:grid-cols-[minmax(0,1fr)_10rem_5.5rem_5.5rem_6rem_8rem] xl:items-center xl:gap-3"
+            class="grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-stud/60
+                   xl:grid-cols-[minmax(0,1fr)_10rem_18rem] xl:items-center xl:gap-3"
           >
             <div class="col-span-full flex min-w-0 items-start gap-3 xl:col-span-1 xl:items-center">
               <SetThumb setNumber={kit.set_number} name={kit.name} size="row" alt={false} />
@@ -323,41 +320,35 @@
               <ConditionTags conditions={kit.conditions} ownedCount={kit.owned_count} />
             </div>
 
-            <div class="min-w-0">
-              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">RRP</p>
-              <p class="price text-sm text-night xl:text-right">
-                {kit.retail_price_cents > 0 ? euro(kit.retail_price_cents) : "—"}
+            <div class="min-w-0 xl:text-right">
+              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Prices</p>
+              <p class="flex flex-wrap items-baseline gap-x-1.5 xl:justify-end">
+                <span class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Worth</span>
+                <span class="price text-sm font-semibold text-night">
+                  {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
+                </span>
               </p>
-            </div>
-
-            <div class="min-w-0">
-              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Paid</p>
-              <p class="price text-sm text-night xl:text-right">
-                {kit.paid_known ? euro(kit.spent_cents) : "—"}
+              <p class="mt-0.5 text-xs text-steel">
+                Paid <span class="price text-night">{kit.paid_known ? euro(kit.spent_cents) : "—"}</span>
+                <span class="mx-1 text-plate" aria-hidden="true">·</span>
+                RRP <span class="price text-night">
+                  {kit.retail_price_cents > 0 ? euro(kit.retail_price_cents) : "—"}
+                </span>
               </p>
-            </div>
-
-            <div class="min-w-0">
-              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Worth</p>
-              <p class="price text-sm font-semibold text-night xl:text-right">
-                {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
-              </p>
-            </div>
-
-            <div class="col-span-2 min-w-0 xl:col-span-1">
-              <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Market</p>
               {#if kit.market_new_cents !== null || kit.market_used_cents !== null}
-                <p class="price text-xs font-semibold text-night xl:text-right">
-                  New {euro(kit.market_new_cents)}
+                <p class="mt-0.5 text-[0.7rem] leading-snug text-steel">
+                  Market New <span class="price text-night">{euro(kit.market_new_cents)}</span>
+                  <span class="mx-0.5 text-plate" aria-hidden="true">·</span>
+                  Used <span class="price text-night">{euro(kit.market_used_cents)}</span>
+                  {#if kit.market_fetched_at}
+                    <span class="mx-0.5 text-plate" aria-hidden="true">·</span>
+                    <span class="whitespace-nowrap">
+                      {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " · stale" : ""}
+                    </span>
+                  {/if}
                 </p>
-                <p class="price text-xs text-steel xl:text-right">Used {euro(kit.market_used_cents)}</p>
-                {#if kit.market_fetched_at}
-                  <p class="text-[0.65rem] text-steel xl:text-right">
-                    {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " · stale" : ""}
-                  </p>
-                {/if}
               {:else}
-                <p class="price text-sm text-night xl:text-right">—</p>
+                <p class="mt-0.5 text-[0.7rem] text-steel">Market <span class="price">—</span></p>
               {/if}
             </div>
           </a>

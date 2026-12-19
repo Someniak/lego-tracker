@@ -52,6 +52,9 @@ See `src/routes/KitDetail.svelte` for working examples.
   `kit.conditions` carries every owned condition with its own box count; render
   them through `ConditionTags.svelte`. Every tag carries `×N`, and the list view
   reads quantity and condition together instead of duplicating an Owned column.
+- **The Collection list has one Prices cell, not four money columns.** Lead with
+  Worth, then Paid/RRP, then Market New/Used/as-of, in that order. Keep Paid,
+  RRP and Worth separate values: unknown Worth and unknown Paid stay `—`, not €0.
 
 ## The catalog lookup
 

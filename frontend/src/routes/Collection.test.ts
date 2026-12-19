@@ -92,6 +92,12 @@ describe("collection list view", () => {
     expect(flat).not.toContain("2 sets");
     expect(flat).toContain("Sealed ×1");
     expect(flat).toContain("Built ×1");
+    expect(flat).toContain("Worth €500.00");
+    expect(flat).toContain("Paid €300.00");
+    expect(flat).toContain("RRP €399.99");
+    expect(flat).toContain("Market New €500.00");
+    expect(flat).toContain("Used €450.00");
+    expect(flat).toContain("1 Dec 2026");
     expect(text).toContain("€399.99");
     expect(text).toContain("€300.00");
     expect(text).toContain("€500.00");
