@@ -40,19 +40,9 @@
       loading="lazy"
     />
     <div class="min-w-0 flex-1">
-      <div class="flex flex-wrap items-baseline gap-x-1.5">
-        <p class="text-sm leading-snug font-semibold text-night">
-          {result.kit.set_number} · {result.kit.name}
-        </p>
-        <span class="text-[0.65rem] font-semibold tracking-wide text-condSealed uppercase">
-          Found
-          {#if result.from_cache}
-            <!-- Say so plainly: it explains why it was instant, and that no
-                 request was spent. -->
-            <span class="font-normal normal-case text-steel">(saved)</span>
-          {/if}
-        </span>
-      </div>
+      <p class="text-sm leading-snug font-semibold text-night">
+        {result.kit.set_number} · {result.kit.name}
+      </p>
       <p class="mt-0.5 text-xs leading-snug text-steel">
         {result.suggested_theme}{result.kit.release_year ? ` · ${result.kit.release_year}` : ""}
         {#if result.piece_count}· {result.piece_count.toLocaleString()} pieces{/if}

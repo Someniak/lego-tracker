@@ -150,16 +150,20 @@ and **never overwrites the retail price or notes you typed** — those are money
 actually spent. The catalog's RRP is offered only into an empty price field.
 While the catalog is available the kit form keeps those catalog-fact fields
 read-only; they unlock for manual entry only when Fetch details recovers no set
-facts (or the catalog is unavailable). Notes and copy fields stay editable.
+facts (or the catalog is unavailable). Notes, paid, purchase date, storage and
+copy notes stay editable; Worth now is filled automatically by catalog/price
+scans rather than typed in copy forms.
 
 The catalog's New and Used snapshots are kept as the kit's latest market data,
 with the stored `fetched_at`. An explicit price rescan writes the same snapshot
 shape (sealed mean / opened mean); whichever cache has the later `fetched_at`
-wins. A copy's **Worth now** resolves in one order: its manual appraisal, else
-the latest market snapshot for its condition (sealed → New, opened → Used), else
-the kit's retail price, else unknown (`null`, shown as `—`) — never a fabricated
-€0.00. The copy row reports where that value came from and whether the market
-snapshot is stale. Paid is always manual.
+wins. A copy's **Worth now** resolves in one order: an existing manual appraisal
+when set through the API, else the latest market snapshot for its condition
+(sealed → New, opened → Used), else the kit's retail price, else unknown (`null`,
+shown as `—`) — never a fabricated €0.00. The copy row reports where that value
+came from and whether the market snapshot is stale. Paid is always manual. The
+Copy and Add-kit copy forms no longer expose a Worth now input; they submit
+`value_cents: null`, leaving worth to be filled later by catalog/price scans.
 
 Kit reads keep the preferred `condition` for exports and add `conditions`: one
 bucket per owned condition with its live quantity, so Collection cards render

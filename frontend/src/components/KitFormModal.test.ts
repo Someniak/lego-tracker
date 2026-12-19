@@ -210,5 +210,9 @@ describe("KitFormModal lookup-first wizard", () => {
     addCopy!.click();
     flushSync();
     expect(target.querySelector("#kit-copy-qty")).not.toBeNull();
+    button("More copy details").click();
+    flushSync();
+    expect(target.querySelector("#kit-copy-worth")).toBeNull();
+    expect(target.querySelector("#kit-copy-date")).not.toBeNull();
   });
 });

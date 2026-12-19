@@ -160,9 +160,14 @@ current work sits under **Unreleased**.
   section keeps only the checkbox label, field labels and placeholders — no
   subtitle paragraph or permanent paid/worth explainer. Editing an existing
   kit stays directly editable. Notes and copy fields are always editable. The
-  catalog hit card is compact: a `4rem` thumbnail beside set number/name with
-  inline Found (saved), two muted metadata lines and, in step 1 only, compact
-  action buttons.
+  catalog hit card is compact: a `4rem` thumbnail beside set number/name and two
+  muted metadata lines, with compact action buttons in step 1 only — no
+  Found/(saved) status label.
+- **Copy forms no longer ask for Worth now** — removed the Worth now input from
+  both the add-kit copy section and the Add/Edit copy dialog; saves send
+  `value_cents: null`. Worth now is filled later from the catalog/price-scan
+  market snapshot (else retail), and the **Found (saved)** label was also removed
+  from the catalog match frame.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
   `tabular-nums` instead of monospace, so euro values align in columns without
   clashing with labels; set numbers stay monospace as identifiers.

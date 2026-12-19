@@ -64,7 +64,7 @@ These rules are the whole app. They are implemented once, in
 | -------------------------- | ------------------------------------------------------------------------------------------- |
 | **Live copy**        | Not deleted and not sold. Only live copies count.                                           |
 | **Pieces**           | `Σ (copy quantity × set piece count)`                                                |
-| **A copy's value**   | What you appraised it at; otherwise the latest collected market estimate for its condition; otherwise the set's retail price — times quantity. Unknown stays `—`, not €0.00. |
+| **A copy's value**   | The latest collected market estimate for its condition (catalog lookup or price scan); otherwise the set's retail price — times quantity. Existing API/manual appraisals still take precedence. Unknown stays `—`, not €0.00. |
 | **Paid**             | The copy's recorded purchase price (including an explicit `0`); if left blank, the set's RRP/retail price — times quantity. Unknown stays `—` when neither exists. |
 | **Collection worth** | Live kit copies                                                                      |
 
@@ -91,11 +91,11 @@ no internet, and never asks a third party for that picture again.
 
 What it deliberately does not do:
 
-- **It never touches money you entered.** Your retail price, appraised value and
-  notes are yours; the catalog's RRP only fills an empty price field. Its New and
-  Used market figures become the **Worth now** fallback for sealed and opened
-  copies until you override them, and the newest collected snapshot — catalog or
-  price rescan — wins.
+- **It never touches money you entered.** Your retail price and notes are yours;
+  the catalog's RRP only fills an empty price field. Its New and Used market
+  figures become the copy's **Worth now** automatically for sealed and opened
+  boxes, and the newest collected snapshot — catalog or price rescan — wins.
+  Copy forms do not ask for Worth now.
 - **It never blocks you.** If the catalog is down, rate-limiting or has no
   record of the set, Fetch details recovers nothing and unlocks the set-fact
   fields so the form still works by hand.
@@ -118,7 +118,7 @@ semicolons, spaces or newlines, whatever the list arrives in:
    condition you pick. No purchase price is recorded, so Paid defaults to the
    set's RRP until you enter what you paid; the copy's worth uses the latest
    collected market estimate for that condition (else the set's retail price)
-   until you appraise it.
+   until a lookup or price scan refreshes it.
 
 Every row says what happened to it — **Added**, **Already yours**, **Not in the
 catalog**, or a failure with its own **Retry**. Repeats, numbers you already own
@@ -132,8 +132,8 @@ The **Dashboard** includes a **Current prices** panel that answers "what would
 this collection fetch today?". Its columns are built from the same totals as
 **Collection worth** and **Spent on kits**, so the numbers always reconcile:
 **sealed today** (unopened boxes) and **opened today** (used, complete boxes).
-Each box counts at its appraised value, else its latest collected market
-estimate for its condition, else the set's retail price. Each column shows the
+Each box counts at its latest collected market estimate for its condition,
+else the set's retail price. Each column shows the
 boxes it covers, **Paid** (recorded purchase price, else the set's RRP), and the
 signed gain and percentage against Paid. Adding the two columns gives Collection
 worth, and their gains add up to Collection worth minus Spent on kits; the

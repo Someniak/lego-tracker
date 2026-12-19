@@ -5,8 +5,9 @@
   import { centsToInput, parseEuroToCents, shortDate } from "../lib/format";
   import { CONDITIONS, type Condition, type Copy, type CopyInput, type Kit } from "../lib/types";
 
-  // Add or edit one physical box. This is where money is recorded: what you paid,
-  // what it is worth now, and — for a duplicate — how many identical ones you have.
+  // Add or edit one physical box. This is where the purchase facts are recorded:
+  // what you paid and — for a duplicate — how many identical ones you have. Its
+  // value comes from the collected market snapshot / price scan.
   let {
     open = false,
     kit,
@@ -23,7 +24,6 @@
   let condition = $state<Condition>("complete");
   let quantity = $state("1");
   let paid = $state("");
-  let value = $state("");
   let purchased = $state("");
   let location = $state("");
   let notes = $state("");
@@ -31,14 +31,6 @@
   let busy = $state(false);
 
   const editing = $derived(!!copy);
-
-  // What a blank "Worth now" will resolve to: the latest collected market
-  // estimate for this condition, else the set's retail price.
-  const fallbackValue = $derived(
-    condition === "sealed"
-      ? (kit?.market_new_cents ?? kit?.retail_price_cents ?? null)
-      : (kit?.market_used_cents ?? kit?.retail_price_cents ?? null),
-  );
 
   const CONDITION_HINTS: Record<Condition, string> = {
     sealed: "Never opened, in the box.",
@@ -54,7 +46,6 @@
       condition = copy.condition;
       quantity = String(copy.quantity);
       paid = copy.purchase_price_recorded ? centsToInput(copy.purchase_price_cents) : "";
-      value = copy.value_cents === null ? "" : centsToInput(copy.value_cents);
       purchased = copy.purchase_date ?? "";
       location = copy.storage_location;
       notes = copy.notes;
@@ -62,7 +53,6 @@
       condition = "complete";
       quantity = "1";
       paid = "";
-      value = "";
       purchased = "";
       location = "";
       notes = "";
@@ -85,21 +75,14 @@
       error = "That purchase price is not a valid amount.";
       return;
     }
-    // An empty "worth" field means "not appraised yet", which is different from
-    // zero: the backend falls back to the latest market estimate for the
-    // condition, else the set's retail price. Sending 0 would claim it is worthless.
-    const valueCents = value.trim() === "" ? null : parseEuroToCents(value);
-    if (value.trim() !== "" && valueCents === null) {
-      error = "That current value is not a valid amount.";
-      return;
-    }
-
     const payload: CopyInput = {
       condition,
       quantity: Math.max(1, intOf(quantity, 1)),
       purchase_price_cents: paidCents,
       purchase_date: purchased.trim() === "" ? null : purchased,
-      value_cents: valueCents,
+      // Worth is populated later by the market snapshot / price scan rather than
+      // a manually typed appraisal.
+      value_cents: null,
       storage_location: location.trim(),
       notes: notes.trim(),
     };
@@ -167,7 +150,7 @@
             <p class="mt-1 text-xs text-steel">{CONDITION_HINTS[condition]}</p>
           </div>
 
-          <div class="grid grid-cols-3 gap-3">
+          <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="label" for="copy-qty">How many</label>
               <input id="copy-qty" class="field" type="number" min="1" bind:value={quantity} />
@@ -182,21 +165,9 @@
                 placeholder={kit.retail_price_cents > 0 ? centsToInput(kit.retail_price_cents) : "299.99"}
               />
             </div>
-            <div>
-              <label class="label" for="copy-value">Worth now (€)</label>
-              <input
-                id="copy-value"
-                class="field"
-                inputmode="decimal"
-                bind:value={value}
-                placeholder={fallbackValue === null ? "—" : centsToInput(fallbackValue)}
-              />
-            </div>
           </div>
           <p class="-mt-1 text-xs text-steel">
-            Leave “paid” blank to use the set's retail price, or enter 0 if you paid nothing. Leave “worth
-            now” blank to use the latest collected market estimate for this condition, else the
-            set's retail price.
+            Leave “paid” blank to use the set's retail price, or enter 0 if you paid nothing.
             {#if kit.market_fetched_at}
               Market data as of {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " (stale)" : ""}.
             {/if}

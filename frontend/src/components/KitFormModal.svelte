@@ -62,19 +62,9 @@
   let copyCondition = $state<Condition>("complete");
   let copyQuantity = $state("1");
   let copyPaid = $state("");
-  let copyWorth = $state("");
   let copyPurchased = $state("");
   let copyLocation = $state("");
   let copyNotes = $state("");
-  // Latest collected market hints, used only for the copy-worth placeholder.
-  let marketNewCents = $state<number | null>(null);
-  let marketUsedCents = $state<number | null>(null);
-
-  const copyWorthPlaceholder = $derived.by(() => {
-    const market = copyCondition === "sealed" ? marketNewCents : marketUsedCents;
-    if (market !== null) return (market / 100).toFixed(2);
-    return retail || "Retail";
-  });
   // Say what the button will do: a kit plus its first copy is one action here,
   // even though it is two requests.
   const submitLabel = $derived(
@@ -104,8 +94,6 @@
       minifigCount = String(kit.minifig_count || "");
       retail = centsToInput(kit.retail_price_cents);
       notes = kit.notes;
-      marketNewCents = kit.market_new_cents;
-      marketUsedCents = kit.market_used_cents;
     } else {
       setNumber = "";
       name = "";
@@ -120,12 +108,9 @@
       copyCondition = "complete";
       copyQuantity = "1";
       copyPaid = "";
-      copyWorth = "";
       copyPurchased = "";
       copyLocation = "";
       copyNotes = "";
-      marketNewCents = null;
-      marketUsedCents = null;
     }
   });
 
@@ -153,8 +138,6 @@
     if (!retail.trim() && result.suggested_retail_cents) {
       retail = (result.suggested_retail_cents / 100).toFixed(2);
     }
-    marketNewCents = result.market_value_new_cents;
-    marketUsedCents = result.market_value_used_cents;
     error = "";
   }
 
@@ -199,17 +182,12 @@
         error = "The copy's purchase price is not a valid amount.";
         return;
       }
-      const worthCents = copyWorth.trim() === "" ? null : parseEuroToCents(copyWorth);
-      if (copyWorth.trim() !== "" && worthCents === null) {
-        error = "The copy's current value is not a valid amount.";
-        return;
-      }
       copyPayload = {
         condition: copyCondition,
         quantity: copyQty(),
         purchase_price_cents: paidCents,
         purchase_date: copyPurchased.trim() === "" ? null : copyPurchased,
-        value_cents: worthCents,
+        value_cents: null,
         storage_location: copyLocation.trim(),
         notes: copyNotes.trim(),
       };
@@ -582,29 +560,19 @@
                   {#if copyDetails}
                     <div class="grid grid-cols-2 gap-3">
                       <div>
-                        <label class="label" for="kit-copy-worth">Worth now (€)</label>
-                        <input
-                          id="kit-copy-worth"
-                          class="field"
-                          inputmode="decimal"
-                          bind:value={copyWorth}
-                          placeholder={copyWorthPlaceholder}
-                        />
-                      </div>
-                      <div>
                         <label class="label" for="kit-copy-date">Purchased on</label>
                         <input id="kit-copy-date" class="field" type="date" bind:value={copyPurchased} />
                       </div>
-                    </div>
-                    <div>
-                      <label class="label" for="kit-copy-location">Stored in</label>
-                      <input
-                        id="kit-copy-location"
-                        class="field"
-                        bind:value={copyLocation}
-                        placeholder="Attic shelf B"
-                        autocomplete="off"
-                      />
+                      <div>
+                        <label class="label" for="kit-copy-location">Stored in</label>
+                        <input
+                          id="kit-copy-location"
+                          class="field"
+                          bind:value={copyLocation}
+                          placeholder="Attic shelf B"
+                          autocomplete="off"
+                        />
+                      </div>
                     </div>
                     <div>
                       <label class="label" for="kit-copy-notes">Copy notes</label>

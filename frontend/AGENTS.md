@@ -100,9 +100,13 @@ form. Four rules there are deliberate, not accidents:
   those buttons, followed by the Notes field. State still carries the applied
   values for submit. Manual fallback and editing keep real editable inputs.
 - **Keep the lookup result card compact.** A `4rem` thumbnail sits beside the
-  set number/name with inline Found (saved), two muted metadata lines and compact
-  Use these details / Refresh actions. Do not restore the oversized thumbnail,
-  stacked uppercase Found header or big button block.
+  set number/name and two muted metadata lines, with compact Use these details /
+  Refresh actions in step 1. Do not show a Found/(saved) status label or restore
+  the oversized thumbnail, stacked uppercase header or big button block.
+- **Copy forms do not ask for Worth now.** Worth comes later from the catalog
+  lookup / price-scan market snapshot (fallback retail). Both `KitFormModal`
+  (copy step) and `CopyFormModal` omit the field and submit `value_cents: null`;
+  do not reintroduce a manual appraisal input.
 - **Catalog facts are editable only when lookup recovers nothing.**
   In the add wizard's step 2, `KitFormModal` keeps name, theme, year, pieces,
   minifigs and retail `readonly` while lookup is available. `CatalogLookup`
