@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { copiesForKit, conditionLabel, copyValueCaption, filterKits, gain, themeShares } from "./collection";
+import {
+  copiesForKit,
+  conditionLabel,
+  copyValueCaption,
+  filterKits,
+  gain,
+  ownedValueChange,
+  themeShares,
+} from "./collection";
 import type { Copy, Kit } from "./types";
 
 function kit(overrides: Partial<Kit>): Kit {
@@ -153,6 +161,38 @@ describe("copyValueCaption", () => {
         value_is_stale: false,
       }),
     ).toBe("Not valued yet — no market data");
+  });
+});
+
+describe("ownedValueChange", () => {
+  const base = {
+    owned_value_cents: 50_000,
+    spent_cents: 30_000,
+    paid_known: true,
+  };
+
+  it("reports a signed percent and direction against Paid", () => {
+    expect(ownedValueChange(base)).toEqual({ deltaCents: 20_000, pct: 67, tone: "up" });
+    expect(ownedValueChange({ ...base, owned_value_cents: 18_000 })).toEqual({
+      deltaCents: -12_000,
+      pct: -40,
+      tone: "down",
+    });
+    expect(ownedValueChange({ ...base, owned_value_cents: 30_000 })).toEqual({
+      deltaCents: 0,
+      pct: 0,
+      tone: "flat",
+    });
+  });
+
+  it("leaves the percent null when Paid is zero, and hides the comparison when unknown", () => {
+    expect(ownedValueChange({ ...base, spent_cents: 0 })).toEqual({
+      deltaCents: 50_000,
+      pct: null,
+      tone: "up",
+    });
+    expect(ownedValueChange({ ...base, paid_known: false })).toBeNull();
+    expect(ownedValueChange({ ...base, owned_value_cents: 0 })).toBeNull();
   });
 });
 

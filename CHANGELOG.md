@@ -149,8 +149,10 @@ current work sits under **Unreleased**.
   into one Condition column so quantity and condition are read together.
 - **Collection list prices are one column** — Total value, Paid, Retail price and
   Market New/Used/date are grouped in a single Prices cell led by Total value,
-  replacing the four sparse columns that each often showed only a dash. “RRP”
-  labels across the UI now say “Retail price”.
+  replacing the four sparse columns that each often showed only a dash. A
+  coloured up/down arrow and signed percentage sit beside Total value when Paid
+  is known, so the comparison is never colour-only. “RRP” labels across the UI
+  now say “Retail price”.
 - **Set counts read as sets, not boxes** — Dashboard and Collection now lead with
   the number of sets owned (including duplicates) and name distinct set numbers
   separately; the price pane captions use “sealed sets” and “opened sets”. The

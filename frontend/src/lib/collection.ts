@@ -37,6 +37,24 @@ export function gain(cents: number, spent: number): number {
   return cents - spent;
 }
 
+export type ValueChange = {
+  deltaCents: number;
+  /** Signed whole percent against Paid; null when Paid is zero or unknown. */
+  pct: number | null;
+  tone: "up" | "down" | "flat";
+};
+
+/** How a kit's total value has moved against what its live sets cost (Paid). */
+export function ownedValueChange(
+  kit: Pick<Kit, "owned_value_cents" | "spent_cents" | "paid_known">,
+): ValueChange | null {
+  if (!kit.paid_known || kit.owned_value_cents <= 0) return null;
+  const deltaCents = kit.owned_value_cents - kit.spent_cents;
+  const tone = deltaCents > 0 ? "up" : deltaCents < 0 ? "down" : "flat";
+  const pct = kit.spent_cents > 0 ? Math.round((deltaCents / kit.spent_cents) * 100) : null;
+  return { deltaCents, pct, tone };
+}
+
 /** One line saying where a copy's current worth came from, never pretending an
  * unknown value is €0.00. */
 export function copyValueCaption(

@@ -2,11 +2,12 @@
   import { link } from "../lib/router";
   import { kits, stats, themes } from "../lib/stores";
   import { count, euro, euroCompact, shortDate } from "../lib/format";
-  import { filterKits } from "../lib/collection";
+  import { filterKits, ownedValueChange } from "../lib/collection";
   import KitFormModal from "../components/KitFormModal.svelte";
   import BulkImportModal from "../components/BulkImportModal.svelte";
   import ConditionTags from "../components/ConditionTags.svelte";
   import SetThumb from "../components/SetThumb.svelte";
+  import ValueChangeBadge from "../components/ValueChangeBadge.svelte";
 
   // The home screen: every kit you own, searchable and sortable. Filtering runs
   // in the client over the full list, so typing is instant and there is no
@@ -226,6 +227,7 @@
   {#if view === "grid"}
   <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
     {#each visible as kit (kit.id)}
+      {@const valueChange = ownedValueChange(kit)}
       <a
         href="/kit/{kit.id}"
         use:link
@@ -268,7 +270,12 @@
           <div>
             <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Total value</dt>
             <dd class="price text-sm font-semibold text-night">
-              {kit.owned_value_cents > 0 ? euroCompact(kit.owned_value_cents) : "—"}
+              {#if kit.owned_value_cents > 0}
+                {euroCompact(kit.owned_value_cents)}
+                <ValueChangeBadge change={valueChange} />
+              {:else}
+                —
+              {/if}
             </dd>
           </div>
         </dl>
@@ -289,6 +296,7 @@
 
     <ul class="divide-y divide-plate">
       {#each visible as kit (kit.id)}
+        {@const valueChange = ownedValueChange(kit)}
         <li>
           <a
             href="/kit/{kit.id}"
@@ -327,6 +335,9 @@
                 <span class="price text-sm font-semibold text-night">
                   {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
                 </span>
+                {#if kit.owned_value_cents > 0}
+                  <ValueChangeBadge change={valueChange} />
+                {/if}
               </p>
               <p class="mt-0.5 text-xs text-steel">
                 Paid <span class="price text-night">{kit.paid_known ? euro(kit.spent_cents) : "—"}</span>
