@@ -57,8 +57,9 @@ See `src/routes/KitDetail.svelte` for working examples.
   Keep Paid, Retail price and Total value separate values: unknown value and
   unknown Paid stay `—`, not €0. Total value carries the up/down arrow and
   signed percent against Paid via `ownedValueChange` + `ValueChangeBadge`; keep
-  a fixed-width badge slot so values align across rows, and keep secondary lines
-  at the same text size for legibility.
+  a fixed-width badge slot so values align across rows, keep the badge left
+  aligned inside that slot, and keep the market line on one compact line with
+  its date group unbreakable.
 
 ## The catalog lookup
 

@@ -287,7 +287,7 @@
        metrics wrap into a compact grid; from xl it becomes a table-like row. -->
   <div class="mt-5 overflow-hidden rounded-stud border-2 border-plate bg-white shadow-crisp">
     <div
-      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_18rem]"
+      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_19rem]"
     >
       <span class="section-title">Set</span>
       <span class="section-title">Condition</span>
@@ -302,7 +302,7 @@
             href="/kit/{kit.id}"
             use:link
             class="grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-stud/60
-                   xl:grid-cols-[minmax(0,1fr)_10rem_18rem] xl:items-center xl:gap-3"
+                   xl:grid-cols-[minmax(0,1fr)_10rem_19rem] xl:items-center xl:gap-3"
           >
             <div class="col-span-full flex min-w-0 items-start gap-3 xl:col-span-1 xl:items-center">
               <SetThumb setNumber={kit.set_number} name={kit.name} size="row" alt={false} />
@@ -337,7 +337,7 @@
                 </span>
                 <!-- Reserve a fixed slot so Total value numbers still line up
                      across rows whether or not a gain badge is present. -->
-                <span class="inline-flex w-14 shrink-0 justify-end">
+                <span class="inline-flex w-14 shrink-0">
                   {#if kit.owned_value_cents > 0}
                     <ValueChangeBadge change={valueChange} />
                   {/if}
@@ -351,19 +351,19 @@
                 </span>
               </p>
               {#if kit.market_new_cents !== null || kit.market_used_cents !== null}
-                <p class="mt-0.5 text-xs leading-snug text-steel">
+                <p class="mt-0.5 text-[0.7rem] leading-snug text-steel">
                   Market New <span class="price text-night">{euro(kit.market_new_cents)}</span>
                   <span class="mx-0.5 text-plate" aria-hidden="true">·</span>
                   Used <span class="price text-night">{euro(kit.market_used_cents)}</span>
                   {#if kit.market_fetched_at}
-                    <span class="mx-0.5 text-plate" aria-hidden="true">·</span>
                     <span class="whitespace-nowrap">
+                      <span class="mx-0.5 text-plate" aria-hidden="true">·</span>
                       {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " · stale" : ""}
                     </span>
                   {/if}
                 </p>
               {:else}
-                <p class="mt-0.5 text-xs text-steel">Market <span class="price">—</span></p>
+                <p class="mt-0.5 text-[0.7rem] text-steel">Market <span class="price">—</span></p>
               {/if}
             </div>
           </a>
