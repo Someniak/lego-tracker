@@ -5,15 +5,15 @@
   let { change }: { change: ValueChange | null } = $props();
 
   const TONE_CLASSES = {
-    up: "text-condSealed",
-    down: "text-brick",
-    flat: "text-steel",
+    up: "bg-condSealed/12 text-condSealed",
+    down: "bg-brick/12 text-brick",
+    flat: "bg-plate/70 text-steel",
   } as const;
 </script>
 
 {#if change}
   <span
-    class="inline-flex items-center gap-0.5 leading-5 whitespace-nowrap text-xs font-semibold {TONE_CLASSES[change.tone]}"
+    class="inline-flex items-center gap-0.5 rounded-stud px-1.5 leading-5 whitespace-nowrap text-xs font-semibold {TONE_CLASSES[change.tone]}"
     title="{gainLine(change.deltaCents, change.pct)} vs Paid"
   >
     {#if change.tone === "up"}

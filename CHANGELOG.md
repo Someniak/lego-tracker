@@ -147,14 +147,12 @@ current work sits under **Unreleased**.
   `conditions` as per-condition counts, and every tag carries its own `×N`
   count. The Collection list folds the separate Owned and Condition columns
   into one Condition column so quantity and condition are read together.
-- **Collection list prices are one column** — Total value, Paid, Retail price and
-  Market New/Used/date are grouped in a single Prices cell led by Total value,
-  replacing the four sparse columns that each often showed only a dash. A
-  coloured up/down arrow and signed percentage sit beside Total value when Paid
-  is known, so the comparison is never colour-only. The Prices cell stays two
-  desktop lines with uniform `leading-5`: total value/gain with Paid and Retail
-  price, then Market New/Used/date with an unbreakable date group; the block is
-  left-anchored after Condition. “RRP” labels across the UI now say “Retail
+- **Collection list prices are one stock-style Value cell** — bold total value,
+  a tinted arrow/percent pill, compact Paid with Retail price only when it
+  differs, and a second Market line shown only when market figures exist. The
+  header reads “Value” rather than repeating “Total value” on every row,
+  unknown dash-only rows are trimmed, and all lines keep uniform `leading-5`
+  and an unbreakable date group. “RRP” labels across the UI now say “Retail
   price”.
 - **Set counts read as sets, not boxes** — Dashboard and Collection now lead with
   the number of sets owned (including duplicates) and name distinct set numbers

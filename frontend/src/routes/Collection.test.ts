@@ -139,6 +139,25 @@ describe("collection list view", () => {
     expect(flat).not.toContain("1 set");
   });
 
+  it("hides duplicate retail prices and an empty market line", () => {
+    localStorage.setItem("lego-collection-view", "list");
+    kits.set([
+      {
+        ...sampleKit,
+        spent_cents: 39999,
+        retail_price_cents: 39999,
+        market_new_cents: null,
+        market_used_cents: null,
+      },
+    ]);
+    mountCollection();
+    const card = target.querySelector('a[href="/kit/1"]');
+    const flat = (card!.textContent ?? "").replace(/\s+/g, " ");
+    expect(flat).toContain("Paid €399.99");
+    expect(flat).not.toContain("Retail price");
+    expect(flat).not.toContain("Market");
+  });
+
   it("does not own the price actions or popup anymore", () => {
     mountCollection();
     expect(target.querySelector('[aria-haspopup="menu"]')).toBeNull();

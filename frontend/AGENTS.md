@@ -52,16 +52,15 @@ See `src/routes/KitDetail.svelte` for working examples.
   `kit.conditions` carries every owned condition with its own box count; render
   them through `ConditionTags.svelte`. Every tag carries `×N`, and the list view
   reads quantity and condition together instead of duplicating an Owned column.
-- **The Collection list has one Prices cell, not four money columns.** Lead with
-  Total value, then Paid/Retail price, then Market New/Used/as-of, in that order.
-  Keep Paid, Retail price and Total value separate values: unknown value and
-  unknown Paid stay `—`, not €0. Total value carries the up/down arrow and
-  signed percent against Paid via `ownedValueChange` + `ValueChangeBadge`. Keep
-  the Prices cell to two lines at desktop: total value + gain with Paid/Retail
-  price on the first line, Market New/Used/as-of on the second. All lines share
-  `leading-5`, the block is left-anchored after Condition (not ragged-right),
-  the Paid/Retail group never splits internally, and the field is wide enough
-  (`26rem`) that the first line does not wrap; the date group is unbreakable.
+- **The Collection list has one stock-style Value cell, not four money columns.**
+  Lead with the bold total value and a tinted up/down percentage pill, followed
+  by Paid and — only when it adds information — Retail price; Market
+  New/Used/as-of sits on a second line. Omit an unknown/duplicate retail value
+  and omit the Market line when neither quote exists instead of printing `—`.
+  Keep Paid and Total value unknown as `—`, never €0. All lines share
+  `leading-5`; the block is left-anchored after Condition and fits in `25rem`
+  without wrapping, with the date group unbreakable. `ValueChangeBadge` owns the
+  tinted pill styling; `ownedValueChange` owns the signed movement.
 
 ## The catalog lookup
 
