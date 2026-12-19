@@ -48,7 +48,7 @@
   };
 
   let text = $state("");
-  let condition = $state<Condition>("complete");
+  let condition = $state<Condition>("sealed");
   let running = $state(false);
   let outcomes = $state<Record<string, Outcome>>({});
   let textarea = $state<HTMLTextAreaElement>();
@@ -153,7 +153,7 @@
     if (open) {
       text = "";
       outcomes = {};
-      condition = "complete";
+      condition = "sealed";
       textarea?.focus();
     }
   });

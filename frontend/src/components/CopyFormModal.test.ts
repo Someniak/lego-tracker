@@ -68,5 +68,10 @@ describe("CopyFormModal", () => {
     expect(target.querySelector("#copy-paid")).not.toBeNull();
     expect(target.querySelector("#copy-value")).toBeNull();
     expect(target.textContent).not.toContain("Worth now");
+    expect(
+      [...target.querySelectorAll<HTMLButtonElement>("button")].find(
+        (b) => b.textContent?.trim() === "Sealed",
+      )?.getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 });

@@ -105,6 +105,9 @@ form. Four rules there are deliberate, not accidents:
   set number/name and two muted metadata lines, with compact Use these details /
   Refresh actions in step 1. Do not show a Found/(saved) status label or restore
   the oversized thumbnail, stacked uppercase header or big button block.
+- **New copies default to `sealed`.** The Add kit copy section, Add/Edit copy
+  dialog and pasted-list import all reset condition to `sealed`; the user can
+  switch to complete/built/incomplete explicitly.
 - **Copy forms do not ask for Worth now.** Worth comes later from the catalog
   lookup / price-scan market snapshot (fallback retail). Both `KitFormModal`
   (copy step) and `CopyFormModal` omit the field and submit `value_cents: null`;

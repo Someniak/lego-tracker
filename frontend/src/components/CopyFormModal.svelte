@@ -21,7 +21,7 @@
     onclose: () => void;
   } = $props();
 
-  let condition = $state<Condition>("complete");
+  let condition = $state<Condition>("sealed");
   let quantity = $state("1");
   let paid = $state("");
   let purchased = $state("");
@@ -50,7 +50,7 @@
       location = copy.storage_location;
       notes = copy.notes;
     } else {
-      condition = "complete";
+      condition = "sealed";
       quantity = "1";
       paid = "";
       purchased = "";

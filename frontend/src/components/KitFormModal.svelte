@@ -59,7 +59,7 @@
   // the kit page when editing.
   let withCopy = $state(false);
   let copyDetails = $state(false);
-  let copyCondition = $state<Condition>("complete");
+  let copyCondition = $state<Condition>("sealed");
   let copyQuantity = $state("1");
   let copyPaid = $state("");
   let copyPurchased = $state("");
@@ -105,7 +105,7 @@
       notes = "";
       withCopy = false;
       copyDetails = false;
-      copyCondition = "complete";
+      copyCondition = "sealed";
       copyQuantity = "1";
       copyPaid = "";
       copyPurchased = "";

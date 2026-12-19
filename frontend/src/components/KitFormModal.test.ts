@@ -259,6 +259,8 @@ describe("KitFormModal lookup-first wizard", () => {
     addCopy!.click();
     flushSync();
     expect(target.querySelector("#kit-copy-qty")).not.toBeNull();
+    expect(button("Sealed").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Complete").getAttribute("aria-pressed")).toBe("false");
     button("More copy details").click();
     flushSync();
     expect(target.querySelector("#kit-copy-worth")).toBeNull();
