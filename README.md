@@ -74,13 +74,16 @@ without destroying the history.
 
 ## Set details from the catalog
 
-Adding a set means typing its name, piece count, minifigs, year, theme and price.
-The app looks those up instead — **no account or API key required**:
+Adding a set is a short wizard: just enter the set number and fetch it from the
+catalog — **no account or API key required**:
 
-1. Type `10305` in the set number field.
-2. Press **Fetch details**.
-3. It fills the name, theme, year, pieces, minifigs and RRP, shows the current
-   market value (new and used), and **saves the box picture**.
+1. In **Add kit**, type `10305` in the set number field.
+2. Press **Fetch details**. It fills the name, theme, year, pieces, minifigs and
+   retail price, shows the current market value (new and used), and **saves the
+   box picture**. Choose **Use these details** to review them in step 2.
+3. Optionally tick **Add a copy now** in step 1; its copy fields appear in step
+   2 alongside the set details. If Fetch details finds nothing, **Enter details
+   manually** unlocks those fields for hand entry.
 
 Everything it learns is cached in your own database **permanently**, including the
 image bytes. So a set you have looked up once opens instantly forever, works with

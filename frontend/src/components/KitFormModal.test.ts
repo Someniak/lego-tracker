@@ -81,18 +81,22 @@ function button(label: string): HTMLButtonElement {
   return found;
 }
 
+async function settle() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  flushSync();
+}
+
 async function mountForm() {
   app = mount(KitFormModal, {
     target,
     props: { open: true, kit: null, onclose: vi.fn() },
   });
   flushSync();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  flushSync();
+  await settle();
 }
 
-describe("KitFormModal catalog-gated details", () => {
-  it("locks catalog fields and unlocks manual entry only when the lookup finds nothing", async () => {
+describe("KitFormModal lookup-first wizard", () => {
+  it("starts with only set number, Fetch details and Add a copy now; a failed lookup unlocks manual details", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/catalog/status") return json({ configured: true });
@@ -104,22 +108,28 @@ describe("KitFormModal catalog-gated details", () => {
     vi.stubGlobal("fetch", fetchMock);
     await mountForm();
 
+    expect(target.textContent).toContain("Step 1 of 2");
     expect(input("#kit-number").readOnly).toBe(false);
-    expect(input("#kit-name").readOnly).toBe(true);
-    expect(input("#kit-theme").readOnly).toBe(true);
-    expect(input("#kit-year").readOnly).toBe(true);
-    expect(input("#kit-pieces").readOnly).toBe(true);
-    expect(input("#kit-minifigs").readOnly).toBe(true);
-    expect(input("#kit-retail").readOnly).toBe(true);
-    expect(target.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    expect(target.querySelector<HTMLInputElement>('input[type="checkbox"]')).not.toBeNull();
+    expect(target.textContent).toContain("Add a copy now");
+    expect(target.querySelector("#kit-name")).toBeNull();
+    expect(target.querySelector("#kit-theme")).toBeNull();
+    expect(target.querySelector("#kit-pieces")).toBeNull();
+    expect(target.querySelector('button[type="submit"]')).toBeNull();
+    expect(target.textContent).not.toContain("Catalog facts stay locked");
 
     type(input("#kit-number"), "99999");
     button("Fetch details").click();
     flushSync();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    flushSync();
+    await settle();
 
     expect(target.textContent).toContain("The catalog has no record of that set.");
+    expect(button("Enter details manually")).not.toBeNull();
+
+    button("Enter details manually").click();
+    flushSync();
+
+    expect(target.textContent).toContain("Step 2 of 2");
     expect(target.textContent).toContain("enter them manually below");
     expect(input("#kit-name").readOnly).toBe(false);
     expect(input("#kit-theme").readOnly).toBe(false);
@@ -127,9 +137,11 @@ describe("KitFormModal catalog-gated details", () => {
     expect(input("#kit-pieces").readOnly).toBe(false);
     expect(input("#kit-minifigs").readOnly).toBe(false);
     expect(input("#kit-retail").readOnly).toBe(false);
+    expect(target.querySelector('button[type="submit"]')).not.toBeNull();
+    expect(button("Back")).not.toBeNull();
   });
 
-  it("keeps catalog fields locked when Fetch details finds the set", async () => {
+  it("keeps catalog fields locked after Fetch details finds the set and supports adding a copy", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/catalog/status") return json({ configured: true });
@@ -139,18 +151,20 @@ describe("KitFormModal catalog-gated details", () => {
     vi.stubGlobal("fetch", fetchMock);
     await mountForm();
 
+    target.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    flushSync();
     type(input("#kit-number"), "21312");
     button("Fetch details").click();
     flushSync();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    flushSync();
+    await settle();
 
     expect(target.textContent).toContain("Use these details");
-    expect(input("#kit-name").readOnly).toBe(true);
+    expect(target.querySelector("#kit-name")).toBeNull();
 
     button("Use these details").click();
     flushSync();
 
+    expect(target.textContent).toContain("Step 2 of 2");
     expect(input("#kit-name").value).toBe("Women of NASA");
     expect(input("#kit-theme").value).toBe("Ideas · NASA");
     expect(input("#kit-year").value).toBe("2017");
@@ -161,6 +175,8 @@ describe("KitFormModal catalog-gated details", () => {
     expect(input("#kit-theme").readOnly).toBe(true);
     expect(input("#kit-pieces").readOnly).toBe(true);
     expect(input("#kit-retail").readOnly).toBe(true);
+    expect(target.textContent).toContain("Copy details");
     expect(target.textContent).not.toContain("Catalog facts stay locked");
+    expect(target.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
   });
 });

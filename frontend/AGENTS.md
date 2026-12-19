@@ -78,14 +78,19 @@ form. Four rules there are deliberate, not accidents:
   `applyCatalog()` fills name/theme/pieces/minifigs/year and only puts the
   catalog's RRP into an **empty** price field — money you entered is never
   replaced by a market figure.
+- **Add kit is a two-step wizard.** Step 1 shows only set number, Fetch details
+  and Add a copy now; the set-detail and copy fields live in step 2, with Back /
+  Change to return. Editing an existing kit goes straight to the fields and
+  stays editable. Do not dump the whole form in step 1 or reintroduce the old
+  locked-fields helper paragraph.
 - **Catalog facts are editable only when lookup recovers nothing.**
-  `KitFormModal` keeps name, theme, year, pieces, minifigs and retail
-  `readonly` while lookup is available. `CatalogLookup` calls `onempty` on any
-  error or a result with no set name; only then does `manualDetails` unlock the
-  fields for manual entry. Notes and copy fields stay editable, the set number
-  stays editable, and submit stays disabled while locked details are empty. The
-  locked helper text appears only while the set name is still empty (before a
-  catalog result has been applied), not on filled/editing forms.
+  In the add wizard's step 2, `KitFormModal` keeps name, theme, year, pieces,
+  minifigs and retail `readonly` while lookup is available. `CatalogLookup`
+  calls `onempty` on any error or a result with no set name; only then does
+  `manualDetails` unlock the fields, and step 1 offers **Enter details
+  manually**. Notes and copy fields stay editable; submit stays disabled while
+  locked details are empty. `prominent` makes Fetch details the primary step-1
+  action.
 - **Images come from our own origin** (`/api/catalog/image/set/<number>`), never a
   hotlinked CDN URL. The backend stores the bytes. The route requires the normal
   same-origin session (the `<img>` request carries the cookie) and serves only

@@ -14,12 +14,15 @@
   let {
     setNumber,
     disabled = false,
+    prominent = false,
     onapply,
     onempty,
   }: {
     /** The set number currently typed in the form. */
     setNumber: string;
     disabled?: boolean;
+    /** Main wizard action: use the filled primary style instead of the compact edit style. */
+    prominent?: boolean;
     /** Hand the catalog result to the form. The form decides what to overwrite. */
     onapply: (result: CatalogSet) => void;
     /** The lookup found nothing (error/not in catalog): manual entry may unlock. */
@@ -81,27 +84,23 @@
   <div class="flex flex-wrap items-center gap-2">
     <button
       type="button"
-      class="btn-ghost min-h-[38px] px-3 py-1.5 text-xs"
+      class="{prominent
+        ? 'btn-primary min-h-[44px] px-4 text-sm'
+        : 'btn-ghost min-h-[38px] px-3 py-1.5 text-xs'}
+        disabled:opacity-50"
       disabled={busy || !canFetch}
       onclick={() => lookup()}
     >
       {#if busy}
         Looking up…
       {:else}
-        <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <circle cx="11" cy="11" r="7" />
           <path d="m16 16 4.5 4.5" stroke-linecap="round" />
         </svg>
         Fetch details
       {/if}
     </button>
-    <p class="text-xs text-steel">
-      {#if !canFetch}
-        Enter a set number first.
-      {:else}
-        Fills the name, pieces, minifigs, year and price, and saves the box picture.
-      {/if}
-    </p>
   </div>
 
   {#if error}

@@ -146,12 +146,12 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
-- **Manual kit details only unlock when Fetch details recovers nothing** — the
-  kit form keeps name, theme, year, pieces, minifigs and retail read-only while
-  catalog lookup is available. A failed/empty lookup unlocks them for manual
-  entry (with a clear note); notes, copy fields and set number remain editable,
-  and submit stays disabled while locked details are empty. The locked-fields
-  helper only appears while the set name still needs filling.
+- **Add kit is a lookup-first wizard** — step 1 shows only the set number,
+  **Fetch details** and **Add a copy now**; after a catalog hit (or **Enter
+  details manually** when lookup recovers nothing) step 2 shows the set details
+  and optional copy fields with Back/Change navigation. Editing an existing kit
+  stays directly editable. Catalog facts stay read-only unless lookup failed;
+  notes and copy fields are always editable.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
   `tabular-nums` instead of monospace, so euro values align in columns without
   clashing with labels; set numbers stay monospace as identifiers.
