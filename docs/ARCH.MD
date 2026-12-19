@@ -148,6 +148,9 @@ Five decisions that were not obvious:
 Money and catalog facts stay separate. A lookup fills in what the catalog knows
 and **never overwrites the retail price or notes you typed** — those are money you
 actually spent. The catalog's RRP is offered only into an empty price field.
+While the catalog is available the kit form keeps those catalog-fact fields
+read-only; they unlock for manual entry only when Fetch details recovers no set
+facts (or the catalog is unavailable). Notes and copy fields stay editable.
 
 The catalog's New and Used snapshots are kept as the kit's latest market data,
 with the stored `fetched_at`. An explicit price rescan writes the same snapshot

@@ -78,13 +78,20 @@ form. Four rules there are deliberate, not accidents:
   `applyCatalog()` fills name/theme/pieces/minifigs/year and only puts the
   catalog's RRP into an **empty** price field — money you entered is never
   replaced by a market figure.
+- **Catalog facts are editable only when lookup recovers nothing.**
+  `KitFormModal` keeps name, theme, year, pieces, minifigs and retail
+  `readonly` while lookup is available. `CatalogLookup` calls `onempty` on any
+  error or a result with no set name; only then does `manualDetails` unlock the
+  fields for manual entry. Notes and copy fields stay editable, the set number
+  stays editable, and submit stays disabled while locked details are empty.
 - **Images come from our own origin** (`/api/catalog/image/set/<number>`), never a
   hotlinked CDN URL. The backend stores the bytes. The route requires the normal
   same-origin session (the `<img>` request carries the cookie) and serves only
   raster image types with `nosniff`.
 - **A failure is recoverable in place.** The error box carries a Retry button
-  rather than closing the form: the catalog being down should not cost the user
-  the fields they already typed.
+  rather than closing the form, and unlocks the catalog fields for manual
+  entry: the catalog being down should not cost the user the fields they need
+  to save the set.
 
 ## Pictures
 

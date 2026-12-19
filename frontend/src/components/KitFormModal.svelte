@@ -41,6 +41,10 @@
   // then the lookup panel is not shown, so an unreachable catalog never renders
   // a button that cannot work.
   let catalogReady = $state<boolean | null>(null);
+  // Catalog facts are read-only unless a Fetch details attempt recovers
+  // nothing. Manual entry unlocks only then; notes and copy fields stay free.
+  let manualDetails = $state(false);
+  const detailsLocked = $derived(catalogReady !== false && !manualDetails);
 
   // Optional first copy. Registering a set you own should not stop at the
   // catalog facts and send you to the kit page for the box; but a kit without a
@@ -77,6 +81,7 @@
   $effect(() => {
     if (!open) return;
     error = "";
+    manualDetails = false;
     if (catalogReady === null) {
       api
         .get<{ configured: boolean }>("/catalog/status")
@@ -126,6 +131,7 @@
    * here, and the theme only fills in when the field is still empty.
    */
   function applyCatalog(result: CatalogSet) {
+    manualDetails = false;
     setNumber = result.kit.set_number;
     name = result.kit.name;
     pieceCount = String(result.kit.piece_count);
@@ -281,29 +287,60 @@
             </div>
             <div>
               <label class="label" for="kit-name">Name</label>
-              <input id="kit-name" class="field" bind:value={name} placeholder="Lion Knights' Castle" required />
+              <input
+                id="kit-name"
+                class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                bind:value={name}
+                placeholder="Lion Knights' Castle"
+                readonly={detailsLocked}
+                required
+              />
             </div>
           </div>
 
           {#if catalogReady}
-            <CatalogLookup {setNumber} disabled={busy} onapply={applyCatalog} />
+            <CatalogLookup
+              {setNumber}
+              disabled={busy}
+              onapply={applyCatalog}
+              onempty={() => (manualDetails = true)}
+            />
+          {/if}
+
+          {#if detailsLocked}
+            <p class="text-xs text-steel">
+              Catalog facts stay locked while lookup is available. Manual entry unlocks only if Fetch
+              details finds nothing for this set.
+            </p>
+          {:else if manualDetails && catalogReady !== false}
+            <p class="text-xs font-medium text-condBuilt" role="status">
+              The catalog had no details for that set — enter them manually below.
+            </p>
           {/if}
 
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="label" for="kit-theme">Theme</label>
-              <input id="kit-theme" class="field" bind:value={theme} placeholder="Icons" list="theme-suggestions" />
+              <input
+                id="kit-theme"
+                class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                bind:value={theme}
+                placeholder="Icons"
+                list="theme-suggestions"
+                readonly={detailsLocked}
+              />
             </div>
             <div>
               <label class="label" for="kit-year">Release year</label>
               <input
                 id="kit-year"
-                class="field"
+                class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
                 type="number"
                 min="1949"
                 max="2100"
                 bind:value={releaseYear}
                 placeholder="2022"
+                readonly={detailsLocked}
               />
             </div>
           </div>
@@ -311,15 +348,38 @@
           <div class="grid grid-cols-3 gap-3">
             <div>
               <label class="label" for="kit-pieces">Pieces</label>
-              <input id="kit-pieces" class="field" type="number" min="0" bind:value={pieceCount} placeholder="4514" />
+              <input
+                id="kit-pieces"
+                class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                type="number"
+                min="0"
+                bind:value={pieceCount}
+                placeholder="4514"
+                readonly={detailsLocked}
+              />
             </div>
             <div>
               <label class="label" for="kit-minifigs">Minifigs</label>
-              <input id="kit-minifigs" class="field" type="number" min="0" bind:value={minifigCount} placeholder="22" />
+              <input
+                id="kit-minifigs"
+                class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                type="number"
+                min="0"
+                bind:value={minifigCount}
+                placeholder="22"
+                readonly={detailsLocked}
+              />
             </div>
             <div>
               <label class="label" for="kit-retail">Retail (€)</label>
-              <input id="kit-retail" class="field" inputmode="decimal" bind:value={retail} placeholder="399.99" />
+              <input
+                id="kit-retail"
+                class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                inputmode="decimal"
+                bind:value={retail}
+                placeholder="399.99"
+                readonly={detailsLocked}
+              />
             </div>
           </div>
 
@@ -442,7 +502,11 @@
 
           <div class="flex justify-end gap-2 pt-1">
             <button type="button" class="btn-ghost" disabled={busy} onclick={onclose}>Cancel</button>
-            <button type="submit" class="btn-primary" disabled={busy}>
+            <button
+              type="submit"
+              class="btn-primary"
+              disabled={busy || (detailsLocked && !name.trim())}
+            >
               {busy ? "Saving…" : submitLabel}
             </button>
           </div>

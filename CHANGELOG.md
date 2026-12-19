@@ -36,8 +36,9 @@ current work sits under **Unreleased**.
 - **Keyless set catalog lookup** — type a set number to fill name, theme, year,
   pieces, minifigs, RRP and current New/Used market value from Brickset’s public
   page. No account, API key or configuration is required. A lookup only fills
-  empty price/notes fields, never overwrites entered money, and leaves every
-  field editable if the catalog is unavailable.
+  empty price/notes fields and never overwrites entered money; catalog fact
+  fields stay locked while lookup is available and unlock for manual entry only
+  when Fetch details recovers nothing (or the catalog is unavailable).
 - **Provider layer with optional keyed APIs** — external sources implement one
   shared `Provider` interface with dynamic capabilities and identity. Optional
   `BRICKSET_API_KEY` and `REBRICKABLE_API_KEY` credentials prefer the Brickset and
@@ -145,6 +146,11 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Manual kit details only unlock when Fetch details recovers nothing** — the
+  kit form keeps name, theme, year, pieces, minifigs and retail read-only while
+  catalog lookup is available. A failed/empty lookup unlocks them for manual
+  entry (with a clear note); notes, copy fields and set number remain editable,
+  and submit stays disabled while locked details are empty.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
   `tabular-nums` instead of monospace, so euro values align in columns without
   clashing with labels; set numbers stay monospace as identifiers.

@@ -93,8 +93,9 @@ What it deliberately does not do:
   Used market figures become the **Worth now** fallback for sealed and opened
   copies until you override them, and the newest collected snapshot — catalog or
   price rescan — wins.
-- **It never blocks you.** If the catalog is down or rate-limiting, the form still
-  works by hand.
+- **It never blocks you.** If the catalog is down, rate-limiting or has no
+  record of the set, Fetch details recovers nothing and unlocks the set-fact
+  fields so the form still works by hand.
 - **It does not require an account.** No sign-up, no seller registration, no
   key. Optional `REBRICKABLE_API_KEY` / `BRICKSET_API_KEY` values make catalog
   lookups use the official APIs; unset keys keep the public fallback.

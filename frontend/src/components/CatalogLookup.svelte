@@ -15,12 +15,15 @@
     setNumber,
     disabled = false,
     onapply,
+    onempty,
   }: {
     /** The set number currently typed in the form. */
     setNumber: string;
     disabled?: boolean;
     /** Hand the catalog result to the form. The form decides what to overwrite. */
     onapply: (result: CatalogSet) => void;
+    /** The lookup found nothing (error/not in catalog): manual entry may unlock. */
+    onempty?: () => void;
   } = $props();
 
   let busy = $state(false);
@@ -45,9 +48,17 @@
       const found = await api.get<CatalogSet>(
         `/catalog/set/${encodeSetNumber(setNumber)}${query}`,
       );
+      // A 200 with no set facts is still "recovered nothing": let the form
+      // unlock manual entry rather than prefilling blanks.
+      if (!found.kit?.name?.trim()) {
+        error = "The catalog has no details for that set.";
+        onempty?.();
+        return;
+      }
       result = found;
     } catch (err) {
       error = err instanceof ApiError ? err.message : "The catalog lookup failed.";
+      onempty?.();
     } finally {
       busy = false;
     }
