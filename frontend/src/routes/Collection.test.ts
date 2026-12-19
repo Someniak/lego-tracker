@@ -92,7 +92,7 @@ describe("collection list view", () => {
     expect(flat).not.toContain("2 sets");
     expect(flat).toContain("Sealed ×1");
     expect(flat).toContain("Built ×1");
-    expect(flat).toContain("Worth €500.00");
+    expect(flat).toContain("Total value €500.00");
     expect(flat).toContain("Paid €300.00");
     expect(flat).toContain("Retail price €399.99");
     expect(flat).toContain("Market New €500.00");

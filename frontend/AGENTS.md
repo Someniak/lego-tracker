@@ -53,8 +53,9 @@ See `src/routes/KitDetail.svelte` for working examples.
   them through `ConditionTags.svelte`. Every tag carries `×N`, and the list view
   reads quantity and condition together instead of duplicating an Owned column.
 - **The Collection list has one Prices cell, not four money columns.** Lead with
-  Worth, then Paid/RRP, then Market New/Used/as-of, in that order. Keep Paid,
-  RRP and Worth separate values: unknown Worth and unknown Paid stay `—`, not €0.
+  Total value, then Paid/Retail price, then Market New/Used/as-of, in that order.
+  Keep Paid, Retail price and Total value separate values: unknown value and
+  unknown Paid stay `—`, not €0.
 
 ## The catalog lookup
 

@@ -266,7 +266,7 @@
             <dd class="price text-sm font-semibold text-night">{count(kit.owned_count)}</dd>
           </div>
           <div>
-            <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Worth</dt>
+            <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Total value</dt>
             <dd class="price text-sm font-semibold text-night">
               {kit.owned_value_cents > 0 ? euroCompact(kit.owned_value_cents) : "—"}
             </dd>
@@ -323,7 +323,7 @@
             <div class="min-w-0 xl:text-right">
               <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Prices</p>
               <p class="flex flex-wrap items-baseline gap-x-1.5 xl:justify-end">
-                <span class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Worth</span>
+                <span class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Total value</span>
                 <span class="price text-sm font-semibold text-night">
                   {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
                 </span>

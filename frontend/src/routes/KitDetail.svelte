@@ -221,7 +221,7 @@
       <dd class="price text-lg font-bold text-night">{count(ownedPieces)}</dd>
     </div>
     <div class="rounded-stud border-2 border-plate bg-white p-3">
-      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Worth</dt>
+      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Total value</dt>
       <dd class="price text-lg font-bold text-night">
         {liveValue === null ? "—" : euro(liveValue)}
       </dd>
