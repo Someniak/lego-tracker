@@ -156,7 +156,9 @@ current work sits under **Unreleased**.
   manual-entry note. Step 2 also has a bordered **Add a copy now** checkbox
   expanding copy fields inside its own panel, with Back/Change navigation.
   Editing an existing kit stays directly editable. Notes and copy fields are
-  always editable.
+  always editable. The catalog hit card is compact: a `4rem` thumbnail beside
+  set number/name with inline Found (saved), two muted metadata lines and
+  compact Use these details / Refresh actions.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
   `tabular-nums` instead of monospace, so euro values align in columns without
   clashing with labels; set numbers stay monospace as identifiers.

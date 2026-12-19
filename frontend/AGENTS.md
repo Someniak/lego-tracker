@@ -92,6 +92,10 @@ form. Four rules there are deliberate, not accidents:
   three-stat Pieces/Minifigs/Retail row instead of grey readonly inputs; state
   still carries the values for submit. Manual fallback and editing keep real
   editable inputs.
+- **Keep the lookup result card compact.** A `4rem` thumbnail sits beside the
+  set number/name with inline Found (saved), two muted metadata lines and compact
+  Use these details / Refresh actions. Do not restore the oversized thumbnail,
+  stacked uppercase Found header or big button block.
 - **Catalog facts are editable only when lookup recovers nothing.**
   In the add wizard's step 2, `KitFormModal` keeps name, theme, year, pieces,
   minifigs and retail `readonly` while lookup is available. `CatalogLookup`
