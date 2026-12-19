@@ -57,10 +57,11 @@ See `src/routes/KitDetail.svelte` for working examples.
   Keep Paid, Retail price and Total value separate values: unknown value and
   unknown Paid stay `—`, not €0. Total value carries the up/down arrow and
   signed percent against Paid via `ownedValueChange` + `ValueChangeBadge`. Keep
-  the Prices cell to two lines at most: total value + gain with Paid/Retail
-  price on the first line, Market New/Used/as-of on the second, with the date
-  group unbreakable. The field set is wide enough (`24rem`) that the primary
-  line does not wrap.
+  the Prices cell to two lines at desktop: total value + gain with Paid/Retail
+  price on the first line, Market New/Used/as-of on the second. All lines share
+  `leading-5`, the Paid/Retail group never splits internally, and the field is
+  wide enough (`28rem`) that the first line does not wrap; the date group is
+  unbreakable.
 
 ## The catalog lookup
 

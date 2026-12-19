@@ -287,7 +287,7 @@
        metrics wrap into a compact grid; from xl it becomes a table-like row. -->
   <div class="mt-5 overflow-hidden rounded-stud border-2 border-plate bg-white shadow-crisp">
     <div
-      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_24rem]"
+      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_28rem]"
     >
       <span class="section-title">Set</span>
       <span class="section-title">Condition</span>
@@ -302,7 +302,7 @@
             href="/kit/{kit.id}"
             use:link
             class="grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-stud/60
-                   xl:grid-cols-[minmax(0,1fr)_10rem_24rem] xl:items-center xl:gap-3"
+                   xl:grid-cols-[minmax(0,1fr)_10rem_28rem] xl:items-center xl:gap-3"
           >
             <div class="col-span-full flex min-w-0 items-start gap-3 xl:col-span-1 xl:items-center">
               <SetThumb setNumber={kit.set_number} name={kit.name} size="row" alt={false} />
@@ -330,17 +330,19 @@
 
             <div class="min-w-0 xl:text-right">
               <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Prices</p>
-              <p class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 xl:justify-end">
-                <span class="inline-flex flex-wrap items-baseline gap-x-1.5">
-                  <span class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Total value</span>
-                  <span class="price text-sm font-semibold text-night">
+              <p class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 leading-5 xl:justify-end">
+                <span class="inline-flex flex-wrap items-baseline gap-x-1.5 leading-5">
+                  <span class="text-[0.65rem] leading-5 font-semibold tracking-wide text-steel uppercase">
+                    Total value
+                  </span>
+                  <span class="price text-sm leading-5 font-semibold text-night">
                     {kit.owned_value_cents > 0 ? euro(kit.owned_value_cents) : "—"}
                   </span>
                   {#if kit.owned_value_cents > 0}
                     <ValueChangeBadge change={valueChange} />
                   {/if}
                 </span>
-                <span class="text-xs text-steel">
+                <span class="text-xs leading-5 whitespace-nowrap text-steel">
                   Paid <span class="price text-night">{kit.paid_known ? euro(kit.spent_cents) : "—"}</span>
                   <span class="mx-1 text-plate" aria-hidden="true">·</span>
                   Retail price <span class="price text-night">
@@ -349,7 +351,7 @@
                 </span>
               </p>
               {#if kit.market_new_cents !== null || kit.market_used_cents !== null}
-                <p class="mt-0.5 text-[0.7rem] leading-snug text-steel">
+                <p class="mt-0.5 text-[0.7rem] leading-5 text-steel">
                   Market New <span class="price text-night">{euro(kit.market_new_cents)}</span>
                   <span class="mx-0.5 text-plate" aria-hidden="true">·</span>
                   Used <span class="price text-night">{euro(kit.market_used_cents)}</span>
@@ -361,7 +363,7 @@
                   {/if}
                 </p>
               {:else}
-                <p class="mt-0.5 text-[0.7rem] text-steel">Market <span class="price">—</span></p>
+                <p class="mt-0.5 text-[0.7rem] leading-5 text-steel">Market <span class="price">—</span></p>
               {/if}
             </div>
           </a>

@@ -13,7 +13,7 @@
 
 {#if change}
   <span
-    class="inline-flex items-center gap-0.5 whitespace-nowrap text-xs font-semibold {TONE_CLASSES[change.tone]}"
+    class="inline-flex items-center gap-0.5 leading-5 whitespace-nowrap text-xs font-semibold {TONE_CLASSES[change.tone]}"
     title="{gainLine(change.deltaCents, change.pct)} vs Paid"
   >
     {#if change.tone === "up"}
