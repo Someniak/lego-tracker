@@ -400,19 +400,6 @@
             {/if}
 
             {#if !editing && detailsLocked && catalogMatch}
-              <div class="flex justify-end">
-                <button
-                  type="button"
-                  class="text-xs font-semibold text-steel underline hover:text-brick"
-                  onclick={() => {
-                    error = "";
-                    step = "lookup";
-                  }}
-                >
-                  Change set
-                </button>
-              </div>
-
               <CatalogResultCard result={catalogMatch} />
 
               <section class="rounded-stud border-2 border-plate bg-white p-3.5">
@@ -422,22 +409,10 @@
             {:else}
               <section class="rounded-stud border-2 border-plate bg-white p-3.5">
                 {#if !editing}
-                  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-plate pb-2.5">
-                    <p class="text-xs text-steel">
-                      Set number
-                      <span class="font-mono text-sm font-semibold text-night">{setNumber}</span>
-                    </p>
-                    <button
-                      type="button"
-                      class="text-xs font-semibold text-steel underline hover:text-brick"
-                      onclick={() => {
-                        error = "";
-                        step = "lookup";
-                      }}
-                    >
-                      Change
-                    </button>
-                  </div>
+                  <p class="border-b border-plate pb-2.5 text-xs text-steel">
+                    Set number
+                    <span class="font-mono text-sm font-semibold text-night">{setNumber}</span>
+                  </p>
 
                   {#if manualDetails && catalogReady !== false}
                     <p

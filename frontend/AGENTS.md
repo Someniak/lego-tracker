@@ -82,11 +82,11 @@ form. Four rules there are deliberate, not accidents:
   modal width. Step 1 has the two-step stepper, set number and one full-width
   primary Fetch details action. Step 2 groups fields into separate bordered
   sections: Set details, then an optional Add a copy now checkbox that expands
-  the copy fields inside its own section. Back / Change return to lookup.
-  Editing an existing kit goes straight to its fields, stays editable and uses
-  `max-w-lg`. Enter in the set-number field triggers Fetch details, never a form
-  submit. Do not dump the whole form in step 1 or reintroduce the old
-  locked-fields helper paragraph.
+  the copy fields inside its own section. The footer Back button is the only
+  return to lookup. Editing an existing kit goes straight to its fields, stays
+  editable and uses `max-w-lg`. Enter in the set-number field triggers Fetch
+  details, never a form submit. Do not dump the whole form in step 1 or
+  reintroduce the old locked-fields helper paragraph.
 - **Fetched catalog facts reuse the same result frame in step 2, not form fields.**
   `CatalogResultCard` is shared: step 1 renders the compact picture/text frame
   with Use these details / Refresh; step 2 renders the exact same frame without

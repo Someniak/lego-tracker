@@ -154,8 +154,9 @@ current work sits under **Unreleased**.
   frame without Use/Refresh (plus Notes and the optional Add a copy now panel);
   after **Enter details manually** it shows editable fields with a manual-entry
   note. Step 2's **Add a copy now** checkbox expands copy fields inside its own
-  panel, with Back/Change navigation. Editing an existing kit stays directly
-  editable. Notes and copy fields are always editable. The catalog hit card is
+  panel, with the footer Back button as the only return to lookup. Editing an
+  existing kit stays directly editable. Notes and copy fields are always
+  editable. The catalog hit card is
   compact: a `4rem` thumbnail beside set number/name with inline Found (saved),
   two muted metadata lines and, in step 1 only, compact action buttons.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
