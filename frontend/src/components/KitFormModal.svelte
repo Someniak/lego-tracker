@@ -523,18 +523,13 @@
                  the form does not double in length. -->
             {#if !editing}
               <section class="rounded-stud border-2 border-plate bg-stud/40 p-3.5">
-                <label class="flex cursor-pointer items-start gap-3">
+                <label class="flex cursor-pointer items-center gap-3">
                   <input
                     type="checkbox"
-                    class="mt-0.5 h-4 w-4 shrink-0 accent-brick"
+                    class="h-4 w-4 shrink-0 accent-brick"
                     bind:checked={withCopy}
                   />
-                  <span class="min-w-0">
-                    <span class="block text-sm font-semibold text-night">Add a copy now</span>
-                    <span class="block text-xs text-steel">
-                      Optional — record condition, quantity and what you paid.
-                    </span>
-                  </span>
+                  <span class="text-sm font-semibold text-night">Add a copy now</span>
                 </label>
 
                 {#if withCopy}
@@ -616,12 +611,6 @@
                       <textarea id="kit-copy-notes" class="field resize-none" rows="2" bind:value={copyNotes}></textarea>
                     </div>
                   {/if}
-
-                  <p class="text-xs text-steel">
-                    Leave “paid” blank to use the set's retail price, or enter 0 if you paid nothing. Leave
-                    “worth now” blank to use the latest collected market estimate for the chosen
-                    condition, else the set's retail price.
-                  </p>
                   </div>
                 {/if}
               </section>
