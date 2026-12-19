@@ -287,11 +287,11 @@
        metrics wrap into a compact grid; from xl it becomes a table-like row. -->
   <div class="mt-5 overflow-hidden rounded-stud border-2 border-plate bg-white shadow-crisp">
     <div
-      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_28rem]"
+      class="hidden gap-3 border-b-2 border-plate bg-stud px-4 py-2 xl:grid xl:grid-cols-[minmax(0,1fr)_10rem_26rem]"
     >
       <span class="section-title">Set</span>
       <span class="section-title">Condition</span>
-      <span class="section-title text-right">Prices</span>
+      <span class="section-title">Prices</span>
     </div>
 
     <ul class="divide-y divide-plate">
@@ -302,7 +302,7 @@
             href="/kit/{kit.id}"
             use:link
             class="grid grid-cols-1 gap-3 px-4 py-4 transition-colors hover:bg-stud/60
-                   xl:grid-cols-[minmax(0,1fr)_10rem_28rem] xl:items-center xl:gap-3"
+                   xl:grid-cols-[minmax(0,1fr)_10rem_26rem] xl:items-center xl:gap-3"
           >
             <div class="col-span-full flex min-w-0 items-start gap-3 xl:col-span-1 xl:items-center">
               <SetThumb setNumber={kit.set_number} name={kit.name} size="row" alt={false} />
@@ -328,9 +328,9 @@
               <ConditionTags conditions={kit.conditions} ownedCount={kit.owned_count} />
             </div>
 
-            <div class="min-w-0 xl:text-right">
+            <div class="min-w-0">
               <p class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase xl:hidden">Prices</p>
-              <p class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 leading-5 xl:justify-end">
+              <p class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 leading-5">
                 <span class="inline-flex flex-wrap items-baseline gap-x-1.5 leading-5">
                   <span class="text-[0.65rem] leading-5 font-semibold tracking-wide text-steel uppercase">
                     Total value

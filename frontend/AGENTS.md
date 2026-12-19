@@ -59,9 +59,9 @@ See `src/routes/KitDetail.svelte` for working examples.
   signed percent against Paid via `ownedValueChange` + `ValueChangeBadge`. Keep
   the Prices cell to two lines at desktop: total value + gain with Paid/Retail
   price on the first line, Market New/Used/as-of on the second. All lines share
-  `leading-5`, the Paid/Retail group never splits internally, and the field is
-  wide enough (`28rem`) that the first line does not wrap; the date group is
-  unbreakable.
+  `leading-5`, the block is left-anchored after Condition (not ragged-right),
+  the Paid/Retail group never splits internally, and the field is wide enough
+  (`26rem`) that the first line does not wrap; the date group is unbreakable.
 
 ## The catalog lookup
 
