@@ -256,12 +256,7 @@
         <dl class="mt-3 grid grid-cols-3 gap-2 border-t border-plate pt-3">
           <div>
             <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Pieces</dt>
-            <dd class="price text-sm font-semibold text-night">
-              {count(kit.owned_pieces)}
-              {#if kit.owned_count > 0 && kit.piece_count !== kit.owned_pieces}
-                <span class="text-xs font-normal text-steel">/{count(kit.piece_count)}</span>
-              {/if}
-            </dd>
+            <dd class="price text-sm font-semibold text-night">{count(kit.owned_pieces)}</dd>
           </div>
           <div>
             <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Copies</dt>

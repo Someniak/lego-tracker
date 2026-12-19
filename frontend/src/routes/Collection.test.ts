@@ -73,7 +73,11 @@ function mountCollection(): void {
 describe("collection list view", () => {
   it("toggles from the grid to a detail-dense list and remembers the choice", () => {
     mountCollection();
-    expect(target.querySelector("ul")).toBeNull();
+    const gallery = target.querySelector('a[href="/kit/1"]');
+    const galleryText = (gallery!.textContent ?? "").replace(/\s+/g, " ");
+    expect(galleryText).toContain("Pieces 9,028");
+    expect(galleryText).not.toContain("9,028 /4,514");
+    expect(galleryText).not.toContain("9,028 / 4,514");
 
     const listButton = target.querySelector<HTMLButtonElement>('button[aria-label="List view"]');
     expect(listButton).not.toBeNull();
