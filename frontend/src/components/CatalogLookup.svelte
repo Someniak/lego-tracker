@@ -41,7 +41,7 @@
     result ? `/api/catalog/image/set/${encodeSetNumber(result.kit.set_number)}` : "",
   );
 
-  async function lookup(refresh = false) {
+  export async function lookup(refresh = false) {
     if (busy || !canFetch) return;
     busy = true;
     error = "";

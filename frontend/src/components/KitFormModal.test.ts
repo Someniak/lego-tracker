@@ -141,6 +141,29 @@ describe("KitFormModal lookup-first wizard", () => {
     expect(button("Back")).not.toBeNull();
   });
 
+  it("Enter in the set-number field triggers Fetch details without submitting the form", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/catalog/status") return json({ configured: true });
+      if (url.startsWith("/api/catalog/set/")) {
+        return json({ error: { code: "set_not_found", message: "The catalog has no record of that set." } }, 404);
+      }
+      return json({ error: { code: "not_found", message: "no route" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await mountForm();
+
+    const number = input("#kit-number");
+    type(number, "99999");
+    number.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    flushSync();
+    await settle();
+
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/catalog/set/99999"))).toBe(true);
+    expect(target.textContent).toContain("The catalog has no record of that set.");
+    expect(target.textContent).not.toContain("A name is required");
+  });
+
   it("keeps catalog fields locked after Fetch details finds the set and supports adding a copy", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

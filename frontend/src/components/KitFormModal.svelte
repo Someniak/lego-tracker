@@ -46,6 +46,7 @@
   // existing kit stays directly editable.
   let step = $state<"lookup" | "details">("lookup");
   let manualDetails = $state(false);
+  let lookupPanel = $state<{ lookup: (refresh?: boolean) => Promise<void> } | null>(null);
   const editing = $derived(!!kit);
   const detailsLocked = $derived(!editing && catalogReady !== false && !manualDetails);
 
@@ -161,6 +162,9 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
+    // Enter in the lookup step must never submit an empty kit form; it triggers
+    // Fetch details from the input keydown instead.
+    if (!editing && step === "lookup") return;
     error = "";
 
     const price = parseEuroToCents(retail);
@@ -307,45 +311,68 @@
           </ol>
         {/if}
 
-        <form onsubmit={submit} class="mt-4 space-y-3">
+        <form onsubmit={submit} class="mt-4 space-y-4 border-t border-plate pt-4">
           {#if !editing && step === "lookup"}
             <!-- Wizard step 1: just identify the set, let the catalog fetch its facts. -->
-            <div>
-              <label class="label" for="kit-number">Set number</label>
-              <input
-                id="kit-number"
-                class="field font-mono text-base"
-                bind:value={setNumber}
-                placeholder="e.g. 10305"
-                autocomplete="off"
-                spellcheck="false"
-              />
-            </div>
+            <div class="space-y-3">
+              <div>
+                <label class="label" for="kit-number">Set number</label>
+                <input
+                  id="kit-number"
+                  class="field font-mono text-base"
+                  bind:value={setNumber}
+                  placeholder="e.g. 10305"
+                  autocomplete="off"
+                  spellcheck="false"
+                  onkeydown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      if (setNumber.trim()) void lookupPanel?.lookup();
+                    }
+                  }}
+                />
+              </div>
 
-            {#if catalogReady}
-              <CatalogLookup
-                {setNumber}
-                disabled={busy}
-                prominent
-                onapply={applyCatalog}
-                onempty={() => (manualDetails = true)}
-              />
-            {/if}
+              {#if catalogReady}
+                <CatalogLookup
+                  bind:this={lookupPanel}
+                  {setNumber}
+                  disabled={busy}
+                  prominent
+                  onapply={applyCatalog}
+                  onempty={() => (manualDetails = true)}
+                />
+              {/if}
 
-            {#if manualDetails || catalogReady === false}
-              <button
-                type="button"
-                class="btn-primary"
-                onclick={() => (step = "details")}
+              {#if manualDetails || catalogReady === false}
+                <button
+                  type="button"
+                  class="btn-primary w-full"
+                  onclick={() => {
+                    error = "";
+                    step = "details";
+                  }}
+                >
+                  Enter details manually
+                </button>
+              {/if}
+
+              <label
+                class="flex cursor-pointer items-start gap-3 rounded-stud border-2 border-plate bg-stud/40 p-3 transition hover:border-brick/35"
               >
-                Enter details manually
-              </button>
-            {/if}
-
-            <label class="flex cursor-pointer items-center gap-3 py-1">
-              <input type="checkbox" class="h-4 w-4 shrink-0 accent-brick" bind:checked={withCopy} />
-              <span class="text-sm font-medium text-night">Add a copy now</span>
-            </label>
+                <input
+                  type="checkbox"
+                  class="mt-0.5 h-4 w-4 shrink-0 accent-brick"
+                  bind:checked={withCopy}
+                />
+                <span class="min-w-0">
+                  <span class="block text-sm font-semibold text-night">Add a copy now</span>
+                  <span class="block text-xs text-steel">
+                    Optional — set condition, quantity and price in the next step.
+                  </span>
+                </span>
+              </label>
+            </div>
           {:else}
             {#if editing}
               <!-- Set number + name share a row: a set is identified by its number. -->
@@ -381,116 +408,142 @@
                   onempty={() => (manualDetails = true)}
                 />
               {/if}
-            {:else}
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-stud border border-plate bg-stud/60 px-3 py-2">
-                <p class="text-xs text-steel">
-                  Set number <span class="font-mono text-sm font-semibold text-night">{setNumber}</span>
-                </p>
-                <button
-                  type="button"
-                  class="text-xs font-semibold text-steel underline hover:text-brick"
-                  onclick={() => (step = "lookup")}
-                >
-                  Change
-                </button>
-              </div>
-
-              {#if manualDetails && catalogReady !== false}
-                <p class="text-xs font-medium text-condBuilt" role="status">
-                  The catalog had no details for that set — enter them manually below.
-                </p>
-              {/if}
-
-              <div>
-                <label class="label" for="kit-name">Name</label>
-                <input
-                  id="kit-name"
-                  class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
-                  bind:value={name}
-                  placeholder="Lion Knights' Castle"
-                  readonly={detailsLocked}
-                  required
-                />
-              </div>
             {/if}
 
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="label" for="kit-theme">Theme</label>
-                <input
-                  id="kit-theme"
-                  class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
-                  bind:value={theme}
-                  placeholder="Icons"
-                  list="theme-suggestions"
-                  readonly={detailsLocked}
-                />
-              </div>
-              <div>
-                <label class="label" for="kit-year">Release year</label>
-                <input
-                  id="kit-year"
-                  class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
-                  type="number"
-                  min="1949"
-                  max="2100"
-                  bind:value={releaseYear}
-                  placeholder="2022"
-                  readonly={detailsLocked}
-                />
-              </div>
-            </div>
+            <section class="rounded-stud border-2 border-plate bg-white p-3.5">
+              {#if !editing}
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-plate pb-2.5">
+                  <p class="text-xs text-steel">
+                    Set number
+                    <span class="font-mono text-sm font-semibold text-night">{setNumber}</span>
+                  </p>
+                  <button
+                    type="button"
+                    class="text-xs font-semibold text-steel underline hover:text-brick"
+                    onclick={() => {
+                      error = "";
+                      step = "lookup";
+                    }}
+                  >
+                    Change
+                  </button>
+                </div>
 
-            <div class="grid grid-cols-3 gap-3">
-              <div>
-                <label class="label" for="kit-pieces">Pieces</label>
-                <input
-                  id="kit-pieces"
-                  class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
-                  type="number"
-                  min="0"
-                  bind:value={pieceCount}
-                  placeholder="4514"
-                  readonly={detailsLocked}
-                />
-              </div>
-              <div>
-                <label class="label" for="kit-minifigs">Minifigs</label>
-                <input
-                  id="kit-minifigs"
-                  class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
-                  type="number"
-                  min="0"
-                  bind:value={minifigCount}
-                  placeholder="22"
-                  readonly={detailsLocked}
-                />
-              </div>
-              <div>
-                <label class="label" for="kit-retail">Retail (€)</label>
-                <input
-                  id="kit-retail"
-                  class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
-                  inputmode="decimal"
-                  bind:value={retail}
-                  placeholder="399.99"
-                  readonly={detailsLocked}
-                />
-              </div>
-            </div>
+                {#if manualDetails && catalogReady !== false}
+                  <p
+                    class="mt-2.5 rounded-stud border border-condBuilt/30 bg-condBuilt/10 px-2.5 py-1.5 text-xs font-medium text-condBuilt"
+                    role="status"
+                  >
+                    The catalog had no details for that set — enter them manually below.
+                  </p>
+                {/if}
 
-            <div>
-              <label class="label" for="kit-notes">Notes</label>
-              <textarea id="kit-notes" class="field resize-none" rows="2" bind:value={notes}></textarea>
-            </div>
+                <div class="mt-3">
+                  <label class="label" for="kit-name">Name</label>
+                  <input
+                    id="kit-name"
+                    class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                    bind:value={name}
+                    placeholder="Lion Knights' Castle"
+                    readonly={detailsLocked}
+                    required
+                  />
+                </div>
+              {/if}
+
+              <div class="mt-3 grid grid-cols-2 gap-3">
+                <div>
+                  <label class="label" for="kit-theme">Theme</label>
+                  <input
+                    id="kit-theme"
+                    class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                    bind:value={theme}
+                    placeholder="Icons"
+                    list="theme-suggestions"
+                    readonly={detailsLocked}
+                  />
+                </div>
+                <div>
+                  <label class="label" for="kit-year">Release year</label>
+                  <input
+                    id="kit-year"
+                    class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                    type="number"
+                    min="1949"
+                    max="2100"
+                    bind:value={releaseYear}
+                    placeholder="2022"
+                    readonly={detailsLocked}
+                  />
+                </div>
+              </div>
+
+              <div class="mt-3 grid grid-cols-3 gap-3">
+                <div>
+                  <label class="label" for="kit-pieces">Pieces</label>
+                  <input
+                    id="kit-pieces"
+                    class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                    type="number"
+                    min="0"
+                    bind:value={pieceCount}
+                    placeholder="4514"
+                    readonly={detailsLocked}
+                  />
+                </div>
+                <div>
+                  <label class="label" for="kit-minifigs">Minifigs</label>
+                  <input
+                    id="kit-minifigs"
+                    class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                    type="number"
+                    min="0"
+                    bind:value={minifigCount}
+                    placeholder="22"
+                    readonly={detailsLocked}
+                  />
+                </div>
+                <div>
+                  <label class="label" for="kit-retail">Retail (€)</label>
+                  <input
+                    id="kit-retail"
+                    class="field {detailsLocked ? 'bg-stud/60 text-steel' : ''}"
+                    inputmode="decimal"
+                    bind:value={retail}
+                    placeholder="399.99"
+                    readonly={detailsLocked}
+                  />
+                </div>
+              </div>
+
+              <div class="mt-3 border-t border-plate pt-3">
+                <label class="label" for="kit-notes">Notes</label>
+                <textarea id="kit-notes" class="field resize-none" rows="2" bind:value={notes}></textarea>
+              </div>
+            </section>
 
             <!-- Optional, and only on create: editing stops at the kit's facts and
                  the kit page owns the copies. The three fields that matter at
                  registration are visible; the rest stay behind a disclosure so
                  the form does not double in length. -->
             {#if !editing && withCopy}
-              <div class="rounded-stud border-2 border-plate bg-stud/60 p-3">
-                <p class="text-sm font-semibold text-night">Copy details</p>
+              <section class="rounded-stud border-2 border-plate bg-stud/40 p-3.5">
+                <div class="flex flex-wrap items-start justify-between gap-2 border-b border-plate pb-2.5">
+                  <div>
+                    <h3 class="text-sm font-semibold text-night">Copy details</h3>
+                    <p class="text-xs text-steel">
+                      Added with this kit — choose its condition, quantity and price.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="text-xs font-semibold text-steel underline hover:text-brick"
+                    onclick={() => (withCopy = false)}
+                  >
+                    Remove
+                  </button>
+                </div>
+
                 <div class="mt-3 space-y-3">
                   <div>
                     <span id="kit-copy-condition" class="label">Condition</span>
@@ -576,7 +629,7 @@
                     condition, else the set's retail price.
                   </p>
                 </div>
-              </div>
+              </section>
             {/if}
           {/if}
 
@@ -586,13 +639,16 @@
             </p>
           {/if}
 
-          <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <div class="flex flex-wrap items-center justify-end gap-2 border-t border-plate pt-3">
             {#if !editing && step === "details"}
               <button
                 type="button"
                 class="btn-ghost mr-auto"
                 disabled={busy}
-                onclick={() => (step = "lookup")}
+                onclick={() => {
+                  error = "";
+                  step = "lookup";
+                }}
               >
                 Back
               </button>
