@@ -195,6 +195,18 @@ each total once — the combined collection value is in the stat strip, not
 repeated in Current prices. Do not bring back hero cards, dark charcoal, gradients,
 uppercase eyebrows, nested rounded shadows or chip stacks.
 
+## Bulk import
+
+- **Bulk import fetches before it saves.** `BulkImportModal` auto-previews
+  pasted numbers after a 250 ms debounce, sequentially looking each up and
+  storing the `CatalogSet` in the row outcome (`ready` / `notfound` / `failed`).
+  The Import button waits until previews settle and saves only `ready` rows
+  using the cached result — no second catalog GET. Keep long paste/condition
+  explanations out of the modal body; put them behind info tooltips and leave
+  the row status, ready count and action buttons as the concise essentials.
+  After a run, retry re-reads the catalog except `copyfailed` rows, which only
+  repeat the copy request.
+
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { ApiError, api, encodeSetNumber } from "../lib/api";
   import { flash, kits, refresh } from "../lib/stores";
-  import { count } from "../lib/format";
+  import { count, euro } from "../lib/format";
   import { CONDITION_LABELS } from "../lib/collection";
   import { CONDITIONS, type CatalogSet, type Condition, type Copy, type Kit } from "../lib/types";
   import {
@@ -31,6 +32,7 @@
 
   type RowState =
     | "looking"
+    | "ready"
     | "adding"
     | "added"
     | "owned"
@@ -45,13 +47,18 @@
     /** Set when the kit exists, so a failed copy can be retried on its own. */
     kitId?: number;
     message?: string;
+    /** Catalog response for the preview and for saving without a second lookup. */
+    result?: CatalogSet;
   };
 
   let text = $state("");
   let condition = $state<Condition>("sealed");
   let running = $state(false);
+  let hasRun = $state(false);
   let outcomes = $state<Record<string, Outcome>>({});
   let textarea = $state<HTMLTextAreaElement>();
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  let previewGeneration = 0;
 
   /**
    * The plan as it was when the run started.
@@ -65,9 +72,42 @@
   const ownedNumbers = $derived($kits.map((kit) => kit.set_number));
   const plan = $derived(snapshot ?? planImport(text, ownedNumbers));
   const targets = $derived(plan.ready);
-  const started = $derived(Object.keys(outcomes).length > 0);
+  const started = $derived(hasRun);
 
   const FINAL = new Set<RowState>(["added", "owned", "notfound", "failed", "copyfailed"]);
+
+  const previewPending = $derived(
+    targets.some((entry) => {
+      const state = outcomes[entry.key]?.state;
+      return state === undefined || state === "looking";
+    }),
+  );
+  const readyTargets = $derived(
+    targets.filter((entry) => outcomes[entry.key]?.state === "ready"),
+  );
+  const previewReadyCount = $derived(readyTargets.length);
+  const previewMissingCount = $derived(
+    targets.filter((entry) => outcomes[entry.key]?.state === "notfound").length,
+  );
+  const previewFailedCount = $derived(
+    targets.filter((entry) => outcomes[entry.key]?.state === "failed").length,
+  );
+  const skippedSummary = $derived.by(() => {
+    const parts: string[] = [];
+    if (plan.counts.duplicate) {
+      parts.push(`${count(plan.counts.duplicate)} repeated in the list`);
+    }
+    if (plan.counts.owned) {
+      parts.push(`${count(plan.counts.owned)} already in your collection`);
+    }
+    if (plan.counts.invalid) {
+      parts.push(`${count(plan.counts.invalid)} not a set number`);
+    }
+    if (plan.counts.overLimit) {
+      parts.push(`${count(plan.counts.overLimit)} over the ${IMPORT_LIMIT} limit`);
+    }
+    return parts.join(" · ");
+  });
 
   const done = $derived(
     targets.filter((entry) => {
@@ -124,6 +164,7 @@
   // Row tone and status colour are maps, not template strings: Tailwind reads
   // the source text, so a class assembled at runtime would never be generated.
   const ROW_TONE: Record<string, string> = {
+    ready: "border-condSealed/30 bg-white",
     added: "border-condSealed/40 bg-condSealed/5",
     owned: "border-plate bg-stud/60",
     notfound: "border-condBuilt/40 bg-condBuilt/5",
@@ -154,21 +195,113 @@
       text = "";
       outcomes = {};
       condition = "sealed";
+      hasRun = false;
+      snapshot = null;
       textarea?.focus();
     }
   });
 
-  // Editing the list invalidates both the results and the frozen plan, because
-  // they describe numbers that are no longer in the box. The textarea is
-  // disabled mid-run, so this can only fire on idle edits.
+  // Editing the list invalidates the frozen plan; previews are reconciled by
+  // the effect below so already-resolved numbers are not looked up again.
   $effect(() => {
     text;
     snapshot = null;
-    outcomes = {};
+  });
+
+  /**
+   * Auto-fetch catalog details for pasted numbers before anything is saved.
+   * Debounced so typing does not fire a lookup per keystroke; sequential so a
+   * large paste still reads the public catalog politely. Existing match frames
+   * are kept when the list is edited.
+   */
+  $effect(() => {
+    if (!open || started) return;
+    clearTimeout(previewTimer);
+    const generation = ++previewGeneration;
+    const entries = plan.ready;
+    const previous = untrack(() => outcomes);
+    const next: Record<string, Outcome> = {};
+    const pending: ImportEntry[] = [];
+    for (const entry of entries) {
+      const cached = previous[entry.key];
+      if (
+        cached &&
+        (cached.state === "ready" || cached.state === "notfound" || cached.state === "failed")
+      ) {
+        next[entry.key] = cached;
+      } else {
+        next[entry.key] = { ...cached, state: "looking", result: undefined, message: undefined };
+        pending.push(entry);
+      }
+    }
+    outcomes = next;
+    if (pending.length > 0) {
+      previewTimer = setTimeout(() => void previewEntries(pending, generation), 250);
+    }
+    return () => {
+      clearTimeout(previewTimer);
+      previewGeneration += 1;
+    };
   });
 
   function setOutcome(key: string, next: Outcome): void {
-    outcomes = { ...outcomes, [key]: next };
+    outcomes = { ...outcomes, [key]: { ...outcomes[key], ...next } };
+  }
+
+  async function previewOne(entry: ImportEntry, generation = previewGeneration): Promise<void> {
+    if (generation !== previewGeneration || started) return;
+    setOutcome(entry.key, { state: "looking", result: undefined, message: undefined });
+    try {
+      const found = await api.get<CatalogSet>(`/catalog/set/${encodeSetNumber(entry.input)}`);
+      if (generation !== previewGeneration || started) return;
+      setOutcome(entry.key, {
+        state: "ready",
+        name: found.kit.name,
+        result: found,
+        message: undefined,
+      });
+    } catch (err) {
+      if (generation !== previewGeneration || started) return;
+      const missing = err instanceof ApiError && err.code === "set_not_found";
+      setOutcome(entry.key, {
+        state: missing ? "notfound" : "failed",
+        result: undefined,
+        message: missing
+          ? "The catalog has no set with that number."
+          : reason(err, "The catalog lookup failed."),
+      });
+    }
+  }
+
+  async function previewEntries(entries: ImportEntry[], generation: number): Promise<void> {
+    for (const entry of entries) {
+      if (generation !== previewGeneration || started) return;
+      await previewOne(entry, generation);
+    }
+  }
+
+  async function lookupForImport(entry: ImportEntry): Promise<CatalogSet | null> {
+    setOutcome(entry.key, { state: "looking", result: undefined, message: undefined });
+    try {
+      const found = await api.get<CatalogSet>(`/catalog/set/${encodeSetNumber(entry.input)}`);
+      setOutcome(entry.key, {
+        state: "ready",
+        name: found.kit.name,
+        result: found,
+        message: undefined,
+      });
+      return found;
+    } catch (err) {
+      const missing = err instanceof ApiError && err.code === "set_not_found";
+      setOutcome(entry.key, {
+        state: missing ? "notfound" : "failed",
+        result: undefined,
+        message: missing
+          ? "The catalog has no set with that number."
+          : reason(err, "The catalog lookup failed."),
+      });
+      return null;
+    }
   }
 
   function reason(err: unknown, fallback: string): string {
@@ -186,25 +319,9 @@
     if (open && event.key === "Escape") close();
   }
 
-  /** Catalog facts, then the kit, then its one copy. Each step can fail alone. */
-  async function importOne(entry: ImportEntry): Promise<void> {
+  /** Save a catalog match, then add its one copy. Each step can fail alone. */
+  async function saveFound(entry: ImportEntry, found: CatalogSet): Promise<void> {
     const key = entry.key;
-    setOutcome(key, { state: "looking" });
-
-    let found: CatalogSet;
-    try {
-      found = await api.get<CatalogSet>(`/catalog/set/${encodeSetNumber(entry.input)}`);
-    } catch (err) {
-      const missing = err instanceof ApiError && err.code === "set_not_found";
-      setOutcome(key, {
-        state: missing ? "notfound" : "failed",
-        message: missing
-          ? "The catalog has no set with that number."
-          : reason(err, "The catalog lookup failed."),
-      });
-      return;
-    }
-
     setOutcome(key, { state: "adding", name: found.kit.name });
 
     let created: Kit;
@@ -228,6 +345,14 @@
     await addCopy(key, created.id, found.kit.name);
   }
 
+  /** Import an auto-fetched match without spending the catalog request again. */
+  async function importReady(entry: ImportEntry): Promise<void> {
+    const cached = outcomes[entry.key];
+    let found = cached?.state === "ready" ? cached.result : undefined;
+    if (!found) found = (await lookupForImport(entry)) ?? undefined;
+    if (found) await saveFound(entry, found);
+  }
+
   async function addCopy(key: string, kitId: number, name: string): Promise<void> {
     setOutcome(key, { state: "adding", name, kitId });
     try {
@@ -245,28 +370,30 @@
     }
   }
 
-  /** Retry one row: a saved kit only needs its copy, everything else starts over. */
+  /** Retry one row: a saved kit only needs its copy, everything else re-reads the catalog. */
   async function retryOne(entry: ImportEntry): Promise<void> {
     const outcome = outcomes[entry.key];
     if (outcome?.state === "copyfailed" && outcome.kitId) {
       await addCopy(entry.key, outcome.kitId, outcome.name ?? entry.input);
       return;
     }
-    await importOne(entry);
+    const found = await lookupForImport(entry);
+    if (found) await saveFound(entry, found);
   }
 
-  async function run(entries: ImportEntry[]): Promise<void> {
+  async function run(entries: ImportEntry[], retry = false): Promise<void> {
     if (running || entries.length === 0) return;
     // Freeze first, so the refresh at the end cannot rewrite the list under the
     // results the user is reading.
     if (!snapshot) snapshot = plan;
+    hasRun = true;
     running = true;
     try {
       for (const entry of entries) {
-        // Sequential on purpose: each un-cached set is one request to a public
-        // page, and the rows are the progress bar. A retried row whose kit
-        // already saved only repeats the copy step.
-        await retryOne(entry);
+        // Sequential: a retried row whose kit already saved only repeats the
+        // copy step; a normal row saves its already-previewed catalog result.
+        if (retry) await retryOne(entry);
+        else await importReady(entry);
       }
     } finally {
       running = false;
@@ -302,17 +429,29 @@
         in:scale={panelIn}
         out:fade={backdrop}
       >
-        <h2 id="bulk-import-title" class="text-xl">Import sets</h2>
-        <p class="mt-0.5 text-sm text-steel">
-          Paste set numbers. Each one becomes a kit with one copy — the catalog supplies the name,
-          pieces and retail price, so Paid defaults to the set's retail price (or edit a copy to enter 0 or what you paid).
-        </p>
+        <div class="flex items-start justify-between gap-3">
+          <h2 id="bulk-import-title" class="text-xl">Import sets</h2>
+          <span
+            class="mt-1 inline-flex cursor-help items-center text-steel"
+            title="Separate numbers with commas, spaces or newlines. Sets you already own are skipped."
+          >
+            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5M12 8h.01" stroke-linecap="round" />
+            </svg>
+            <span class="sr-only">
+              Separate numbers with commas, spaces or newlines. Sets you already own are skipped.
+            </span>
+          </span>
+        </div>
 
         <form
           class="mt-4 space-y-3"
           onsubmit={(event) => {
             event.preventDefault();
-            if (!running && !started) run([...targets]);
+            if (!running && !started && !previewPending && readyTargets.length > 0) {
+              run([...readyTargets]);
+            }
           }}
         >
           <div>
@@ -323,7 +462,7 @@
               rows="3"
               bind:this={textarea}
               bind:value={text}
-              disabled={running}
+              disabled={running || started}
               aria-describedby="bulk-summary"
               placeholder="10305, 75192, 10276"
               spellcheck="false"
@@ -334,39 +473,23 @@
             <p id="bulk-summary" class="mt-1 text-xs text-steel">
               {#if started}
                 <span class="font-semibold text-night">{headline}</span>
-              {:else if plan.counts.ready > 0}
-                <span class="font-semibold text-night">
-                  {count(plan.counts.ready)} {plural(plan.counts.ready, "set", "sets")} ready
-                </span>
-                {#if plan.skipped.length}
-                  ·
+              {:else if targets.length > 0}
+                {#if previewPending}
+                  <span class="font-semibold text-night">Looking up details…</span>
+                {:else}
+                  <span class="font-semibold text-night">
+                    {count(previewReadyCount)} {plural(previewReadyCount, "set", "sets")} ready
+                  </span>
+                  {#if previewMissingCount}
+                    · {count(previewMissingCount)} not in the catalog
+                  {/if}
+                  {#if previewFailedCount}
+                    · {count(previewFailedCount)} lookup failed
+                  {/if}
                 {/if}
               {/if}
-              {#if !started}
-                {#if plan.counts.duplicate}
-                  {count(plan.counts.duplicate)} repeated in the list
-                {/if}
-                {#if plan.counts.duplicate && (plan.counts.owned || plan.counts.invalid || plan.counts.overLimit)}
-                  ·
-                {/if}
-                {#if plan.counts.owned}
-                  {count(plan.counts.owned)} already in your collection
-                {/if}
-                {#if plan.counts.owned && (plan.counts.invalid || plan.counts.overLimit)}
-                  ·
-                {/if}
-                {#if plan.counts.invalid}
-                  {count(plan.counts.invalid)} not a set number
-                {/if}
-                {#if plan.counts.invalid && plan.counts.overLimit}
-                  ·
-                {/if}
-                {#if plan.counts.overLimit}
-                  {count(plan.counts.overLimit)} over the {IMPORT_LIMIT} limit
-                {/if}
-                {#if plan.counts.ready === 0 && plan.skipped.length === 0}
-                  Commas, semicolons, spaces or newlines. Sets you already own are skipped.
-                {/if}
+              {#if !started && skippedSummary}
+                {targets.length > 0 ? " · " : ""}{skippedSummary}
               {/if}
             </p>
 
@@ -396,7 +519,22 @@
           </div>
 
           <div>
-            <span id="bulk-condition" class="label">These copies are</span>
+            <div class="mb-1 flex items-center gap-1.5">
+              <span id="bulk-condition" class="text-xs font-semibold text-steel">These copies are</span>
+              <span
+                class="inline-flex cursor-help items-center text-steel"
+                title="One copy each. Paid uses the set's retail price until you enter what you paid; worth comes from the market estimate or price scan."
+              >
+                <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 11v5M12 8h.01" stroke-linecap="round" />
+                </svg>
+                <span class="sr-only">
+                  One copy each. Paid uses the set's retail price until you enter what you paid;
+                  worth comes from the market estimate or price scan.
+                </span>
+              </span>
+            </div>
             <div
               class="grid grid-cols-2 gap-2 sm:grid-cols-4"
               role="group"
@@ -418,9 +556,6 @@
                 </button>
               {/each}
             </div>
-            <p class="mt-1 text-xs text-steel">
-              One copy each. Paid uses the set's retail price until you enter what you paid; worth uses the latest collected market estimate for the chosen condition, else the set's retail price, until you appraise it.
-            </p>
           </div>
 
           {#if targets.length > 0}
@@ -484,6 +619,15 @@
                           <span class="truncate text-sm font-semibold text-night">{outcome.name}</span>
                         {/if}
                       </span>
+                      {#if outcome?.result}
+                        <span class="block truncate text-xs text-steel">
+                          {outcome.result.suggested_theme}{outcome.result.kit.release_year ? ` · ${outcome.result.kit.release_year}` : ""}
+                          · {count(outcome.result.piece_count)} pieces
+                          {#if outcome.result.suggested_retail_cents !== null}
+                            · {euro(outcome.result.suggested_retail_cents)}
+                          {/if}
+                        </span>
+                      {/if}
                       {#if outcome?.message}
                         <span class="block text-xs text-brick">{outcome.message}</span>
                       {/if}
@@ -503,7 +647,14 @@
                             <circle cx="12" cy="12" r="9" stroke-opacity="0.25" />
                             <path d="M21 12a9 9 0 0 0-9-9" stroke-linecap="round" />
                           </svg>
-                          Reading catalog
+                          Fetching
+                        </span>
+                      {:else if outcome?.state === "ready"}
+                        <span class="flex items-center gap-1.5 text-xs font-semibold text-steel">
+                          <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+                            <path d="m5 13 4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
+                          </svg>
+                          Ready
                         </span>
                       {:else if outcome?.state === "adding"}
                         <span class="flex items-center gap-1.5 text-xs font-semibold text-steel">
@@ -574,7 +725,10 @@
                         <button
                           type="button"
                           class="ml-2 text-xs font-semibold text-steel underline hover:text-brick"
-                          onclick={() => run([entry])}
+                          onclick={() => {
+                            if (started) void run([entry], true);
+                            else void previewOne(entry);
+                          }}
                         >
                           Retry
                         </button>
@@ -598,17 +752,21 @@
               <button
                 type="submit"
                 class="btn-primary"
-                disabled={plan.counts.ready === 0}
+                disabled={previewPending || readyTargets.length === 0}
               >
-                Import {count(plan.counts.ready)}
-                {plural(plan.counts.ready, "set", "sets")}
+                {#if previewPending && targets.length > 0}
+                  Loading details…
+                {:else}
+                  Import {count(readyTargets.length)}
+                  {plural(readyTargets.length, "set", "sets")}
+                {/if}
               </button>
             {:else if running}
               <p class="mr-auto text-xs text-steel">You can close this once it finishes.</p>
               <button type="button" class="btn-primary" disabled>Importing…</button>
             {:else}
               {#if retryable.length > 0}
-                <button type="button" class="btn-ghost" onclick={() => run([...retryable])}>
+                <button type="button" class="btn-ghost" onclick={() => run([...retryable], true)}>
                   Retry {count(retryable.length)} {plural(retryable.length, "set", "sets")}
                 </button>
               {/if}

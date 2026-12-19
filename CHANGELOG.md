@@ -149,6 +149,14 @@ current work sits under **Unreleased**.
 - **New copies default to sealed** — Add kit (Add a copy now), Add/Edit copy and
   pasted-list import all start with Sealed selected instead of Complete; the
   user can still switch condition explicitly.
+- **Bulk import looks up details before saving** — after a short debounce, each
+  pasted number is fetched sequentially and its row shows the thumbnail, name,
+  theme/year, pieces and retail price with **Ready**, **Not in the catalog** or
+  lookup-failed status. **Import N sets** saves only the ready matches, reusing
+  the fetched facts without another catalog request; retries after a run
+  re-read the catalog, and a saved-kit copy failure retries only the copy.
+  Removed the long header/condition helper paragraphs; guidance lives in info
+  tooltips beside the title/label.
 - **Add kit is a lookup-first wizard** — both steps share a compact `max-w-md`
   modal width. Step 1 has the two-step stepper and a single condensed search
   row: a leading magnifier icon inside the set-number input with the primary

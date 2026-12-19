@@ -4,11 +4,6 @@ import { get } from "svelte/store";
 import BulkImportModal from "./BulkImportModal.svelte";
 import { kits } from "../lib/stores";
 
-// The only component test in the suite, because this dialog owns the one piece
-// of state that is not pure: a run whose rows must survive the `refresh()` at
-// the end. Everything that can be decided before the run lives in
-// `lib/bulkImport.ts` and is tested there.
-
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -61,7 +56,6 @@ function handleFetch(calls: Call[]) {
     if (method === "POST" && url === "/api/kits/7/copies") {
       return json({ id: 11, kit_id: 7, quantity: 1 }, 201);
     }
-    // The refresh() the run ends with.
     if (url === "/api/kits") {
       return json([{ id: 7, set_number: "10305-1", name: "Lion Knights' Castle" }]);
     }
@@ -78,7 +72,6 @@ beforeEach(() => {
   kits.set([]);
   target = document.createElement("div");
   document.body.appendChild(target);
-  // jsdom implements no matchMedia, which the dialog reads for reduced motion.
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: (query: string) => ({
@@ -126,25 +119,43 @@ function button(label: string): HTMLButtonElement {
   return found as HTMLButtonElement;
 }
 
+async function waitForSummary(text: string) {
+  await vi.waitFor(() => {
+    expect(target.querySelector("#bulk-summary")?.textContent ?? "").toContain(text);
+  });
+}
+
 describe("BulkImportModal", () => {
-  it("classifies a paste before spending any request", () => {
+  it("classifies a paste and auto-fetches catalog details before import", async () => {
     const calls: Call[] = [];
     open(calls);
     type("10305, 99999, 10305, oops");
 
+    expect(calls).toEqual([]);
+    await waitForSummary("1 set ready");
     const summary = target.querySelector("#bulk-summary")?.textContent ?? "";
-    expect(summary).toContain("2 sets ready");
+    expect(summary).toContain("1 not in the catalog");
     expect(summary).toContain("1 repeated in the list");
     expect(summary).toContain("1 not a set number");
-    expect(calls).toEqual([]);
+    expect(target.textContent).toContain("Lion Knights' Castle");
+    expect(target.textContent).toContain("4,514 pieces");
+    expect(calls.map((c) => c.url)).toEqual([
+      "/api/catalog/set/10305",
+      "/api/catalog/set/99999",
+    ]);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
-  it("adds one copy per set and reports each row's outcome", async () => {
+  it("adds one copy per found set without re-fetching the catalog", async () => {
     const calls: Call[] = [];
     open(calls);
     type("10305, 99999");
+    await waitForSummary("1 set ready");
+    expect(target.querySelector("#bulk-summary")?.textContent).toContain("1 not in the catalog");
+    const readsBefore = calls.filter((c) => c.url.includes("/api/catalog/set/")).length;
+    expect(readsBefore).toBe(2);
 
-    button("Import 2 sets").click();
+    button("Import 1 set").click();
 
     await vi.waitFor(() => {
       expect(target.textContent).toContain("1 set added with a copy");
@@ -154,7 +165,8 @@ describe("BulkImportModal", () => {
     expect(text).toContain("Not in the catalog");
     expect(text).toContain("1 not in the catalog");
 
-    // The sequence the backend expects: facts, kit, then the copy.
+    // Preview already read the catalog; saving only writes kit + copy.
+    expect(calls.filter((c) => c.url.includes("/api/catalog/set/"))).toHaveLength(2);
     const writes = calls.filter((c) => c.method === "POST");
     expect(writes.map((c) => c.url)).toEqual([
       "/api/kits",
@@ -166,15 +178,14 @@ describe("BulkImportModal", () => {
     const calls: Call[] = [];
     open(calls);
     type("10305");
+    await waitForSummary("1 set ready");
+    expect(target.textContent).toContain("Lion Knights' Castle");
 
     button("Import 1 set").click();
     await vi.waitFor(() => {
       expect(target.textContent).toContain("1 set added with a copy");
     });
 
-    // refresh() put the new kit into the store; the frozen plan means the row is
-    // still on screen instead of being reclassified as "already yours" and
-    // vanishing.
     expect(get(kits).map((kit) => kit.set_number)).toEqual(["10305-1"]);
     expect(target.querySelectorAll('ul[aria-label="Sets in this import"] > li')).toHaveLength(1);
     expect(target.textContent).toContain("Lion Knights' Castle");

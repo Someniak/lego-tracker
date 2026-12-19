@@ -113,18 +113,18 @@ A haul, a wish list, or a column copied out of a spreadsheet is one paste.
 semicolons, spaces or newlines, whatever the list arrives in:
 
 1. Paste `10305, 75192, 10276`.
-2. Press **Import 3 sets**.
-3. Each number is looked up once, then becomes a kit with **one copy** in the
-   condition you pick. No purchase price is recorded, so Paid defaults to the
-   set's RRP until you enter what you paid; the copy's worth uses the latest
-   collected market estimate for that condition (else the set's retail price)
-   until a lookup or price scan refreshes it.
+2. Each number's catalog details load automatically before you import; rows show
+   the found set's picture, name, pieces and retail price, or **Not in the
+   catalog**.
+3. Press **Import N sets**. Saving reuses the fetched catalog facts, adding
+   **one copy** per set in the chosen condition. No purchase price is recorded,
+   so Paid defaults to the set's RRP until you enter what you paid; worth comes
+   from the latest collected market estimate (else retail) and later price scans.
 
 Every row says what happened to it — **Added**, **Already yours**, **Not in the
 catalog**, or a failure with its own **Retry**. Repeats, numbers you already own
-and anything that cannot be a set number are listed before you start and skipped
-without spending a lookup. Fifty sets per paste; the catalog is asked once per
-set, one after another.
+and anything that cannot be a set number are listed as skipped before any lookup
+is spent. Fifty sets per paste; lookups and saves run sequentially.
 
 ## Current prices
 

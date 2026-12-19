@@ -446,12 +446,14 @@ apart.
 ### Bulk import
 
 `components/BulkImportModal.svelte` turns a pasted list of set numbers into kits.
-The work runs in the client, one set at a time, over the endpoints the single form
-already uses: `GET /catalog/set/<number>`, `POST /kits`, `POST /kits/<id>/copies`.
-That is a deliberate trade. A batch endpoint would answer once, at the end, and the
-useful property here is a row that finishes as it finishes — plus a retry that
-repeats only the step that failed (a kit that saved but whose copy did not is
-retried as a copy, never as a second kit).
+It auto-previews each ready number after a short debounce, sequentially calling
+`GET /catalog/set/<number>` and storing the match in its row (`ready` /
+`notfound` / `failed`) so the user sees facts before importing. Import then
+saves only ready matches with `POST /kits` and `POST /kits/<id>/copies`, reusing
+the preview result with no second catalog read. That is a deliberate trade: no
+batch endpoint hides progress, and a retry after a run re-reads the catalog
+except a kit that saved whose copy failed, which repeats only the copy. Help
+copy stays in tooltips rather than paragraphs above the form.
 
 The rules worth knowing live in `lib/bulkImport.ts` and are unit-tested there:
 what can be a set number, when two pasted numbers are the same set (`10305` and
