@@ -189,16 +189,16 @@ describe("KitFormModal lookup-first wizard", () => {
     flushSync();
 
     expect(target.querySelector('[aria-current="step"]')?.textContent).toContain("Details");
-    expect(input("#kit-name").value).toBe("Women of NASA");
-    expect(input("#kit-theme").value).toBe("Ideas · NASA");
-    expect(input("#kit-year").value).toBe("2017");
-    expect(input("#kit-pieces").value).toBe("231");
-    expect(input("#kit-minifigs").value).toBe("4");
-    expect(input("#kit-retail").value).toBe("24.99");
-    expect(input("#kit-name").readOnly).toBe(true);
-    expect(input("#kit-theme").readOnly).toBe(true);
-    expect(input("#kit-pieces").readOnly).toBe(true);
-    expect(input("#kit-retail").readOnly).toBe(true);
+    expect(target.querySelector("#kit-name")).toBeNull();
+    expect(target.querySelector("#kit-theme")).toBeNull();
+    expect(target.querySelector("#kit-pieces")).toBeNull();
+    const flat = (target.textContent ?? "").replace(/\s+/g, " ");
+    expect(flat).toContain("Women of NASA");
+    expect(flat).toContain("Ideas · NASA · 2017");
+    expect(flat).toContain("Pieces 231");
+    expect(flat).toContain("Minifigs 4");
+    expect(flat).toContain("Retail €24.99");
+    expect(target.querySelector("#kit-notes")).not.toBeNull();
     expect(target.textContent).not.toContain("Catalog facts stay locked");
     expect(target.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
 

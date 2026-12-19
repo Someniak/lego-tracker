@@ -146,15 +146,17 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
-- **Add kit is a lookup-first wizard** — step 1 is a compact modal with a
-  two-step stepper, the set number and one full-width primary **Fetch details**
-  action. Enter in the set-number field triggers lookup (never a form submit,
-  so no stray “A name is required” error). After a catalog hit (or **Enter
-  details manually** when lookup recovers nothing) step 2 shows a bordered
-  **Set details** panel and an optional **Add a copy now** checkbox that expands
-  the copy fields inside its own bordered panel, with Back/Change navigation.
-  Editing an existing kit stays directly editable. Catalog facts stay read-only
-  unless lookup failed; notes and copy fields are always editable.
+- **Add kit is a lookup-first wizard** — both steps share a compact `max-w-md`
+  modal width. Step 1 has the two-step stepper, set number and one full-width
+  primary **Fetch details** action. Enter in the set-number field triggers
+  lookup (never a form submit, so no stray “A name is required” error). After a
+  catalog hit, step 2 condenses the fetched facts into a read-only summary
+  (Name, Theme · Year, Pieces/Minifigs/Retail stats) instead of grey form
+  fields; after **Enter details manually** it shows editable fields with a
+  manual-entry note. Step 2 also has a bordered **Add a copy now** checkbox
+  expanding copy fields inside its own panel, with Back/Change navigation.
+  Editing an existing kit stays directly editable. Notes and copy fields are
+  always editable.
 - **Money values use sans tabular figures** — `.price` now uses the UI sans with
   `tabular-nums` instead of monospace, so euro values align in columns without
   clashing with labels; set numbers stay monospace as identifiers.

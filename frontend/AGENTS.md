@@ -78,14 +78,20 @@ form. Four rules there are deliberate, not accidents:
   `applyCatalog()` fills name/theme/pieces/minifigs/year and only puts the
   catalog's RRP into an **empty** price field — money you entered is never
   replaced by a market figure.
-- **Add kit is a two-step wizard.** Step 1 is a narrower modal with a two-step
-  stepper, set number and one full-width primary Fetch details action. Step 2
-  groups fields into separate bordered sections: Set details, then an optional
-  Add a copy now checkbox that expands the copy fields inside its own section.
-  Back / Change return to lookup. Editing an existing kit goes straight to the
-  fields and stays editable. Enter in the set-number field triggers Fetch
-  details, never a form submit. Do not dump the whole form in step 1 or
-  reintroduce the old locked-fields helper paragraph.
+- **Add kit is a two-step wizard.** Both steps keep the same compact `max-w-md`
+  modal width. Step 1 has the two-step stepper, set number and one full-width
+  primary Fetch details action. Step 2 groups fields into separate bordered
+  sections: Set details, then an optional Add a copy now checkbox that expands
+  the copy fields inside its own section. Back / Change return to lookup.
+  Editing an existing kit goes straight to its fields, stays editable and uses
+  `max-w-lg`. Enter in the set-number field triggers Fetch details, never a form
+  submit. Do not dump the whole form in step 1 or reintroduce the old
+  locked-fields helper paragraph.
+- **Fetched catalog facts are a compact read-only summary, not form fields.**
+  When `detailsLocked` is true in step 2, show Name, Theme · Year and a
+  three-stat Pieces/Minifigs/Retail row instead of grey readonly inputs; state
+  still carries the values for submit. Manual fallback and editing keep real
+  editable inputs.
 - **Catalog facts are editable only when lookup recovers nothing.**
   In the add wizard's step 2, `KitFormModal` keeps name, theme, year, pieces,
   minifigs and retail `readonly` while lookup is available. `CatalogLookup`
