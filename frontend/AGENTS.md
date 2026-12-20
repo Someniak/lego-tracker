@@ -188,8 +188,9 @@ on both screens. Things there are deliberate:
   stores after a scan because rescan data feeds collection worth, and reload
   `GET /api/pricing` when a mounted Dashboard panel sees the shared scan end.
 - **The kit page shows its retail price plus prices and history.** Its header
-  tiles cover You own, Pieces, Total value, Paid and **Retail price** (with `—`
-  when none is recorded). `KitDetail.svelte` loads
+  tiles cover You own, Pieces, Total value (with the signed gain against Paid
+  beneath the value), Paid and **Retail price** (with `—` when none is
+  recorded). `KitDetail.svelte` loads
   `GET /api/kits/{id}/prices` alongside copies. Its headline is the 3-day median
   of daily closes per condition (`typicalPrices` in `lib/pricing.ts`, anchored
   to the newest snapshot) with source chips; `PriceHistoryChart.svelte` draws

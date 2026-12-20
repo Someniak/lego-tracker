@@ -268,16 +268,16 @@
       <dd class="price text-lg font-bold text-night">
         {liveValue === null ? "—" : euro(liveValue)}
       </dd>
-    </div>
-    <div class="rounded-stud border-2 border-plate bg-white p-3">
-      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Paid</dt>
-      <dd class="price text-lg font-bold text-night">{paidKnown ? euro(spent) : "—"}</dd>
       {#if ownedCount > 0 && gainValue !== null}
         <!-- The comparison is the reason someone records a purchase price. -->
         <dd class="text-xs font-semibold {gainValue >= 0 ? 'text-condSealed' : 'text-brick'}">
           {gainValue >= 0 ? "+" : ""}{euro(gainValue)}
         </dd>
       {/if}
+    </div>
+    <div class="rounded-stud border-2 border-plate bg-white p-3">
+      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Paid</dt>
+      <dd class="price text-lg font-bold text-night">{paidKnown ? euro(spent) : "—"}</dd>
     </div>
     <div class="rounded-stud border-2 border-plate bg-white p-3">
       <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Retail price</dt>
