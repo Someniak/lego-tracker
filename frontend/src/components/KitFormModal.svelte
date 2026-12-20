@@ -146,6 +146,16 @@
     return Number.isFinite(n) && n > 0 ? n : 0;
   }
 
+  /** Fetch the saved set's market quote; never fail the kit save because of it. */
+  async function refreshSetPrice(setNumber: string): Promise<string | null> {
+    try {
+      await api.post(`/pricing/${encodeURIComponent(setNumber)}/refresh`);
+      return null;
+    } catch (err) {
+      return err instanceof ApiError ? err.message : "Price update failed.";
+    }
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
@@ -200,25 +210,28 @@
         flash(`Updated ${payload.set_number}.`);
       } else {
         const created = await api.post<Kit>("/kits", payload);
+        const priceRefresh = refreshSetPrice(created.set_number);
+        let notice = `Added ${payload.set_number} to your collection.`;
+        let kind: "ok" | "err" = "ok";
         if (copyPayload) {
           try {
             await api.post<Copy>(`/kits/${created.id}/copies`, copyPayload);
-            flash(
-              `Added ${payload.set_number} and ${copyPayload.quantity === 1 ? "a copy" : `${copyPayload.quantity} copies`}.`,
-            );
+            notice = `Added ${payload.set_number} and ${copyPayload.quantity === 1 ? "a copy" : `${copyPayload.quantity} copies`}.`;
           } catch (err) {
             // The kit is already saved, so do not imply the whole submit failed:
             // resubmitting would now collide with its set number.
-            flash(
-              `${payload.set_number} was added, but its copy was not: ${
-                err instanceof ApiError ? err.message : "unknown error"
-              } — add it from the kit page.`,
-              "err",
-            );
+            notice = `${payload.set_number} was added, but its copy was not: ${
+              err instanceof ApiError ? err.message : "unknown error"
+            } — add it from the kit page.`;
+            kind = "err";
           }
-        } else {
-          flash(`Added ${payload.set_number} to your collection.`);
         }
+        const priceError = await priceRefresh;
+        if (priceError) {
+          notice += ` Price update failed: ${priceError}`;
+          kind = "err";
+        }
+        flash(notice, kind);
       }
       await refresh();
       onclose();

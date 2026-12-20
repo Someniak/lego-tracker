@@ -216,6 +216,61 @@ describe("KitFormModal lookup-first wizard", () => {
     expect(input("#kit-theme").readOnly).toBe(false);
   });
 
+  it("refreshes the saved kit's price automatically", async () => {
+    const calls: Array<{ method: string; url: string }> = [];
+    const created = {
+      id: 42,
+      ...catalogSet.kit,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      owned_count: 0,
+      owned_pieces: 0,
+      owned_value_cents: 0,
+      spent_cents: 0,
+      paid_known: false,
+      condition: "",
+      conditions: [],
+      market_new_cents: null,
+      market_used_cents: null,
+      market_fetched_at: null,
+      market_is_stale: false,
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      calls.push({ method, url });
+      if (url === "/api/catalog/status") return json({ configured: true });
+      if (url.startsWith("/api/catalog/set/")) return json(catalogSet);
+      if (method === "POST" && url === "/api/kits") return json(created, 201);
+      if (method === "POST" && url === "/api/pricing/21312-1/refresh") return json({});
+      if (url === "/api/kits") return json([]);
+      if (url === "/api/stats") return json({});
+      if (url === "/api/kits/themes") return json([]);
+      return json({ error: { code: "not_found", message: `unexpected ${method} ${url}` } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await mountForm();
+
+    type(input("#kit-number"), "21312");
+    button("Fetch details").click();
+    flushSync();
+    await settle();
+    button("Use these details").click();
+    flushSync();
+
+    const submit = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(submit).not.toBeNull();
+    submit!.click();
+    await vi.waitFor(() => {
+      expect(calls.some((call) => call.url === "/api/pricing/21312-1/refresh")).toBe(true);
+    });
+    const writes = calls.filter((call) => call.method === "POST").map((call) => call.url);
+    expect(writes).toEqual([
+      "/api/kits",
+      "/api/pricing/21312-1/refresh",
+    ]);
+  });
+
   it("keeps catalog fields locked after Fetch details finds the set and supports adding a copy", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

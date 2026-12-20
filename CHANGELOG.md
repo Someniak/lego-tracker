@@ -118,6 +118,10 @@ current work sits under **Unreleased**.
   (catalog facts) and BrickOwl (prices) APIs only; Brickset's public page is a
   fallback when BrickOwl has no figure, so it no longer produces rate-limit
   warnings during a normal rescan.
+- **New kits fetch their price automatically** — saving a new kit from the Add
+  kit form now calls that set's price refresh by default, overlapped with adding
+  its optional first copy; a price failure is reported in the toast but never
+  blocks saving the kit.
 - **Compact price summary on the kit page** — current New/Used prices, snapshot
   time and **Update price** sit in one header row instead of large tiles.
   History rows are denser, repeat shared sources once, and keep only the latest

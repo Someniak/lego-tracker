@@ -91,6 +91,9 @@ catalog — **no account or API key required**:
 3. Step 2 shows the set details. Optionally tick **Add a copy now** there to
    expand the copy fields (condition, quantity, price). If Fetch details finds
    nothing, **Enter details manually** unlocks those fields for hand entry.
+   Saving a new kit automatically runs a single-set price refresh, so its
+   market values appear without a separate **Update prices** step; a price
+   failure never stops the kit from being saved.
 
 Everything it learns is cached in your own database **permanently**, including the
 image bytes. So a set you have looked up once opens instantly forever, works with
