@@ -117,7 +117,7 @@ describe("KitDetail prices", () => {
     expect(text).toContain("2 snapshots");
     expect(text).toContain("€362.00");
     expect(text).toContain("€387.00");
-    expect(text).toContain("New BrickOwl · Used Brickset");
+    expect(text).toContain("BrickOwl · Brickset");
     expect(text).toContain("Brickset");
     expect(text).toContain("stale");
     expect(text).toContain("Update price");
@@ -153,7 +153,8 @@ describe("KitDetail prices", () => {
 
     const text = (target.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain("New Unknown");
-    expect(text).toContain("New not quoted · Used BrickOwl");
+    expect(text).toContain("BrickOwl");
+    expect(text).not.toContain("New not quoted");
     expect(text).toContain("New Unknown Used €395.00");
     expect(text).toContain("€395.00");
   });

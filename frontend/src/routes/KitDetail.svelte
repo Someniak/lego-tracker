@@ -4,7 +4,6 @@
   import { flash, refresh, loading } from "../lib/stores";
   import { centsToInput, count, euro, parseEuroToCents, shortDate, shortDateTime } from "../lib/format";
   import { conditionClasses, conditionLabel, copyValueCaption, gain } from "../lib/collection";
-  import { sourceList } from "../lib/pricing";
   import { link, navigate } from "../lib/router";
   import type { Copy, Kit, KitPriceHistory, PriceHistoryPoint } from "../lib/types";
   import ConfirmModal from "../components/ConfirmModal.svelte";
@@ -95,13 +94,12 @@
   const olderHistory = $derived(priceHistory.slice(3));
 
   function historySourceLine(point: PriceHistoryPoint): string {
-    const sealed = sourceList(point.sealed_sources);
-    const used = sourceList(point.opened_sources);
-    if (sealed && sealed === used) return sealed;
-    return [
-      sealed ? `New ${sealed}` : "New not quoted",
-      used ? `Used ${used}` : "Used not quoted",
-    ].join(" · ");
+    const names: string[] = [];
+    for (const value of [...point.sealed_sources, ...point.opened_sources]) {
+      const name = value.label?.trim() || value.source;
+      if (name && !names.includes(name)) names.push(name);
+    }
+    return names.join(" · ") || "No source";
   }
 
   async function runPending() {
