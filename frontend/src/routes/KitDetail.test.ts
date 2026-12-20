@@ -126,9 +126,79 @@ describe("KitDetail prices", () => {
     expect(text).toContain("Brickset €387.00");
     expect(text).not.toContain("BrickOwl · Brickset");
     expect(text).toContain("stale");
-    expect(text).toContain("Update price");
     expect(text).toContain("Retail price €399.99");
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/kits/30/prices")).toBe(true);
+
+    const actions = target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    expect(actions).not.toBeNull();
+    actions!.click();
+    flushSync();
+    const menu = target.querySelector('[role="menu"]');
+    expect(menu).not.toBeNull();
+    expect(menu!.getAttribute("aria-label")).toBe("Set actions");
+    expect(menu!.textContent).toContain("Refresh prices");
+    expect(menu!.textContent).toContain("Refresh set details");
+  });
+
+  it("refreshes prices and set details from the actions menu", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/kits/30") return json(kit);
+      if (url === "/api/kits/30/copies") return json([]);
+      if (url === "/api/kits/30/prices") return json(history);
+      if (method === "POST" && url === "/api/pricing/10305/refresh") return json({});
+      if (method === "POST" && url === "/api/kits/30/refresh-details") {
+        return json({ changed: true, kit });
+      }
+      if (url === "/api/kits") return json([kit]);
+      if (url === "/api/stats") return json({});
+      if (url === "/api/kits/themes") return json([]);
+      return json({ error: { code: "not_found", message: "no route" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    app = mount(KitDetail, { target, props: { id: 30 } });
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+
+    const actions = () =>
+      target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    const menuItem = (label: string) =>
+      [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) =>
+        (item.textContent ?? "").includes(label),
+      )!;
+
+    actions().click();
+    flushSync();
+    menuItem("Refresh prices").click();
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url) === "/api/pricing/10305/refresh" &&
+          (init?.method ?? "GET").toUpperCase() === "POST",
+      ),
+    ).toBe(true);
+
+    actions().click();
+    flushSync();
+    menuItem("Refresh set details").click();
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url) === "/api/kits/30/refresh-details" &&
+          (init?.method ?? "GET").toUpperCase() === "POST",
+      ),
+    ).toBe(true);
   });
 
   it("paginates price history when expanded", async () => {

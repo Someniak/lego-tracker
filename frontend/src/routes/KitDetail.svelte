@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { ApiError, api } from "../lib/api";
+  import { ApiError, api, requestWithTimeout } from "../lib/api";
   import { flash, refresh, loading } from "../lib/stores";
   import { centsToInput, count, euro, parseEuroToCents, shortDate, shortDateTime } from "../lib/format";
   import { conditionClasses, conditionLabel, copyValueCaption, gain } from "../lib/collection";
@@ -24,6 +24,10 @@
   let historyPage = $state(1);
   let loadError = $state("");
   let priceBusy = $state(false);
+  let detailsBusy = $state(false);
+  let actionsOpen = $state(false);
+  let actionsWrap = $state<HTMLDivElement>();
+  let actionsButton = $state<HTMLButtonElement>();
 
   let showKitForm = $state(false);
   let copyForm = $state<{ open: boolean; copy: Copy | null }>({ open: false, copy: null });
@@ -63,18 +67,66 @@
     }
   }
 
+  function closeActions(restoreFocus = false) {
+    actionsOpen = false;
+    if (restoreFocus) actionsButton?.focus();
+  }
+
+  function onWindowClick(event: MouseEvent) {
+    if (actionsOpen && actionsWrap && !actionsWrap.contains(event.target as Node)) {
+      actionsOpen = false;
+    }
+  }
+
+  function onWindowKey(event: KeyboardEvent) {
+    if (actionsOpen && event.key === "Escape") {
+      event.preventDefault();
+      closeActions(true);
+    }
+  }
+
   async function refreshPrice() {
-    if (!kit || priceBusy) return;
+    if (!kit || priceBusy || detailsBusy) return;
     priceBusy = true;
     try {
       await api.post(`/pricing/${encodeURIComponent(kit.set_number)}/refresh`);
       await Promise.all([load(), refresh()]);
-      flash("Price updated.");
+      flash("Prices refreshed.");
     } catch (err) {
-      flash(err instanceof ApiError ? err.message : "Could not update that set's price.", "err");
+      flash(err instanceof ApiError ? err.message : "Could not refresh that set's prices.", "err");
     } finally {
       priceBusy = false;
     }
+  }
+
+  function startRefreshPrices() {
+    if (priceBusy || detailsBusy) return;
+    actionsOpen = false;
+    void refreshPrice();
+  }
+
+  async function refreshSetDetails() {
+    if (!kit || detailsBusy || priceBusy) return;
+    detailsBusy = true;
+    try {
+      const result = await requestWithTimeout<{ changed: boolean; kit: Kit }>(
+        `/kits/${id}/refresh-details`,
+        "POST",
+        120_000,
+      );
+      await Promise.all([load(), refresh()]);
+      flash(result.changed ? "Set details refreshed." : "Set details are already up to date.");
+    } catch (err) {
+      flash(err instanceof ApiError ? err.message : "Could not refresh that set's details.", "err");
+    } finally {
+      detailsBusy = false;
+    }
+  }
+
+  function startRefreshDetails() {
+    if (detailsBusy || priceBusy) return;
+    actionsOpen = false;
+    void refreshSetDetails();
   }
 
   onMount(load);
@@ -212,6 +264,8 @@
   }
 </script>
 
+<svelte:window onclick={onWindowClick} onkeydown={onWindowKey} />
+
 {#if $loading && !kit}
   <p class="py-10 text-center text-sm text-steel">Loading…</p>
 {:else if loadError || !kit}
@@ -242,7 +296,86 @@
         </p>
       </div>
     </div>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="relative" bind:this={actionsWrap}>
+        <button
+          type="button"
+          bind:this={actionsButton}
+          class="btn-ghost"
+          aria-haspopup="menu"
+          aria-expanded={actionsOpen}
+          disabled={priceBusy || detailsBusy}
+          onclick={() => (actionsOpen = !actionsOpen)}
+        >
+          Actions
+          <svg
+            viewBox="0 0 24 24"
+            class="h-3.5 w-3.5 transition-transform {actionsOpen ? 'rotate-180' : ''}"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        {#if actionsOpen}
+          <div
+            class="absolute right-0 z-30 mt-2 w-56 rounded-stud border-2 border-plate bg-white p-1.5 shadow-crisp"
+            role="menu"
+            aria-label="Set actions"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2.5 rounded-stud px-2.5 py-2 text-left text-sm font-medium text-night transition hover:bg-stud/70 disabled:pointer-events-none disabled:opacity-50"
+              disabled={priceBusy || detailsBusy}
+              onclick={startRefreshPrices}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4 w-4 shrink-0 text-steel {priceBusy
+                  ? 'animate-spin motion-reduce:animate-none'
+                  : ''}"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
+                <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              {priceBusy ? "Refreshing prices…" : "Refresh prices"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2.5 rounded-stud px-2.5 py-2 text-left text-sm font-medium text-night transition hover:bg-stud/70 disabled:pointer-events-none disabled:opacity-50"
+              disabled={priceBusy || detailsBusy}
+              onclick={startRefreshDetails}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4 w-4 shrink-0 text-steel {detailsBusy
+                  ? 'animate-spin motion-reduce:animate-none'
+                  : ''}"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21V5.5Z"
+                  stroke-linejoin="round"
+                />
+                <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20" stroke-linejoin="round" />
+              </svg>
+              {detailsBusy ? "Refreshing details…" : "Refresh set details"}
+            </button>
+          </div>
+        {/if}
+      </div>
       <button class="btn-ghost" onclick={() => (showKitForm = true)}>Edit kit</button>
       <button class="btn-ghost text-brick" onclick={askDeleteKit}>Delete</button>
     </div>
@@ -350,13 +483,22 @@
           {typical.windowDays}-day median
         </span>
       </div>
-      <button
-        class="rounded-stud border-2 border-plate bg-white px-2.5 py-1 text-xs font-semibold text-steel transition hover:bg-plate/30 disabled:opacity-50"
-        disabled={priceBusy}
-        onclick={refreshPrice}
-      >
-        {priceBusy ? "Updating…" : "Update price"}
-      </button>
+      {#if priceBusy || detailsBusy}
+        <span class="flex items-center gap-1.5 text-xs font-medium text-[#b45309]" role="status">
+          <svg
+            viewBox="0 0 24 24"
+            class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" stroke-opacity="0.25" />
+            <path d="M21 12a9 9 0 0 0-9-9" stroke-linecap="round" />
+          </svg>
+          Refreshing…
+        </span>
+      {/if}
     </div>
 
     <div class="grid gap-4 px-4 py-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:items-start">

@@ -263,3 +263,57 @@ async fn update_existing_entries_refreshes_missing_retail_and_cached_page() {
     assert_eq!(again["failed"], json!([]));
     assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn refresh_kit_details_refreshes_one_kit_from_the_catalog() {
+    let fake = start_fake();
+    let mut app = TestApp::new(&fake.base_url).await;
+    app.register().await;
+
+    let (status, kit) = app
+        .call(
+            "POST",
+            "/api/kits",
+            Some(json!({
+                "set_number": "10305",
+                "name": "Old name",
+                "theme": "Old theme",
+                "release_year": null,
+                "piece_count": 0,
+                "minifig_count": 0,
+                "retail_price_cents": 0,
+                "notes": "Keep these notes"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{kit}");
+    let kit_id = kit["id"].as_i64().unwrap();
+
+    // Another unauthenticated call cannot refresh an owned kit.
+    let cookie = app.cookie.take();
+    let (status, _) = app
+        .call("POST", &format!("/api/kits/{kit_id}/refresh-details"), None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    app.cookie = cookie;
+
+    let (status, result) = app
+        .call("POST", &format!("/api/kits/{kit_id}/refresh-details"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["changed"], true);
+    assert_eq!(result["kit"]["name"], "Lion Knights' Castle");
+    assert_eq!(result["kit"]["theme"], "Icons · Castle System");
+    assert_eq!(result["kit"]["retail_price_cents"], 39_999);
+    assert_eq!(result["kit"]["notes"], "Keep these notes");
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
+
+    // The kit page action always re-reads the catalog; a second call spends a
+    // request but reports no field change.
+    let (status, again) = app
+        .call("POST", &format!("/api/kits/{kit_id}/refresh-details"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["changed"], false);
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 2);
+}

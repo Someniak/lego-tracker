@@ -211,7 +211,10 @@ on both screens. Things there are deliberate:
   by default and paginates its snapshots (5 per page, newest first) with
   Newer/Older controls. Its rows put date, New/Used values and each source's
   own figure on separate lines in a responsive column layout, with stale flags.
-  It provides an **Update price** action for that set.
+  The kit header's **Actions** menu holds **Refresh prices** (one-set price
+  refresh) and **Refresh set details** (POST `/kits/{id}/refresh-details`,
+  2-minute timeout); disable both while either runs and keep the standalone
+  Update price button out of the Market prices header.
 - **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` /
   `gainLine`; `0%` beside a real euro movement would read as "unchanged". An
   explicit €0 paid is plotted as a known base (`spent_known` / `total_spent_known`)
