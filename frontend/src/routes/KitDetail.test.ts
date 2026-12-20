@@ -114,6 +114,7 @@ describe("KitDetail prices", () => {
     expect(text).toContain("Used 3-day median €395.00");
     expect(text).toContain("Latest");
     expect(text).toContain("Price history");
+    expect(target.querySelector("details")?.open).toBe(false);
     expect(text).toContain("2 snapshots");
     expect(text).toContain("3-day median");
     expect(text).toContain("Price trend");

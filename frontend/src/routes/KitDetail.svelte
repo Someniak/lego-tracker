@@ -430,14 +430,28 @@
     </div>
 
     {#if priceHistory.length > 0}
-      <div class="border-t border-plate bg-stud/20 px-4 py-3">
-        <div class="flex items-baseline justify-between gap-2">
-          <h3 class="section-title">Price history</h3>
+      <details class="group border-t border-plate bg-stud/20">
+        <summary
+          class="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 marker:hidden [&::-webkit-details-marker]:hidden"
+        >
+          <span class="flex items-center gap-1.5">
+            <svg
+              viewBox="0 0 24 24"
+              class="h-3 w-3 text-steel transition-transform group-open:rotate-90"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.5"
+              aria-hidden="true"
+            >
+              <path d="m9 5 7 7-7 7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="section-title">Price history</span>
+          </span>
           <span class="text-[0.65rem] text-steel">
             {priceHistory.length} snapshot{priceHistory.length === 1 ? "" : "s"}
           </span>
-        </div>
-        <div class="mt-1.5">
+        </summary>
+        <div class="px-4 pb-3">
           {@render historyRows(previewHistory)}
           {#if olderHistory.length > 0}
             <details class="mt-1 border-t border-plate pt-1">
@@ -450,7 +464,7 @@
             </details>
           {/if}
         </div>
-      </div>
+      </details>
     {/if}
   </section>
 

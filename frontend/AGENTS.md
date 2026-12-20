@@ -186,10 +186,11 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
   `GET /api/kits/{id}/prices` alongside copies. Its headline is the 3-day median
   of daily closes per condition (`typicalPrices` in `lib/pricing.ts`, anchored
   to the newest snapshot) with source chips; `PriceHistoryChart.svelte` draws
-  the New/Used trend in accessible inline SVG (colour + legend + point titles);
-  history rows newest first put date, New/Used values and each source's own
-  figure on separate lines in a responsive column layout, with stale flags.
-  It provides an **Update price** action for that set.
+  the New/Used trend in accessible inline SVG (colour + legend, custom hover
+  overlay, no native chart tooltip); the Price history disclosure is collapsed
+  by default, and its rows newest first put date, New/Used values and each
+  source's own figure on separate lines in a responsive column layout, with
+  stale flags. It provides an **Update price** action for that set.
 - **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` /
   `gainLine`; `0%` beside a real euro movement would read as "unchanged". An
   explicit €0 paid is plotted as a known base (`spent_known` / `total_spent_known`)
