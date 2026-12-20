@@ -66,7 +66,7 @@ impl Source {
                     tracing::warn!(%number, "catalog rate-limited the request");
                     ServiceError::domain(
                         "catalog_rate_limited",
-                        "The catalog is rate-limiting lookups. Try again in a minute.",
+                        "The catalog is rate-limiting lookups. Try again later.",
                         axum::http::StatusCode::TOO_MANY_REQUESTS,
                     )
                 }

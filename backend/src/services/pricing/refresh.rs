@@ -155,7 +155,8 @@ fn ask_every_source_blocking(
     let mut first_error: Option<ServiceError> = None;
     let mut answered = 0usize;
     let mut refused: Vec<&'static str> = Vec::new();
-    let mut keyed_market_answered = false;
+    let mut keyed_sealed = false;
+    let mut keyed_opened = false;
 
     let providers: Vec<_> = sources
         .providers()
@@ -163,10 +164,10 @@ fn ask_every_source_blocking(
         .filter(|provider| provider.configured() && provider.supports_prices())
         .collect();
     for provider in providers {
-        // A keyed API that supplied the set's market figure wins; public pages
-        // are fallbacks for sets the keyed provider could not price, not extra
-        // requests during every rescan.
-        if keyed_market_answered && !provider.requires_credentials() {
+        // Keyed APIs are preferred. Only when they together supply both
+        // conditions are public pages skipped; a missing condition may fall
+        // back to an explicitly enabled public source.
+        if !provider.requires_credentials() && keyed_sealed && keyed_opened {
             continue;
         }
         let source = provider.id();
@@ -175,8 +176,9 @@ fn ask_every_source_blocking(
         match provider.fetch_quote(normalized, name) {
             Ok(quote) => {
                 answered += 1;
-                if provider.requires_credentials() && quote.has_market() {
-                    keyed_market_answered = true;
+                if provider.requires_credentials() {
+                    keyed_sealed |= quote.sealed_cents.is_some();
+                    keyed_opened |= quote.opened_cents.is_some();
                 }
                 combined.absorb(quote);
             }

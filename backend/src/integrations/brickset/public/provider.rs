@@ -15,8 +15,8 @@ pub const PROVIDER_ID: &str = "brickset";
 pub const PROVIDER_LABEL: &str = "Brickset";
 
 /// After a 429, stop asking Brickset for a while instead of hammering it for
-/// every remaining set in a rescan.
-const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(60);
+/// every remaining set in a rescan. Brickset's IP blocks can outlive a minute.
+const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 
 /// The public Brickset page, kept as the keyless catalog/price fallback.
 /// Shares one base URL and pacer across every capability it supplies.
@@ -40,10 +40,26 @@ impl BricksetPublic {
         let api_configured = std::env::var("BRICKSET_API_KEY")
             .map(|value| !value.trim().is_empty())
             .unwrap_or(false);
+        let public_prices = std::env::var("BRICKSET_PUBLIC_PRICES")
+            .map(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
+            .unwrap_or(false);
+        // Public Brickset is a fallback, not a bulk feed: request spacing can
+        // be made slower without changing correctness, and defaults to 3 s
+        // when this opt-in path is used.
+        let gap_ms = std::env::var("BRICKSET_PUBLIC_GAP_MS")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .filter(|gap| *gap > 0)
+            .unwrap_or(3000);
         Self {
             source: Source::from_env(),
-            pacer: Pacer::new(750),
-            prices_enabled: !api_configured,
+            pacer: Pacer::new(gap_ms),
+            prices_enabled: !api_configured || public_prices,
         }
     }
 
@@ -106,7 +122,7 @@ impl BricksetPublic {
 fn catalog_rate_limited() -> ServiceError {
     ServiceError::domain(
         "catalog_rate_limited",
-        "The catalog is rate-limiting lookups. Try again in a minute.",
+        "The catalog is rate-limiting lookups. Try again later.",
         axum::http::StatusCode::TOO_MANY_REQUESTS,
     )
 }

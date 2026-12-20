@@ -739,6 +739,62 @@ async fn a_keyed_price_api_skips_public_fallbacks_when_it_answers() {
     );
 }
 
+/// A public fallback is still asked when keyed providers cover only one
+/// condition (for example BrickOwl has Used but no New).
+#[tokio::test]
+async fn a_public_fallback_can_fill_a_condition_missing_from_keyed_apis() {
+    let fake = start_fake(vec![
+        (
+            "/catalog/id_lookup*",
+            200,
+            serde_json::json!({ "boids": ["BOID-10305"] })
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "/catalog/availability*",
+            200,
+            serde_json::json!({
+                "1": {
+                    "con": "new",
+                    "lot_condition": "news",
+                    "price": "451.83",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                }
+            })
+            .to_string()
+            .into_bytes(),
+        ),
+        (
+            "/10305-1",
+            200,
+            set_page("10305", "&euro;399.99", Some("362"), Some("387")),
+        ),
+    ]);
+    let sources = PriceRegistry::new(vec![
+        Arc::new(BrickOwlApi::new("test-key", &fake.base_url).with_gap(0)),
+        Arc::new(BricksetPublic::new(&fake.base_url)),
+    ]);
+    let (pool, _dir) = temp_pool().await;
+    let owner = seed_owner(&pool).await;
+    seed_kit(&pool, owner, "10305", 39_999).await;
+
+    let row = services::pricing::refresh(&pool, &sources, owner, "10305")
+        .await
+        .expect("refresh with partial keyed quote");
+    assert_eq!(row.unopened_cents, Some(40_692));
+    assert_eq!(row.opened_cents, Some(38_700));
+    assert!(row.refused_sources.is_empty());
+
+    let seen = fake.seen.lock().unwrap();
+    assert!(
+        seen.iter().any(|path| path == "/10305-1"),
+        "public Brickset should be asked for the missing condition: {seen:?}"
+    );
+}
+
 /// A rescan's quote is the newest collected market data, so it updates the
 /// kit and its copies' worth immediately — not just the Prices screen.
 #[tokio::test]

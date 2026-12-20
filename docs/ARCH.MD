@@ -244,11 +244,14 @@ lock, so it is owner-scoped and disappears when the permit drops.
 | **Opened** | `Used` / `New (Complete)` from the source that answered |
 
 Price sources are asked **in discovery priority order**: keyed providers first.
-When a keyed provider answers with a market figure, public fallbacks are skipped
-for that set, so with `BRICKOWL_API_KEY` a normal rescan gets current market
-values from the BrickOwl API and does not query the public price pages. When no
-keyed provider supplies a market figure, every configured public source is asked
-and the shown figure is the **mean** of the values discovered. Two marketplaces
+When keyed providers together answer both New and Used, public fallbacks are
+skipped for that set, so with `BRICKOWL_API_KEY` a normal rescan gets current
+market values from the BrickOwl API and does not query the public price pages.
+When a condition is still missing, every configured public source is asked and
+the shown figures are the **mean** of the values discovered. With
+`BRICKSET_API_KEY` set, `BRICKSET_PUBLIC_PRICES=true` is the opt-in for that
+public fallback; requests are spaced by `BRICKSET_PUBLIC_GAP_MS` (default 3000
+ms) and a 429 triggers a 15-minute cooldown. Two marketplaces
 disagreeing about what a box is worth is information, so the aggregate keeps
 every figure and reports both their mean and its workings. Brickset prices are
 **public web-page scrapers** behind the same `Provider` interface as any

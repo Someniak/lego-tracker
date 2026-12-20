@@ -81,7 +81,9 @@ file the keyless public fallbacks are used. Production uses `prd.env` instead.
 | `COOKIE_SECURE` | `false` | **Must be `true` in production** |
 | `SESSION_TTL_SECS` | `2592000` (30 days) | |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
-| `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and price-row introduction (replaces the public price fallback when set) |
+| `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and price-row introduction (replaces the public price fallback when set unless `BRICKSET_PUBLIC_PRICES=true`) |
+| `BRICKSET_PUBLIC_PRICES` | `false` when a Brickset API key is set, otherwise enabled | Re-enable the public Brickset price fallback for conditions missing from keyed sources |
+| `BRICKSET_PUBLIC_GAP_MS` | `3000` | Minimum spacing between public Brickset requests; public page can still answer 429 |
 | `BRICKSET_API_BASE_URL` | `https://brickset.com/api/v3.asmx` | Dev-only override for a fixture or mock |
 | `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for set-fact lookup (fallback after Brickset API) |
 | `REBRICKABLE_BASE_URL` | `https://rebrickable.com/api/v3` | Dev-only override for a fixture or mock |
@@ -313,10 +315,14 @@ EUR (`/items/SET/{set}/price`, sold guide) and is asked alongside the other
 keyed price providers. Without those credentials it is unconfigured and no
 BrickLink public page is queried for prices.
 
-Brickset's public page can answer `429`. That provider then enters a 60-second
+Brickset's public page can answer `429`. That provider then enters a 15-minute
 cooldown: later catalog/price lookups fail fast as `catalog_rate_limited` /
 `price_rate_limited` instead of spending more requests against the wall, while
-BrickOwl's keyed API can still price the set.
+BrickOwl's keyed API can still price the set. To enable the public Brickset page
+even with `BRICKSET_API_KEY` set, opt in with `BRICKSET_PUBLIC_PRICES=true`; it
+is only asked for conditions missing from keyed sources, paced at 3000 ms
+(`BRICKSET_PUBLIC_GAP_MS`), and still reports refusals rather than evading the
+site's limits.
 
 Measured on the live keyless public pages, which is why the fallback order is
 what it is:

@@ -18,7 +18,7 @@ pub(crate) fn get_html(base_gap: &Pacer, url: &str, accept: &str) -> ApiResult<S
     if !base_gap.wait() {
         return Err(ServiceError::domain(
             "price_rate_limited",
-            "A price source is rate-limiting lookups. Try again in a minute.",
+            "A price source is rate-limiting lookups. Try again later.",
             axum::http::StatusCode::TOO_MANY_REQUESTS,
         ));
     }
@@ -55,7 +55,7 @@ pub(crate) fn map_transport(err: ureq::Error, url: &str) -> ServiceError {
             tracing::warn!(%url, "price source rate-limited the request");
             ServiceError::domain(
                 "price_rate_limited",
-                "A price source is rate-limiting lookups. Try again in a minute.",
+                "A price source is rate-limiting lookups. Try again later.",
                 axum::http::StatusCode::TOO_MANY_REQUESTS,
             )
         }

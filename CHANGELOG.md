@@ -94,6 +94,12 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Opt-in public Brickset price fallback** — `BRICKSET_PUBLIC_PRICES=true`
+  re-enables the public Brickset page for missing New/Used conditions even when
+  `BRICKSET_API_KEY` is set. It is only asked when keyed providers leave a
+  condition uncovered, paced at 3000 ms by default (`BRICKSET_PUBLIC_GAP_MS`),
+  and a 429 enters a 15-minute cooldown; this reduces but cannot guarantee
+  avoiding Brickset's server-side rate limits.
 - **BrickOwl price-history fallback for missing conditions** — when current
   availability has no EUR lot for New or Used, the keyed BrickOwl provider reads
   `catalog/price_history` (`current_average_new/used`, reported in GBP) and
