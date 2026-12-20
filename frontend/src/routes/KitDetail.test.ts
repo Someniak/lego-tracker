@@ -154,6 +154,7 @@ describe("KitDetail prices", () => {
     const text = (target.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain("New Unknown");
     expect(text).toContain("New not quoted · Used BrickOwl");
+    expect(text).toContain("New Unknown Used €395.00");
     expect(text).toContain("€395.00");
   });
 });

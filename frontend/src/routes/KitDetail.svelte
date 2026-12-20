@@ -279,8 +279,22 @@
             {#if point.is_stale}<span class="text-[0.7rem] font-semibold text-brick">stale</span>{/if}
           </div>
           <div class="flex shrink-0 items-baseline gap-3 text-xs">
-            <span class="text-steel">New <span class="price font-semibold text-night">{euro(point.unopened_cents)}</span></span>
-            <span class="text-steel">Used <span class="price font-semibold text-night">{euro(point.opened_cents)}</span></span>
+            <span class="text-steel">
+              New
+              {#if point.unopened_cents !== null}
+                <span class="price font-semibold text-night">{euro(point.unopened_cents)}</span>
+              {:else}
+                <span class="font-semibold text-night">Unknown</span>
+              {/if}
+            </span>
+            <span class="text-steel">
+              Used
+              {#if point.opened_cents !== null}
+                <span class="price font-semibold text-night">{euro(point.opened_cents)}</span>
+              {:else}
+                <span class="font-semibold text-night">Unknown</span>
+              {/if}
+            </span>
           </div>
         </li>
       {/each}
