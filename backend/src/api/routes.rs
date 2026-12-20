@@ -3,7 +3,7 @@ use axum::Router;
 
 use crate::state::AppState;
 
-use super::{auth, catalog, copies, export, health, kits, pricing, spa, stats};
+use super::{auth, catalog, copies, export, health, kits, pricing, settings, spa, stats};
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -12,6 +12,7 @@ pub fn router(state: AppState) -> Router {
         .merge(copies::router())
         .merge(catalog::router())
         .merge(pricing::router())
+        .merge(settings::router())
         .merge(stats::router())
         .merge(export::router())
         .merge(health::router())

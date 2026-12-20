@@ -17,13 +17,13 @@ use crate::error::{ApiResult, ServiceError};
 use crate::integrations::http::BROWSER_UA;
 use crate::integrations::model::{Quote, normalize_set_number};
 use crate::integrations::pacing::Pacer;
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 pub const PROVIDER_ID: &str = "bricklink-api";
 pub const PROVIDER_LABEL: &str = "BrickLink";
 
 const DEFAULT_BASE_URL: &str = "https://api.bricklink.com/api/store/v1";
-const BASE_URL_ENV: &str = "BRICKLINK_API_BASE_URL";
 
 /// RFC 3986 unreserved characters, used for both URL query values and OAuth
 /// percent encoding.
@@ -55,15 +55,19 @@ impl std::fmt::Debug for BrickLinkApi {
 
 impl BrickLinkApi {
     pub fn from_env() -> Self {
-        let read = |key: &str| std::env::var(key).unwrap_or_default().trim().to_string();
-        let base_url = std::env::var(BASE_URL_ENV)
-            .map(|value| value.trim().trim_end_matches('/').to_string())
-            .unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
+        Self::from_settings(&ProviderSettings::from_env())
+    }
+
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
+        let base_url = settings
+            .bricklink_api_base_url
+            .clone()
+            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
         Self::new(
-            read("BRICKLINK_CONSUMER_KEY"),
-            read("BRICKLINK_CONSUMER_SECRET"),
-            read("BRICKLINK_TOKEN_VALUE"),
-            read("BRICKLINK_TOKEN_SECRET"),
+            settings.bricklink_consumer_key.clone(),
+            settings.bricklink_consumer_secret.clone(),
+            settings.bricklink_token_value.clone(),
+            settings.bricklink_token_secret.clone(),
             base_url,
         )
     }

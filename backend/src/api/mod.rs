@@ -8,6 +8,7 @@ mod health;
 mod kits;
 mod pricing;
 mod routes;
+mod settings;
 mod spa;
 mod stats;
 

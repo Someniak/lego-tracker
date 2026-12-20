@@ -14,10 +14,14 @@ pub mod http;
 pub mod model;
 mod pacing;
 mod registry;
+pub mod settings;
 mod traits;
 
 pub use model::{Quote, SetPage, SourceId, SourceValue};
-pub use registry::{CatalogRegistry, PriceRegistry, Registry, discover_providers};
+pub use registry::{
+    CatalogRegistry, PriceRegistry, Registry, discover_providers, discover_providers_with,
+};
+pub use settings::ProviderSettings;
 pub use traits::Provider;
 
 include!(concat!(env!("OUT_DIR"), "/provider_folders.rs"));

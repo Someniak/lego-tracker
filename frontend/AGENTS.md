@@ -248,6 +248,26 @@ uppercase eyebrows, nested rounded shadows or chip stacks.
   concise essentials. After a run, retry re-reads the catalog except
   `copyfailed` rows, which only repeat the copy request.
 
+## Settings screen
+
+`routes/Settings.svelte` is deliberately condensed and owns all optional
+provider credentials/options; `SecretSettingField.svelte` renders each secret
+field's badge and remove action. Every field is marked optional — keyless
+fallbacks keep working. Secrets are write-only and a saved value must never be
+read back or rendered: load configured/source statuses from `GET /api/settings`
+into badges, leave secret inputs (`type="password"`; the Brickset key pool is a
+textarea) blank, and never put a secret in a placeholder, title, error or toast.
+On save send non-secret options, optional endpoint overrides (blank clears the
+app override) plus non-blank secret inputs (blank secret fields are omitted so
+the saved value is kept); after a successful PUT apply the returned statuses,
+clear every secret input and flash. For a credential whose status source is
+`app`, show an explicit remove action that PUTs an empty string for that field
+(delete app override → env fallback). Keep the 8 endpoint overrides in the
+collapsed `Advanced endpoint overrides` disclosure; deployment env config stays
+out of Settings. Validate the positive whole-number Brickset gap client-side and
+keep loading, retry and inline error states. Add Settings to the nav with its
+own active state.
+
 ## Other patterns
 
 - Svelte 5 runes (`$state`, `$derived`, `$effect`).

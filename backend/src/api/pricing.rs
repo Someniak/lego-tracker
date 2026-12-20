@@ -22,9 +22,8 @@ async fn price_list(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(
-        pricing::list(&state.db, user.id, state.providers.prices()).await?,
-    ))
+    let prices = state.providers.prices();
+    Ok(Json(pricing::list(&state.db, user.id, &prices).await?))
 }
 
 async fn refresh_status(
@@ -39,7 +38,8 @@ async fn refresh_price(
     user: CurrentUser,
     Path(set_number): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
-    let row = pricing::refresh(&state.db, state.providers.prices(), user.id, &set_number).await?;
+    let prices = state.providers.prices();
+    let row = pricing::refresh(&state.db, &prices, user.id, &set_number).await?;
     Ok(Json(row))
 }
 
@@ -53,7 +53,8 @@ async fn refresh_all_prices(
             "A full price rescan is already running.",
         )
     })?;
+    let prices = state.providers.prices();
     Ok(Json(
-        pricing::refresh_all(&state.db, state.providers.prices(), user.id, &permit).await?,
+        pricing::refresh_all(&state.db, &prices, user.id, &permit).await?,
     ))
 }

@@ -3,14 +3,12 @@ use crate::error::{ApiResult, ServiceError};
 
 use crate::integrations::http::BROWSER_UA;
 use crate::integrations::model::SetPage;
+use crate::integrations::settings::ProviderSettings;
 
 use super::{normalize_set_number, parse_set_page};
 
 /// Brickset's public set page. No key, no auth, no query parameters.
 const BASE_URL: &str = "https://brickset.com/sets";
-
-/// Overridable so tests can serve a fixture instead of hitting the network.
-const BASE_URL_ENV: &str = "CATALOG_BASE_URL";
 
 /// Where set pages are read from.
 ///
@@ -29,10 +27,19 @@ impl Source {
         }
     }
 
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
+        Self::new(
+            settings
+                .brickset_public_base_url
+                .clone()
+                .unwrap_or_else(|| BASE_URL.to_string()),
+        )
+    }
+
     /// The normal path: the real site, unless `CATALOG_BASE_URL` points elsewhere
     /// (local development against a saved page).
     pub fn from_env() -> Self {
-        Self::new(std::env::var(BASE_URL_ENV).unwrap_or_else(|_| BASE_URL.to_string()))
+        Self::from_settings(&ProviderSettings::from_env())
     }
 
     pub fn base_url(&self) -> &str {

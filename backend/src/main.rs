@@ -51,8 +51,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Keyed APIs are used when their keys are set; public scrapers remain the
     // keyless fallback, so a fresh install still has a catalog and prices.
-    let providers = integrations::Registry::from_env();
-    let images = images::Sources::from_env_with(providers.all_providers());
+    let provider_settings = services::settings::provider_settings(&db)
+        .await
+        .map_err(|e| e.message())?;
+    let providers = integrations::Registry::from_settings(&provider_settings);
+    let images = images::Sources::from_settings_with(
+        providers.all_providers(),
+        provider_settings.image_base_url.as_deref(),
+    );
     tracing::info!(
         catalog = ?providers.catalog().configured_names(),
         prices = ?providers.prices().configured_names(),

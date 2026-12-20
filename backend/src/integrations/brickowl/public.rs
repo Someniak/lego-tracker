@@ -3,6 +3,7 @@ use crate::error::{ApiResult, ServiceError};
 use crate::integrations::http::get_html;
 use crate::integrations::model::{Quote, parse_euro_cents};
 use crate::integrations::pacing::Pacer;
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 pub const PROVIDER_ID: &str = "brickowl";
@@ -19,15 +20,18 @@ const DEFAULT_BASE_URL: &str = "https://www.brickowl.com/catalog";
 
 impl BrickOwlPublic {
     pub fn from_env() -> Self {
-        let base =
-            std::env::var("BRICKOWL_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
-        let api_configured = std::env::var("BRICKOWL_API_KEY")
-            .map(|value| !value.trim().is_empty())
-            .unwrap_or(false);
+        Self::from_settings(&ProviderSettings::from_env())
+    }
+
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
+        let base = settings
+            .brickowl_public_base_url
+            .clone()
+            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
         Self {
             base_url: base.trim_end_matches('/').to_string(),
             pacer: Pacer::new(750),
-            prices_enabled: !api_configured,
+            prices_enabled: settings.brickowl_api_key.is_empty(),
         }
     }
 

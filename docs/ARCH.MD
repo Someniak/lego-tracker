@@ -17,7 +17,7 @@ surface to get wrong.
                        │                              │           │
                        │                              ▼           │
                        │                  SQLite (WAL)            │
-                       │                kits · copies            │
+                       │                kits · copies · app_settings │
                        │   catalog_cache · price_cache · price_history · images │
                        └───────────────────────┬──────────────────┘
                                                │ paced, cached
@@ -70,7 +70,7 @@ were removed (migration `0011` drops their tables and cached part images).
 
 `backend/src/repositories/` is the only layer that executes SQL. Each aggregate
 has a module (`kits`, `copies`, `stats`, `accounts`, `pricing`,
-`catalog_cache`, `sessions`, `images`, `health`) returning typed
+`catalog_cache`, `sessions`, `settings`, `images`, `health`) returning typed
 rows or domain structs. Services own validation, ownership, pricing calculations
 and error mapping; handlers parse and delegate. This keeps raw SQL auditable and
 scoped without an ORM.
@@ -129,12 +129,41 @@ APIs 100 ms) so a pasted bulk import cannot burst a site into a 429. When a
 public provider answers 429 it enters a short cooldown and refuses further
 lookups fast instead of hammering the same wall through the rest of a rescan.
 
+### In-app provider settings
+
+`integrations/settings.rs` defines the effective `ProviderSettings` values
+(credentials, Brickset public fallback/gap, BrickOwl country and optional
+endpoint overrides for each provider plus the image CDN host) loaded from the
+environment and overlaid with rows from the SQLite `app_settings` table
+(migration `0015`). Provider folders expose `providers_with(settings)`; `build.rs`
+generates `provider_folders_with(settings)` so the same discovery table builds
+providers from effective settings instead of only env. `services::settings`
+merges env + stored values, validates updates, persists them, rebuilds the
+registry via `discover_providers_with` and swaps the image host override on
+`images::Sources`. `Registry` owns a shared `RwLock` over its provider snapshot
+and `replace()` swaps it for every clone, so saved credentials apply to
+subsequent lookups without restarting the process; `main.rs` loads effective
+settings at boot before constructing the registry and image sources.
+
+`GET /api/settings` and `PUT /api/settings` require `CurrentUser`. Secrets are
+write-only: the GET view for every credential is only `{configured, source:
+"app"|"environment"|"none"}` (plus a Brickset `count`), never a value; PUT
+returns the same view and never echoes inputs. In a PUT, absent fields stay
+unchanged; a non-empty secret replaces the saved override; an empty secret
+deletes the app override so the environment value (or none) applies again. A
+zero `brickset_public_gap_ms` is rejected as `invalid_setting` before any write,
+and a blank `brickowl_country` stores an explicit empty override that disables
+the env country. Optional endpoint fields return `null` when the provider
+default applies; a blank PUT deletes the app override. Non-provider deployment
+config (database, bind address, static dir, session cookies, bootstrap, logging)
+stays env-only and is not exposed by the settings API.
+
 ## The catalog
 
 Typing `4514` for Lion Knights' Castle by hand is the most tedious part of using a
 tracker, and it is the one part a catalog can answer. So the app does — **with no
-account or API key required**, and optional `BRICKSET_API_KEY` /
-`REBRICKABLE_API_KEY` for structured, nicer-to-share API paths.
+account or API key required**, and optional Brickset/Rebrickable keys (env or
+the in-app **Settings** screen) for structured, nicer-to-share API paths.
 
 Brickset's *public set page* needs nothing and carries RRP plus current New/Used
 market values. When the keyed Brickset API is configured it is preferred for set
@@ -506,12 +535,30 @@ whichever happens first.
 ## Frontend
 
 No router library — `src/lib/router.ts` is 40 lines over `history` +
-`popstate`, which is all the screens need. The Dashboard includes the
-`PriceOverview` price tiles directly; there is no separate prices route. Data
-lives in `src/lib/stores.ts`:
+`popstate`, which is all the screens need. The nav has Dashboard, Collection and
+Settings; the Dashboard includes the `PriceOverview` price tiles directly, so
+there is no separate prices route. Data lives in `src/lib/stores.ts`:
 mutations call `refresh()` rather than patching in place, because the totals are
 the backend's answer and recomputing them client-side is how the two views drift
 apart.
+
+`routes/Settings.svelte` is the condensed in-app provider settings form, with
+every field marked optional (nothing is required; keyless fallbacks keep
+working). `components/SecretSettingField.svelte` renders each write-only secret
+field, its configured/source badge and an explicit remove action for app-saved
+values. Secret inputs are password fields (the Brickset key pool is a textarea)
+that start blank and are never populated from `GET /api/settings`: the response
+only carries status badges, so a saved key cannot be read back. On save the
+client sends non-secret toggles/options, optional endpoint overrides (blank
+clears the app override) and non-blank secret inputs (blank secrets are omitted
+so they keep their saved value); a successful response clears the secret inputs
+and updates the badges. When a credential's status source is `app`, an explicit
+Remove action sends an empty string for that field to delete the app override
+and fall back to the environment. An `Advanced endpoint overrides` disclosure
+holds the optional provider/FX/image endpoint fields; deployment config such as
+database, bind address, session cookies or logging stays env-only. The form
+validates the positive whole-number gap client-side and shows loading, retry and
+error states.
 
 ### Bulk import
 

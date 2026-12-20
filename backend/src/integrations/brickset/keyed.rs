@@ -14,12 +14,10 @@ use crate::error::{ApiResult, ServiceError};
 use crate::integrations::http::BROWSER_UA;
 use crate::integrations::model::{Quote, SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 const DEFAULT_BASE_URL: &str = "https://brickset.com/api/v3.asmx";
-const BASE_URL_ENV: &str = "BRICKSET_API_BASE_URL";
-const API_KEY_ENV: &str = "BRICKSET_API_KEY";
-const API_KEYS_ENV: &str = "BRICKSET_API_KEYS";
 /// A key that hit its API limit is skipped for a while before being retried.
 const KEY_LIMIT_COOLDOWN: Duration = Duration::from_secs(60 * 60);
 
@@ -42,21 +40,16 @@ pub struct BricksetApi {
 
 impl BricksetApi {
     pub fn from_env() -> Self {
-        let mut keys = Vec::new();
-        for var in [API_KEY_ENV, API_KEYS_ENV] {
-            let Ok(raw) = std::env::var(var) else {
-                continue;
-            };
-            for part in raw.split(',') {
-                let key = part.trim();
-                if !key.is_empty() && !keys.iter().any(|seen| seen == key) {
-                    keys.push(key.to_string());
-                }
-            }
-        }
+        Self::from_settings(&ProviderSettings::from_env())
+    }
+
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
         Self::with_keys(
-            keys,
-            std::env::var(BASE_URL_ENV).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string()),
+            settings.brickset_api_keys.clone(),
+            settings
+                .brickset_api_base_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
         )
     }
 

@@ -394,3 +394,59 @@ export type RescanReport = {
   /** Sources that refused at least one request, so a thin mean is explained. */
   refused: RefusedSource[];
 };
+
+// ----------------------------------------------------------------- settings
+
+/** Where a saved credential came from; the value itself is never returned. */
+export type SecretStatus = {
+  configured: boolean;
+  source: "app" | "environment" | "none";
+  /** Number of keys in a pooled credential (Brickset), when applicable. */
+  count?: number;
+};
+
+/** The write-only settings view returned by GET/PUT /api/settings. */
+export type Settings = {
+  brickset_api_keys: SecretStatus;
+  brickset_public_prices: boolean;
+  brickset_public_gap_ms: number;
+  rebrickable_api_key: SecretStatus;
+  brickowl_api_key: SecretStatus;
+  brickowl_country: string;
+  bricklink_consumer_key: SecretStatus;
+  bricklink_consumer_secret: SecretStatus;
+  bricklink_token_value: SecretStatus;
+  bricklink_token_secret: SecretStatus;
+  /** Optional endpoint overrides; `null` means the provider default. */
+  brickset_api_base_url: string | null;
+  brickset_public_base_url: string | null;
+  rebrickable_api_base_url: string | null;
+  brickowl_api_base_url: string | null;
+  brickowl_public_base_url: string | null;
+  brickowl_fx_url: string | null;
+  bricklink_api_base_url: string | null;
+  image_base_url: string | null;
+};
+
+/** Partial update. Omitted fields stay unchanged; an empty secret clears the
+ * app override and falls back to the environment. */
+export type SettingsUpdate = {
+  brickset_api_keys?: string;
+  brickset_public_prices?: boolean;
+  brickset_public_gap_ms?: number;
+  rebrickable_api_key?: string;
+  brickowl_api_key?: string;
+  brickowl_country?: string;
+  bricklink_consumer_key?: string;
+  bricklink_consumer_secret?: string;
+  bricklink_token_value?: string;
+  bricklink_token_secret?: string;
+  brickset_api_base_url?: string;
+  brickset_public_base_url?: string;
+  rebrickable_api_base_url?: string;
+  brickowl_api_base_url?: string;
+  brickowl_public_base_url?: string;
+  brickowl_fx_url?: string;
+  bricklink_api_base_url?: string;
+  image_base_url?: string;
+};

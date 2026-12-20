@@ -82,14 +82,9 @@ async fn refresh_kit_details(
     user: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<impl IntoResponse> {
+    let catalog = state.providers.catalog();
     Ok(Json(
-        catalog::refresh_kit(
-            &state.db,
-            state.providers.catalog(),
-            user.id,
-            KitId::new(id),
-        )
-        .await?,
+        catalog::refresh_kit(&state.db, &catalog, user.id, KitId::new(id)).await?,
     ))
 }
 

@@ -21,6 +21,22 @@ current work sits under **Unreleased**.
 
 ### Added
 
+- **In-app provider settings** — the new condensed **Settings** page
+  (`/settings`, backed by authenticated `GET`/`PUT /api/settings`) lets you
+  update every optional provider option without editing env files or
+  restarting: Brickset API keys, public price fallback and gap, Rebrickable and
+  BrickOwl keys, BrickOwl country, all four BrickLink OAuth values, and
+  advanced endpoint overrides for each provider plus the image CDN host. Every
+  field is clearly optional; keyless public fallbacks keep working. Secrets are
+  write-only: GET/PUT return only configured status and source (`app` /
+  `environment` / `none`) plus the Brickset key count, never a value; the form
+  starts secret inputs blank and clears them after saving. Absent fields stay
+  unchanged, blank secret fields keep the saved value, an explicit Remove
+  action sends an empty secret to delete the app override and fall back to the
+  environment, and a zero public gap is rejected before any write. Values
+  persist in the new SQLite `app_settings` table (migration `0015`), override
+  matching environment variables, and a successful save rebuilds the live
+  provider registry and image host override immediately.
 - **Accounts and sessions** — open registration until the first account exists,
   then a single-account instance. Login, logout and registration use Argon2id
   password hashing and httpOnly session cookies with a 30-day expiry; bootstrap

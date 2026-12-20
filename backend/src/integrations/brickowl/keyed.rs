@@ -21,19 +21,16 @@ use crate::integrations::brickowl::public::bare_set_number;
 use crate::integrations::http::BROWSER_UA;
 use crate::integrations::model::{Quote, normalize_set_number};
 use crate::integrations::pacing::Pacer;
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 pub const PROVIDER_ID: &str = "brickowl-api";
 pub const PROVIDER_LABEL: &str = "BrickOwl";
 
 const DEFAULT_BASE_URL: &str = "https://api.brickowl.com/v1";
-const BASE_URL_ENV: &str = "BRICKOWL_API_BASE_URL";
-const API_KEY_ENV: &str = "BRICKOWL_API_KEY";
-const COUNTRY_ENV: &str = "BRICKOWL_COUNTRY";
 const AVAILABILITY_LIMIT: &str = "300";
 const DEFAULT_FX_URL: &str =
     "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
-const FX_URL_ENV: &str = "BRICKOWL_FX_URL";
 const FX_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const FX_RETRY_DELAY: Duration = Duration::from_secs(10 * 60);
 
@@ -67,16 +64,24 @@ pub struct BrickOwlApi {
 
 impl BrickOwlApi {
     pub fn from_env() -> Self {
-        let country = std::env::var(COUNTRY_ENV)
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
+        Self::from_settings(&ProviderSettings::from_env())
+    }
+
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
         Self::new(
-            std::env::var(API_KEY_ENV).unwrap_or_default().trim(),
-            std::env::var(BASE_URL_ENV).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string()),
+            settings.brickowl_api_key.clone(),
+            settings
+                .brickowl_api_base_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
         )
-        .with_country(country)
-        .with_fx_url(std::env::var(FX_URL_ENV).unwrap_or_else(|_| DEFAULT_FX_URL.to_string()))
+        .with_country(settings.brickowl_country.clone())
+        .with_fx_url(
+            settings
+                .brickowl_fx_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_FX_URL.to_string()),
+        )
     }
 
     pub fn new(api_key: impl Into<String>, base_url: impl Into<String>) -> Self {

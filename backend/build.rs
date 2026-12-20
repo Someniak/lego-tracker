@@ -42,11 +42,20 @@ fn main() {
     generated.push_str(
         "/// Every provider folder discovered at build time, with its provider instances.\n\
          pub fn provider_folders() -> Vec<(&'static str, Vec<std::sync::Arc<dyn Provider>>)> {\n\
+         \x20   provider_folders_with(&ProviderSettings::from_env())\n\
+         }\n\
+         /// Every provider folder built from effective settings (environment + app settings).\n\
+         pub fn provider_folders_with(\n\
+         \x20   settings: &ProviderSettings,\n\
+         ) -> Vec<(&'static str, Vec<std::sync::Arc<dyn Provider>>)> {\n\
          \x20   vec![\n",
     );
     for (name, _) in &folders {
-        writeln!(generated, "        ({name:?}, {name}::providers()),")
-            .expect("write generated provider folder");
+        writeln!(
+            generated,
+            "        ({name:?}, {name}::providers_with(settings)),"
+        )
+        .expect("write generated provider folder");
     }
     generated.push_str("    ]\n}\n");
 

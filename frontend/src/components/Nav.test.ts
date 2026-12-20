@@ -27,7 +27,25 @@ describe("Nav", () => {
     app = mount(Nav, { target });
     flushSync();
     const links = [...target.querySelectorAll("nav a")];
-    expect(links.map((link) => link.textContent?.trim())).toEqual(["Dashboard", "Collection"]);
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      "Dashboard",
+      "Collection",
+      "Settings",
+    ]);
     expect(links[0].getAttribute("aria-current")).toBe("page");
+  });
+
+  it("highlights Settings on its route", () => {
+    path.set("/settings");
+    app = mount(Nav, { target });
+    flushSync();
+    const links = [...target.querySelectorAll("nav a")];
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      "Dashboard",
+      "Collection",
+      "Settings",
+    ]);
+    expect(links[2].getAttribute("aria-current")).toBe("page");
+    expect(links[1].getAttribute("aria-current")).toBeNull();
   });
 });

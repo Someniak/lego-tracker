@@ -6,4 +6,5 @@ pub mod export;
 pub mod kits;
 pub mod market;
 pub mod pricing;
+pub mod settings;
 pub mod stats;

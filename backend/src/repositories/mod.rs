@@ -19,4 +19,5 @@ pub mod images;
 pub mod kits;
 pub mod pricing;
 pub mod sessions;
+pub mod settings;
 pub mod stats;

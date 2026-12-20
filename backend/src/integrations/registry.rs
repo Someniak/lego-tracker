@@ -4,17 +4,28 @@
 //! folders, ordered by provider priority. The registry views (`catalog`,
 //! `prices`) all share that one discovered list and filter it dynamically by
 //! capability flags instead of hard-coding provider names.
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::model::{Quote, SetPage};
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 /// Collect every provider exposed by the discovered provider folders and order
 /// keyed providers ahead of public fallbacks (stable within each priority).
 pub fn discover_providers() -> Vec<Arc<dyn Provider>> {
+    discover_from(super::provider_folders())
+}
+
+/// Collect providers built from effective settings (environment + in-app
+/// settings), so saved credentials can reload without a restart.
+pub fn discover_providers_with(settings: &ProviderSettings) -> Vec<Arc<dyn Provider>> {
+    discover_from(super::provider_folders_with(settings))
+}
+
+fn discover_from(folders: Vec<(&'static str, Vec<Arc<dyn Provider>>)>) -> Vec<Arc<dyn Provider>> {
     let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
-    for (_, folder) in super::provider_folders() {
+    for (_, folder) in folders {
         providers.extend(folder);
     }
     sort_providers(&mut providers);
@@ -274,21 +285,18 @@ impl PriceRegistry {
 
 /// Every provider the app can use, discovered from the provider folders and
 /// exposed through capability-filtered views.
+type ProviderSnapshot = Arc<Vec<Arc<dyn Provider>>>;
+
 #[derive(Clone)]
 pub struct Registry {
-    providers: Arc<Vec<Arc<dyn Provider>>>,
-    catalog: CatalogRegistry,
-    prices: PriceRegistry,
+    providers: Arc<RwLock<ProviderSnapshot>>,
 }
 
 impl Registry {
     pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
         sort_providers(&mut providers);
-        let shared = Arc::new(providers);
         Self {
-            providers: shared.clone(),
-            catalog: CatalogRegistry::from_shared(shared.clone()),
-            prices: PriceRegistry::from_shared(shared),
+            providers: Arc::new(RwLock::new(Arc::new(providers))),
         }
     }
 
@@ -296,15 +304,36 @@ impl Registry {
         Self::new(discover_providers())
     }
 
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
+        Self::new(discover_providers_with(settings))
+    }
+
+    /// Swap the provider snapshot for every clone of this registry. In-flight
+    /// calls keep their snapshot; new lookups use the rebuilt providers.
+    pub fn replace(&self, mut providers: Vec<Arc<dyn Provider>>) {
+        sort_providers(&mut providers);
+        *self
+            .providers
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(providers);
+    }
+
+    fn snapshot(&self) -> Arc<Vec<Arc<dyn Provider>>> {
+        self.providers
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
     pub fn all_providers(&self) -> Arc<Vec<Arc<dyn Provider>>> {
-        self.providers.clone()
+        self.snapshot()
     }
 
-    pub fn catalog(&self) -> &CatalogRegistry {
-        &self.catalog
+    pub fn catalog(&self) -> CatalogRegistry {
+        CatalogRegistry::from_shared(self.snapshot())
     }
 
-    pub fn prices(&self) -> &PriceRegistry {
-        &self.prices
+    pub fn prices(&self) -> PriceRegistry {
+        PriceRegistry::from_shared(self.snapshot())
     }
 }

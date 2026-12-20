@@ -42,7 +42,14 @@ The database auto-creates and auto-migrates on boot, and seeds one account:
 
 API keys and fixture overrides are optional. Copy `dev.env.example` to the
 gitignored `dev.env`; `make dev`, `make dev-up` and `make run-backend` load it
-automatically, and the keyless public fallbacks are used when it is absent.
+automatically, and the keyless public fallbacks are used when it is absent. Every
+provider option and credential is optional and can also be managed in the app
+under **Settings**, including the public-price toggle/gap, BrickOwl country and
+optional endpoint overrides: saved keys are write-only (the app shows only
+whether a key is saved or coming from the environment, never the value), and
+saving reloads the providers without a restart. A value saved in Settings
+overrides the matching environment variable; removing it falls back to the
+environment.
 
 ```bash
 make dev-up    # start detached + watch      make dev-down   # stop

@@ -117,9 +117,27 @@ file.
 
 ## Secrets
 
-`prd.env` is gitignored and holds the bootstrap password. Nothing else in the
-app reads a secret. Do not paste its contents into an issue, a log line, or a
-container command — `docker inspect` shows environment variables.
+`prd.env` is gitignored and holds the bootstrap password and optional provider
+credentials. The in-app **Settings** screen can also store provider API keys and
+the four BrickLink OAuth values in the SQLite `app_settings` table (migration
+`0015_app_settings.sql`), overriding the corresponding environment variables for
+the running process.
+
+Saved provider secrets are **write-only through the API and UI**: `GET
+/api/settings` returns only `{configured, source}` status (plus the Brickset key
+count), never the value; `PUT /api/settings` never echoes a secret in its
+response; and the Settings form starts every secret input blank rather than
+prefilling it. Providers receive the effective settings in memory to make
+outbound calls; settings update responses and logs do not include secret
+values. Empty secret fields keep the saved value, and the explicit remove action
+sends an empty string to delete the app override and fall back to the
+environment. `ProviderSettings` uses a redacted `Debug` implementation.
+
+Because a saved key is stored in the database, treat the SQLite data volume and
+its backups as secret-bearing, just like `prd.env`. Do not paste env contents or
+saved keys into an issue, a log line, or a container command — `docker inspect`
+shows environment variables, and a database backup contains saved app
+overrides.
 
 ## Dependencies
 

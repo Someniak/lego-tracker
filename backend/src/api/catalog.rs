@@ -27,13 +27,15 @@ async fn refresh_existing_entries(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<impl IntoResponse> {
+    let catalog = state.providers.catalog();
     Ok(Json(
-        catalog::refresh_existing(&state.db, state.providers.catalog(), user.id).await?,
+        catalog::refresh_existing(&state.db, &catalog, user.id).await?,
     ))
 }
 
 async fn catalog_status(State(state): State<AppState>) -> ApiResult<impl IntoResponse> {
-    let source = state.providers.catalog().source_label();
+    let catalog = state.providers.catalog();
+    let source = catalog.source_label();
     Ok(Json(catalog::status_from(&state.db, source).await?))
 }
 
@@ -56,9 +58,10 @@ async fn catalog_set(
     // and must share one single-flight guard.
     let lock_key = catalog::lock_key(&set_number)?;
     let _guard = state.key_locks.lock(&lock_key).await;
+    let catalog = state.providers.catalog();
     let imported = catalog::lookup(
         &state.db,
-        state.providers.catalog(),
+        &catalog,
         user.id,
         &set_number,
         q.kit_id.map(KitId::new),

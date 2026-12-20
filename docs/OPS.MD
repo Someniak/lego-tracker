@@ -102,6 +102,41 @@ file the keyless public fallbacks are used. Production uses `prd.env` instead.
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
 | `RUST_LOG` | `info` | |
 
+The provider credential, option and endpoint override variables above are
+environment defaults/fallbacks. All of them can be changed from the in-app
+**Settings** screen (`GET`/`PUT /api/settings`) and are marked optional there —
+nothing on the screen is required because keyless public fallbacks keep working.
+A value saved in the app overrides the environment value for the running process
+and is reloaded without a restart. Environment variables remain useful for the
+first boot and for deployments managed entirely by env files. Non-provider
+deployment variables (`DATABASE_URL`, `BIND_ADDR`, `STATIC_DIR`, session cookie
+settings, `BOOTSTRAP_*`, `RUST_LOG`) stay environment-only and need a restart.
+
+### In-app provider settings
+
+`GET /api/settings` returns only non-secret options and optional endpoint
+overrides plus, for each credential, a write-only status (`configured`,
+`source`: `app` / `environment` / `none`, and a `count` for the Brickset key
+pool). It never returns a secret value. `PUT /api/settings` accepts any subset
+of the settings fields; absent fields are unchanged, a non-empty credential
+replaces the saved secret, and an empty credential deletes the app override so
+the environment value (if any) is used again. Optional endpoint fields
+(`brickset_api_base_url`, `brickset_public_base_url`, `rebrickable_api_base_url`,
+`brickowl_api_base_url`, `brickowl_public_base_url`, `brickowl_fx_url`,
+`bricklink_api_base_url`, `image_base_url`) use `null` in GET when the default
+applies; a blank PUT clears the app override. Their defaults are the public
+provider URLs documented above (or `IMAGE_BASE_URL` for local fixtures).
+
+Saved values live in the SQLite `app_settings` table (migration
+`0015_app_settings.sql`), not in `dev.env` or `prd.env`. After a successful
+update, the backend rebuilds the discovered provider registry from the effective
+environment + database settings and reloads the image host override, so the new
+keys/toggles/timing/endpoints apply immediately to subsequent lookups; a zero
+`brickset_public_gap_ms` is rejected as `invalid_setting` before anything is
+written. Because saved provider secrets are stored in the database, protect the
+data volume and backups with the same care as the env files; see
+[SECURITY.MD](SECURITY.MD).
+
 `/api/healthz` answers `{"status":"ok"}` only after a real `SELECT 1`, so it
 reports a broken database rather than a live process. The image's `HEALTHCHECK`
 uses it.

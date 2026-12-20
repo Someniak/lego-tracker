@@ -3,7 +3,7 @@
 //! Provider-specific image URLs and key rules are supplied by each provider
 //! through the generic [`Provider`] interface; this module only orchestrates
 //! candidate discovery, canonical cache keys and optional host rewriting.
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use crate::integrations::model::ImageKind;
 use crate::integrations::{Provider, discover_providers};
@@ -33,17 +33,26 @@ impl From<Kind> for ImageKind {
 /// `providers` is the discovered provider set; each image-capable provider
 /// contributes its own URLs. `hosts` rewrites every candidate onto an override
 /// host for local development and fake-upstream tests.
+type HostOverrides = Arc<RwLock<Vec<String>>>;
+
 #[derive(Clone)]
 pub struct Sources {
-    hosts: Vec<String>,
+    hosts: HostOverrides,
     providers: Arc<Vec<Arc<dyn Provider>>>,
+}
+
+fn host_overrides(base_url: Option<&str>) -> Vec<String> {
+    match base_url.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => vec![value.trim_end_matches('/').to_string()],
+        None => Vec::new(),
+    }
 }
 
 impl Sources {
     /// The real CDNs.
     pub fn live() -> Self {
         Self {
-            hosts: Vec::new(),
+            hosts: Arc::new(RwLock::new(Vec::new())),
             providers: Arc::new(discover_providers()),
         }
     }
@@ -52,7 +61,7 @@ impl Sources {
     /// discovered set.
     pub fn from_providers(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
         Self {
-            hosts: Vec::new(),
+            hosts: Arc::new(RwLock::new(Vec::new())),
             providers,
         }
     }
@@ -60,8 +69,9 @@ impl Sources {
     /// A single host, for tests. Every candidate URL keeps its path and gets
     /// this host instead.
     pub fn fixed(base_url: impl Into<String>) -> Self {
+        let base = base_url.into();
         Self {
-            hosts: vec![base_url.into().trim_end_matches('/').to_string()],
+            hosts: Arc::new(RwLock::new(host_overrides(Some(&base)))),
             providers: Arc::new(discover_providers()),
         }
     }
@@ -75,16 +85,28 @@ impl Sources {
     /// Same as [`from_env`](Self::from_env), but shares an already-discovered
     /// provider set (e.g. the application registry's).
     pub fn from_env_with(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
-        match std::env::var(BASE_URL_ENV) {
-            Ok(v) if !v.trim().is_empty() => Self {
-                hosts: vec![v.trim_end_matches('/').to_string()],
-                providers,
-            },
-            _ => Self {
-                hosts: Vec::new(),
-                providers,
-            },
+        let env = std::env::var(BASE_URL_ENV).ok();
+        Self::from_settings_with(providers, env.as_deref())
+    }
+
+    /// Build from effective settings, so an in-app `image_base_url` override
+    /// applies at boot and updates without restarting.
+    pub fn from_settings_with(
+        providers: Arc<Vec<Arc<dyn Provider>>>,
+        base_url: Option<&str>,
+    ) -> Self {
+        Self {
+            hosts: Arc::new(RwLock::new(host_overrides(base_url))),
+            providers,
         }
+    }
+
+    /// Swap the host override for every clone of these sources.
+    pub fn set_base_url(&self, base_url: Option<&str>) {
+        *self
+            .hosts
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = host_overrides(base_url);
     }
 
     /// Canonical cache key for a raw route key, discovered from the providers
@@ -104,10 +126,14 @@ impl Sources {
             }
         }
 
-        if self.hosts.is_empty() {
+        let hosts = self
+            .hosts
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if hosts.is_empty() {
             return urls;
         }
-        let host = &self.hosts[0];
+        let host = &hosts[0];
         urls.into_iter()
             .map(|url| {
                 let path = url

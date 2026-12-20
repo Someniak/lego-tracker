@@ -11,11 +11,10 @@ use crate::error::{ApiResult, ServiceError};
 use crate::integrations::http::BROWSER_UA;
 use crate::integrations::model::{SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 const DEFAULT_BASE_URL: &str = "https://rebrickable.com/api/v3";
-const BASE_URL_ENV: &str = "REBRICKABLE_BASE_URL";
-const API_KEY_ENV: &str = "REBRICKABLE_API_KEY";
 
 #[derive(Clone)]
 pub struct Rebrickable {
@@ -26,9 +25,16 @@ pub struct Rebrickable {
 
 impl Rebrickable {
     pub fn from_env() -> Self {
+        Self::from_settings(&ProviderSettings::from_env())
+    }
+
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
         Self::new(
-            std::env::var(API_KEY_ENV).unwrap_or_default().trim(),
-            std::env::var(BASE_URL_ENV).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string()),
+            settings.rebrickable_api_key.clone(),
+            settings
+                .rebrickable_api_base_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
         )
     }
 

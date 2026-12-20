@@ -10,12 +10,17 @@
   const links = [
     { href: "/dashboard", label: "Dashboard" },
     { href: "/", label: "Collection" },
+    { href: "/settings", label: "Settings" },
   ] as const;
 
   // Which link is current, derived from the path so every route (including a
   // deep-linked kit) still highlights its section.
   const activeHref = $derived(
-    $path === "/dashboard" || $path.startsWith("/dashboard") ? "/dashboard" : "/",
+    $path === "/dashboard" || $path.startsWith("/dashboard")
+      ? "/dashboard"
+      : $path === "/settings" || $path.startsWith("/settings")
+        ? "/settings"
+        : "/",
   );
 </script>
 

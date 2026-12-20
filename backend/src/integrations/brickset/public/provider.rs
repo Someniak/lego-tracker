@@ -9,6 +9,7 @@ use crate::integrations::brickset::public::source::Source;
 use crate::integrations::http::get_html;
 use crate::integrations::model::{ImageKind, Quote, SetPage};
 use crate::integrations::pacing::Pacer;
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 pub const PROVIDER_ID: &str = "brickset";
@@ -37,33 +38,18 @@ impl BricksetPublic {
     }
 
     pub fn from_env() -> Self {
-        let api_configured = ["BRICKSET_API_KEY", "BRICKSET_API_KEYS"]
-            .iter()
-            .any(|var| {
-                std::env::var(var)
-                    .map(|value| value.split(',').any(|key| !key.trim().is_empty()))
-                    .unwrap_or(false)
-            });
-        let public_prices = std::env::var("BRICKSET_PUBLIC_PRICES")
-            .map(|value| {
-                matches!(
-                    value.trim().to_ascii_lowercase().as_str(),
-                    "1" | "true" | "yes" | "on"
-                )
-            })
-            .unwrap_or(false);
+        Self::from_settings(&ProviderSettings::from_env())
+    }
+
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
         // Public Brickset is a fallback, not a bulk feed: request spacing can
         // be made slower without changing correctness, and defaults to 3 s
         // when this opt-in path is used.
-        let gap_ms = std::env::var("BRICKSET_PUBLIC_GAP_MS")
-            .ok()
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .filter(|gap| *gap > 0)
-            .unwrap_or(3000);
         Self {
-            source: Source::from_env(),
-            pacer: Pacer::new(gap_ms),
-            prices_enabled: !api_configured || public_prices,
+            source: Source::from_settings(settings),
+            pacer: Pacer::new(settings.brickset_public_gap_ms),
+            prices_enabled: settings.brickset_api_keys.is_empty()
+                || settings.brickset_public_prices,
         }
     }
 

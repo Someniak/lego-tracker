@@ -11,6 +11,7 @@
   import Dashboard from "./routes/Dashboard.svelte";
   import KitDetail from "./routes/KitDetail.svelte";
   import NotFound from "./routes/NotFound.svelte";
+  import Settings from "./routes/Settings.svelte";
 
   onMount(loadMe);
 
@@ -61,6 +62,8 @@
         <Collection />
       {:else if $path === "/dashboard"}
         <Dashboard />
+      {:else if $path === "/settings"}
+        <Settings />
       {:else}
         <NotFound />
       {/if}
