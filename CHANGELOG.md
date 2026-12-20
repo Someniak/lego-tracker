@@ -93,6 +93,11 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **`dev.env` is actually loaded in development** — copy `dev.env.example` to
+  the gitignored `dev.env` to set optional API keys or fixture base URLs.
+  `make dev` / `make dev-up` load it through Compose's optional `env_file`, and
+  `make run-backend` sources it when present. Without `dev.env` the keyless
+  fallbacks still work as before.
 - **Dashboard is the first nav item and owns Current prices** — moved Dashboard
   ahead of Collection in the main navigation. The Dashboard renders as a light
   Grafana-style board: a five-panel stat strip (worth, spent, sets, pieces,

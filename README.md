@@ -36,6 +36,10 @@ make dev          # build + start, then watch source for changes
 The database auto-creates and auto-migrates on boot, and seeds one account:
 `collector@lego.local` / `bricks-bricks`.
 
+API keys and fixture overrides are optional. Copy `dev.env.example` to the
+gitignored `dev.env`; `make dev`, `make dev-up` and `make run-backend` load it
+automatically, and the keyless public fallbacks are used when it is absent.
+
 ```bash
 make dev-up    # start detached + watch      make dev-down   # stop
 make dev-logs  # tail logs                   make shell      # shell in backend

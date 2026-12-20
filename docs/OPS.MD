@@ -67,6 +67,11 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 
 ## Environment
 
+For local development, `dev.env` is optional and gitignored: copy
+`dev.env.example` to `dev.env`, and `make dev` / `make dev-up` load it through
+Compose's optional `env_file` while `make run-backend` sources it. Without the
+file the keyless public fallbacks are used. Production uses `prd.env` instead.
+
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite://data/lego.db` | Container uses `sqlite:///data/lego.db` on the volume |

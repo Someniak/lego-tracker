@@ -99,7 +99,8 @@ prod-logs: ## Tail prod stack logs
 # ----- local toolchain (no Docker) ------------------------------------------
 .PHONY: run-backend
 run-backend: ## Run the API locally with cargo (http://localhost:8080)
-	cd backend && DATABASE_URL=sqlite://data/lego.db BIND_ADDR=0.0.0.0:8080 $(CARGO) run
+	@set -a; if [ -f dev.env ]; then . ./dev.env; fi; set +a; \
+	cd backend && DATABASE_URL="$${DATABASE_URL:-sqlite://data/lego.db}" BIND_ADDR="$${BIND_ADDR:-0.0.0.0:8080}" $(CARGO) run
 
 .PHONY: run-frontend
 run-frontend: ## Run the Vite dev server locally (http://localhost:8000)
