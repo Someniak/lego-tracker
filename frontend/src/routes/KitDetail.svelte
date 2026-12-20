@@ -254,7 +254,7 @@
 
   <!-- What this set contributes to the collection, stated before the copies so
        the individual rows have context. -->
-  <dl class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+  <dl class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
     <div class="rounded-stud border-2 border-plate bg-white p-3">
       <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">You own</dt>
       <dd class="price text-lg font-bold text-night">{count(ownedCount)}</dd>
@@ -278,6 +278,12 @@
           {gainValue >= 0 ? "+" : ""}{euro(gainValue)}
         </dd>
       {/if}
+    </div>
+    <div class="rounded-stud border-2 border-plate bg-white p-3">
+      <dt class="text-[0.65rem] font-semibold tracking-wide text-steel uppercase">Retail price</dt>
+      <dd class="price text-lg font-bold text-night">
+        {kit.retail_price_cents > 0 ? euro(kit.retail_price_cents) : "—"}
+      </dd>
     </div>
   </dl>
 

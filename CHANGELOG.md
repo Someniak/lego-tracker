@@ -95,6 +95,9 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Kit page shows the retail price** — the header stat tiles now include a
+  **Retail price** tile showing the set's recorded retail price (or `—` when it
+  has none), alongside You own, Pieces, Total value and Paid.
 - **Actions menu moved to Collection** — **Export to Excel** and **Update
   prices** now live in the Collection header's **Actions** dropdown instead of
   the Dashboard. A shared `priceScan` store shows live scan progress and the

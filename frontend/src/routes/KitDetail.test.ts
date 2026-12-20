@@ -127,6 +127,7 @@ describe("KitDetail prices", () => {
     expect(text).not.toContain("BrickOwl · Brickset");
     expect(text).toContain("stale");
     expect(text).toContain("Update price");
+    expect(text).toContain("Retail price €399.99");
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/kits/30/prices")).toBe(true);
   });
 
@@ -206,7 +207,9 @@ describe("KitDetail prices", () => {
     };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === "/api/kits/30") return json({ ...kit, market_new_cents: null });
+      if (url === "/api/kits/30") {
+        return json({ ...kit, market_new_cents: null, retail_price_cents: 0 });
+      }
       if (url === "/api/kits/30/copies") return json([]);
       if (url === "/api/kits/30/prices") return json({ kit_id: 30, set_number: "10305", history: partial.history });
       return json({ error: { code: "not_found", message: "no route" } }, 404);
@@ -224,5 +227,7 @@ describe("KitDetail prices", () => {
     expect(text).not.toContain("New not quoted");
     expect(text).toContain("BrickOwl €395.00");
     expect(text).toContain("€395.00");
+    expect(text).toContain("Retail price —");
+    expect(text).not.toContain("Retail price €0.00");
   });
 });
