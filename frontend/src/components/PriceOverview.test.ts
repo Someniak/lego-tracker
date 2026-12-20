@@ -100,6 +100,11 @@ const runningStatus: RescanStatus = {
   unpriced: 1,
   failed: 1,
   current_set: "75192",
+  active_sets: [{ set_number: "75192", name: "Millennium Falcon" }],
+  sources: [
+    { id: "brickowl-api", label: "BrickOwl", active: 2, queried: 5 },
+    { id: "brickset", label: "Brickset", active: 1, queried: 5 },
+  ],
 };
 
 let target: HTMLElement;
@@ -205,7 +210,13 @@ describe("PriceOverview", () => {
     const live = target.textContent ?? "";
     expect(live).toContain("Updating prices…");
     expect(live).toContain("5 / 27 sets");
-    expect(live).toContain("Scanning 5 of 27 sets · 75192");
+    expect(live).toContain("Scanning 5 of 27 sets");
+    expect(live).toContain("Sets being queried:");
+    expect(live).toContain("75192");
+    expect(live).toContain("Millennium Falcon");
+    expect(live).toContain("APIs queried:");
+    expect(live).toContain("BrickOwl · 2 active");
+    expect(live).toContain("Brickset · 1 active");
     const bar = target.querySelector('[role="progressbar"][aria-label="Price update progress"]');
     expect(bar?.getAttribute("aria-valuenow")).toBe("5");
     expect(bar?.getAttribute("aria-valuemax")).toBe("27");

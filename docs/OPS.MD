@@ -81,13 +81,20 @@ file the keyless public fallbacks are used. Production uses `prd.env` instead.
 | `COOKIE_SECURE` | `false` | **Must be `true` in production** |
 | `SESSION_TTL_SECS` | `2592000` (30 days) | |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
-| `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for set-fact fallback |
-| `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and images |
-| `REBRICKABLE_BASE_URL` | `https://rebrickable.com/api/v3` | Dev-only override for a fixture or mock |
+| `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and price-row introduction (replaces the public price fallback when set) |
 | `BRICKSET_API_BASE_URL` | `https://brickset.com/api/v3.asmx` | Dev-only override for a fixture or mock |
+| `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for set-fact lookup (fallback after Brickset API) |
+| `REBRICKABLE_BASE_URL` | `https://rebrickable.com/api/v3` | Dev-only override for a fixture or mock |
+| `BRICKOWL_API_KEY` | unset | Optional keyed BrickOwl API for prices (replaces its public page when set) |
+| `BRICKOWL_API_BASE_URL` | `https://api.brickowl.com/v1` | Dev-only override for a fixture or mock |
+| `BRICKOWL_COUNTRY` | unset | Optional country sent to BrickOwl availability lookups |
 | `CATALOG_BASE_URL` | `https://brickset.com/sets` | Only for local development against a saved page. The public Brickset fallback |
-| `BRICKOWL_BASE_URL` | `https://www.brickowl.com/catalog` | Only for local development. The second price source |
-| `BRICKLINK_BASE_URL` | BrickLink's catalog page | Only for local development. The third price source |
+| `BRICKOWL_BASE_URL` | `https://www.brickowl.com/catalog` | Only for local development. The public BrickOwl price fallback |
+| `BRICKLINK_CONSUMER_KEY` | unset | Optional BrickLink API OAuth 1.0a consumer key for the official price guide |
+| `BRICKLINK_CONSUMER_SECRET` | unset | Optional BrickLink API OAuth consumer secret |
+| `BRICKLINK_TOKEN_VALUE` | unset | Optional BrickLink API OAuth token value |
+| `BRICKLINK_TOKEN_SECRET` | unset | Optional BrickLink API OAuth token secret |
+| `BRICKLINK_API_BASE_URL` | `https://api.bricklink.com/api/store/v1` | Dev-only override for a fixture or mock |
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
 | `RUST_LOG` | `info` | |
 
@@ -95,12 +102,13 @@ file the keyless public fallbacks are used. Production uses `prd.env` instead.
 reports a broken database rather than a live process. The image's `HEALTHCHECK`
 uses it.
 
-## The catalog (optional keys, permanently cached)
+## The catalog (optional key, permanently cached)
 
 No keys are required. Enter a set number and the app fills in the name, theme,
 pieces, minifigs, release year, RRP, current market value — and downloads the set
-picture. With `BRICKSET_API_KEY` / `REBRICKABLE_API_KEY` set, the keyed API
-providers are preferred and the public routes stay as fallbacks.
+picture. With `BRICKSET_API_KEY` and/or `REBRICKABLE_API_KEY` set, keyed catalog
+APIs are preferred (Brickset API first, then Rebrickable API) and the public
+Brickset page stays as the fallback.
 
 ```bash
 curl -s http://localhost:5001/api/catalog/status
@@ -112,14 +120,15 @@ curl -s http://localhost:5001/api/catalog/status
 The catalog uses one provider interface (`backend/src/integrations/`). Provider
 folders are discovered at build time (`build.rs`) and identify themselves by
 their own id and label, so swapping an integration needs no central provider
-list or enum edit. Set facts prefer the Brickset API, then Rebrickable's API,
-then the public Brickset set page (`brickset.com/sets/10305-1`, parsed as a
-`<dl>` of `<dt>`/`<dd>` pairs rather than as prose). Keys are optional; a missing
-or failing API provider falls through rather than blocking the form.
+list or enum edit. Set facts try the Brickset API when `BRICKSET_API_KEY` is
+set, then the Rebrickable API when `REBRICKABLE_API_KEY` is set, then the public
+Brickset set page (`brickset.com/sets/10305-1`, parsed as a `<dl>` of
+`<dt>`/`<dd>` pairs rather than as prose). Keys are optional; a missing or
+failing API provider falls through rather than blocking the form.
 
-Public scrapers are paced (750 ms between calls; keyed APIs use 100 ms) so bulk
-imports do not burst the sites. A rate-limited image is not cached as permanently
-missing; only confirmed image misses are remembered.
+Public scrapers are paced (750 ms between calls; the keyed API uses 100 ms) so
+bulk imports do not burst the sites. A rate-limited image is not cached as
+permanently missing; only confirmed image misses are remembered.
 
 Set pictures come from whichever keyless CDN answers first, in this order:
 Brickset, Rebrickable, BrickLink. Raw route keys are validated with
@@ -190,7 +199,7 @@ Only two calls spend requests:
 # one set — must be in your collection, and is normalised to 10305-1
 curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/10305/refresh
 
-# every set — sequential, 400 ms between sets, 250 ms between sources
+# every set — concurrent (up to 12 in flight), with each provider's pacer still on
 curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/refresh
 # {"refreshed":57,"unpriced":3,"total":61,
 #  "failed":[{"set_number":"75192","code":"price_not_found",
@@ -200,13 +209,27 @@ curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/refresh
 # live progress of the caller's running full rescan (the Dashboard polls this)
 curl -s -b cookies.txt http://localhost:5001/api/pricing/refresh-status
 # {"running":true,"total":61,"completed":12,"refreshed":10,"unpriced":1,
-#  "failed":1,"current_set":"10305"}
+#  "failed":1,"current_set":"10305",
+#  "active_sets":[{"set_number":"10305","name":"Lion Knights' Castle"}],
+#  "sources":[{"id":"brickowl-api","label":"BrickOwl","active":2,"queried":12},...]}
+
+# retained price history for one owned set (newest first)
+curl -s -b cookies.txt http://localhost:5001/api/kits/30/prices
+# {"kit_id":30,"set_number":"10305","history":[{"fetched_at":"...",
+#  "unopened_cents":37000,"opened_cents":39500,...},...]}
 ```
 
-`refresh-status` is owner-scoped and costs no request. When no scan is running
-for that owner it answers `{"running":false,"total":0,"completed":0,"refreshed":0,
-"unpriced":0,"failed":0,"current_set":null}`; after completion, errors or drop the
-permit's progress is removed.
+Every rescan that obtains a market figure appends the quote to `price_history`;
+an empty rescan does not overwrite the latest known `price_cache` quote. Each
+history point keeps the per-condition values and source labels at read time so
+older prices remain inspectable on the kit page.
+
+`refresh-status` is owner-scoped and costs no request. `active_sets` lists the
+sets currently in flight with their set number and title, and `sources` lists
+every API queried so far with how many lookups are active and how many have been
+queried. When no scan is running for that owner it answers `{"running":false,"total":0,"completed":0,"refreshed":0,
+"unpriced":0,"failed":0,"current_set":null,"active_sets":[],"sources":[]}`; after
+completion, errors or drop the permit's progress is removed.
 
 The counts mean different things and are reported separately, because collapsing
 them is how a screen claims a total its rows do not support:
@@ -222,15 +245,16 @@ them is how a screen claims a total its rows do not support:
 because it contributes nothing to the mean and the row simply names one source
 fewer. In this workspace it normally lists BrickOwl, which 403s the app's client.
 
-**Budget the time, not just the requests.** A full rescan is at least one fetch per
-set with a deliberate pause between them: 60 sets takes roughly 40–60 seconds. The
-SPA gives it a two-minute budget instead of the shared 30 s request timeout, which
-is why `requestWithTimeout` exists in `frontend/src/lib/api.ts`. A very large
-collection is better served by rescanning the stale rows individually.
+**Budget the time, not just the requests.** A full rescan runs up to 12 sets in
+flight, but each public provider still paces its own requests (750 ms), so 60
+sets takes roughly 45–60 seconds. The SPA gives it a two-minute budget instead of
+the shared 30 s request timeout, which is why `requestWithTimeout` exists in
+`frontend/src/lib/api.ts`. A very large collection is better served by rescanning
+the stale rows individually.
 
 Failure codes are the price sources' own (`price_not_found`, `price_rate_limited`,
-`price_unreachable`, `price_bad_response`, `price_no_slug`), plus `kit_not_found`
-when the set is not in your collection. In a full rescan they arrive in `failed[]`
+`price_unavailable`, `price_unreachable`, `price_bad_response`, `price_no_slug`),
+plus `kit_not_found` when the set is not in your collection. In a full rescan they arrive in `failed[]`
 with the run still finishing, rather than aborting it. A single-set refresh also
 returns `refused_sources` on the row, naming any source that refused so a narrowed
 mean is visible. Starting a second full rescan for the same owner while one is
@@ -243,34 +267,74 @@ long-running server does not accumulate dead rows.
 
 ### Where the prices come from
 
-The sources are **all asked**, and the figure shown is the **mean** of what they
-say. Every source is a public web page: no account, no API key.
+Price sources are tried in priority order: keyed providers first, public pages
+as fallbacks. With `BRICKOWL_API_KEY` set, BrickOwl's official API supplies the
+market figure and public pages are not queried while it answers. With
+`BRICKSET_API_KEY` set, the Brickset API supplies the launch RRP (there are no
+current New/Used values in that API) and replaces the public Brickset price
+fallback. Without a keyed figure, every configured public source is asked and
+the figure shown is the **mean** of what they say. Brickset's public page, and
+BrickOwl's public catalog page when unkeyed, are the keyless fallbacks. No
+account or seller registration is needed for those. BrickLink's public page is
+never asked for prices; with all four `BRICKLINK_*` OAuth credentials set, the
+official BrickLink API adds its EUR sold price-guide averages for New/Used.
 
-| Current order | Source | Sealed | Opened | Introduction |
+| Priority | Source | Sealed | Opened | Introduction |
 | --- | --- | --- | --- | --- |
-| 1 | Brickset | `Current value` → `New` | `Current value` → `Used` | `RRP`, else the retail price on your kit |
-| 2 | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
-| 3 | BrickLink | — | — | — |
+| Keyed | BrickOwl API (when keyed) | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
+| Keyed | Brickset API (when keyed) | — | — | `LEGOCom` RRP |
+| Keyed | BrickLink API (when OAuth credentials set) | sold guide New avg | sold guide Used avg | — |
+| Public fallback | Brickset | `Current value` → `New` | `Current value` → `Used` | `RRP`, else the retail price on your kit |
+| Public fallback (no key) | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
 
-Measured on the live sites, which is why the order is what it is:
+With `BRICKOWL_API_KEY` set, BrickOwl's keyed provider
+(`catalog/id_lookup` then `catalog/availability`) wins when it has a market
+figure. BrickOwl's coarse `con` is only `new`/`used`, so the keyed parser reads
+the set condition from `lot_condition` (`news`, `newc`, ...). The API does not
+convert currencies, so non-EUR lots are ignored. The key needs BrickOwl catalog
+access — a key rejected for catalogue access is reported as a refused source.
+
+With `BRICKSET_API_KEY` set, the keyed Brickset API contributes the set's
+introduction price from `LEGOCom` RRP and the public Brickset page stops acting
+as a price source. The Brickset API response has no current New/Used market
+values; those come from the keyed BrickOwl API. Public Brickset is keyless
+fallback only when `BRICKSET_API_KEY` is unset.
+
+With all four `BRICKLINK_CONSUMER_KEY` / `BRICKLINK_CONSUMER_SECRET` /
+`BRICKLINK_TOKEN_VALUE` / `BRICKLINK_TOKEN_SECRET` variables set, the optional
+official BrickLink API provider supplies New and Used price-guide averages in
+EUR (`/items/SET/{set}/price`, sold guide) and is asked alongside the other
+keyed price providers. Without those credentials it is unconfigured and no
+BrickLink public page is queried for prices.
+
+Brickset's public page can answer `429`. That provider then enters a 60-second
+cooldown: later catalog/price lookups fail fast as `catalog_rate_limited` /
+`price_rate_limited` instead of spending more requests against the wall, while
+BrickOwl's keyed API can still price the set.
+
+Measured on the live keyless public pages, which is why the fallback order is
+what it is:
 
 | Source | Result |
 | --- | --- |
-| Brickset `/sets/10305-1` | 200, RRP + New + Used. **In practice the source that answers** |
-| BrickOwl `/catalog/lego-<slug>-set-10305` | `curl` gets 200 with real euro prices per lot (needs the **bare** set number — `…-set-10305-1` is a 404), but the app's own client gets **403** every time |
-| BrickLink `/v2/catalog/catalogitem.page?S=…` | 200 but **zero price characters**: the prices arrive by authenticated AJAX. Its price guide answers `202` with a zero-byte body to a non-browser client |
+| Brickset `/sets/10305-1` | 200, RRP + New + Used, but rate-limits bursts with HTTP 429. Used only as a public fallback |
+| BrickOwl `/catalog/lego-<slug>-set-10305` | Public page: `curl` gets 200 with real euro prices per lot (needs the **bare** set number — `…-set-10305-1` is a 404), but the app's own client gets **403** every time. With `BRICKOWL_API_KEY` set the keyed API replaces this page |
 
-BrickOwl's 403 is TLS-fingerprint / WAF bot filtering, not rate limiting: the
-same URL from `curl` succeeds seconds later, with the same headers and the same
-load. The client is deliberately **not** tuned to mimic a browser fingerprint —
-defeating a bot wall is evasion, and this app reads public pages politely instead.
-The consequence is honest and visible: BrickOwl contributes nothing, so the mean
-is Brickset's figure alone, and `refused` in the rescan report names BrickOwl and
-how many sets it refused.
+BrickLink's public catalog page carries no server-rendered prices — they arrive
+by authenticated AJAX — so the public page is not a price source and remains
+images only; prices for BrickLink require its official OAuth API if configured.
+
+BrickOwl's public-page 403 is TLS-fingerprint / WAF bot filtering, not rate
+limiting: the same URL from `curl` succeeds seconds later, with the same headers
+and the same load. The client is deliberately **not** tuned to mimic a browser
+fingerprint — defeating a bot wall is evasion, and this app reads public pages
+politely instead. Without `BRICKOWL_API_KEY` the consequence is honest and
+visible: BrickOwl contributes nothing, so the mean is Brickset's figure alone,
+and `refused` in the rescan report names BrickOwl and how many sets it refused.
 
 So a source with no figure contributes nothing to the mean, and the row names only
 the sources that did. The **introduction price is never averaged** — it is a fact,
-so the first source that publishes one wins. When either blocked source changes,
+so the first source that publishes one wins. When BrickOwl's public page changes,
 `price_probe` is how you find out:
 
 ```bash
@@ -281,7 +345,6 @@ cargo run --release --example price_probe -- 10305 "Lion Knights' Castle"
 #   opened figures: Brickset=38800
 # Brickset:  sealed=Some(35900) opened=Some(38800) intro=Some(39999) market=true
 # BrickOwl:  sealed=None     opened=None     market=false   (refused: 403)
-# BrickLink: sealed=None     opened=None     market=false
 ```
 
 When BrickOwl does answer — running the probe from a machine whose TLS stack it

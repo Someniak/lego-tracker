@@ -27,4 +27,9 @@ fn set_image_urls_cover_the_keyless_cdns() {
         urls.iter().all(|url| url.contains("10305-1")),
         "URLs must use the normalised set number: {urls:?}"
     );
+    assert!(
+        urls.iter()
+            .any(|url| url.starts_with("https://img.bricklink.com/")),
+        "BrickLink stays as the image CDN fallback: {urls:?}"
+    );
 }

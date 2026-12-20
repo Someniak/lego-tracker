@@ -1,5 +1,7 @@
 //! Public Brickset provider: keyless set page, price and image capability.
-use crate::error::ApiResult;
+use std::time::Duration;
+
+use crate::error::{ApiResult, ServiceError};
 use crate::integrations::brickset::public::images::set_image_url;
 use crate::integrations::brickset::public::model::normalize_set_number;
 use crate::integrations::brickset::public::parse::parse_set_page;
@@ -12,12 +14,17 @@ use crate::integrations::traits::Provider;
 pub const PROVIDER_ID: &str = "brickset";
 pub const PROVIDER_LABEL: &str = "Brickset";
 
+/// After a 429, stop asking Brickset for a while instead of hammering it for
+/// every remaining set in a rescan.
+const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(60);
+
 /// The public Brickset page, kept as the keyless catalog/price fallback.
 /// Shares one base URL and pacer across every capability it supplies.
 #[derive(Clone)]
 pub struct BricksetPublic {
     source: Source,
     pacer: Pacer,
+    prices_enabled: bool,
 }
 
 impl BricksetPublic {
@@ -25,18 +32,28 @@ impl BricksetPublic {
         Self {
             source: Source::new(base_url),
             pacer: Pacer::new(0),
+            prices_enabled: true,
         }
     }
 
     pub fn from_env() -> Self {
+        let api_configured = std::env::var("BRICKSET_API_KEY")
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false);
         Self {
             source: Source::from_env(),
             pacer: Pacer::new(750),
+            prices_enabled: !api_configured,
         }
     }
 
     pub fn with_gap(mut self, gap_ms: u64) -> Self {
         self.pacer = Pacer::new(gap_ms);
+        self
+    }
+
+    pub fn with_prices(mut self, enabled: bool) -> Self {
+        self.prices_enabled = enabled;
         self
     }
 
@@ -46,8 +63,14 @@ impl BricksetPublic {
 
     /// Fetch and parse one set page through the shared pacer.
     pub fn fetch_set_page(&self, set_number: &str) -> ApiResult<SetPage> {
-        self.pacer.wait();
-        self.source.fetch_set_page(set_number)
+        if !self.pacer.wait() {
+            return Err(catalog_rate_limited());
+        }
+        let result = self.source.fetch_set_page(set_number);
+        if matches!(&result, Err(err) if err.code() == "catalog_rate_limited") {
+            self.pacer.cooldown(RATE_LIMIT_COOLDOWN);
+        }
+        result
     }
 
     /// The same page the kit form's public fallback reads, so the two features
@@ -55,7 +78,15 @@ impl BricksetPublic {
     /// (`price_not_found`, etc.) distinct from the catalog lookup's.
     fn ask(&self, normalized: &str) -> ApiResult<Quote> {
         let url = format!("{}/{normalized}", self.source.base_url());
-        let body = get_html(&self.pacer, &url, "text/html,application/xhtml+xml")?;
+        let body = match get_html(&self.pacer, &url, "text/html,application/xhtml+xml") {
+            Ok(body) => body,
+            Err(err) => {
+                if err.code() == "price_rate_limited" && !self.pacer.cooling_down() {
+                    self.pacer.cooldown(RATE_LIMIT_COOLDOWN);
+                }
+                return Err(err);
+            }
+        };
         let page = parse_set_page(normalized, &body)?;
         let mut quote = Quote {
             intro_cents: page.retail_price_cents,
@@ -72,6 +103,14 @@ impl BricksetPublic {
     }
 }
 
+fn catalog_rate_limited() -> ServiceError {
+    ServiceError::domain(
+        "catalog_rate_limited",
+        "The catalog is rate-limiting lookups. Try again in a minute.",
+        axum::http::StatusCode::TOO_MANY_REQUESTS,
+    )
+}
+
 impl Provider for BricksetPublic {
     fn id(&self) -> &'static str {
         PROVIDER_ID
@@ -86,7 +125,7 @@ impl Provider for BricksetPublic {
     }
 
     fn supports_prices(&self) -> bool {
-        true
+        self.prices_enabled
     }
 
     fn supports_images(&self) -> bool {

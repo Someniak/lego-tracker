@@ -2,10 +2,11 @@
   import { onMount } from "svelte";
   import { ApiError, api } from "../lib/api";
   import { flash, refresh, loading } from "../lib/stores";
-  import { centsToInput, count, euro, parseEuroToCents, shortDate } from "../lib/format";
+  import { centsToInput, count, euro, parseEuroToCents, shortDate, shortDateTime } from "../lib/format";
   import { conditionClasses, conditionLabel, copyValueCaption, gain } from "../lib/collection";
+  import { sourceList } from "../lib/pricing";
   import { link, navigate } from "../lib/router";
-  import type { Copy, Kit } from "../lib/types";
+  import type { Copy, Kit, KitPriceHistory, PriceHistoryPoint } from "../lib/types";
   import ConfirmModal from "../components/ConfirmModal.svelte";
   import CopyFormModal from "../components/CopyFormModal.svelte";
   import KitFormModal from "../components/KitFormModal.svelte";
@@ -17,7 +18,9 @@
   // screen); the copies are per-kit and fetched here.
   let kit = $state<Kit | null>(null);
   let copies = $state<Copy[]>([]);
+  let priceHistory = $state<PriceHistoryPoint[]>([]);
   let loadError = $state("");
+  let priceBusy = $state(false);
 
   let showKitForm = $state(false);
   let copyForm = $state<{ open: boolean; copy: Copy | null }>({ open: false, copy: null });
@@ -41,16 +44,32 @@
     try {
       // Refresh the shared lists too: arriving here from a deep link means they
       // may not have been loaded yet, and the copy screen shows kit context.
-      const [kitOut, copyOut] = await Promise.all([
+      const [kitOut, copyOut, priceOut] = await Promise.all([
         api.get<Kit>(`/kits/${id}`),
         api.get<Copy[]>(`/kits/${id}/copies`),
+        api.get<KitPriceHistory>(`/kits/${id}/prices`),
       ]);
       kit = kitOut;
       copies = copyOut;
+      priceHistory = priceOut.history;
     } catch (err) {
       loadError = err instanceof ApiError ? err.message : "Could not load that kit.";
     } finally {
       loading.set(false);
+    }
+  }
+
+  async function refreshPrice() {
+    if (!kit || priceBusy) return;
+    priceBusy = true;
+    try {
+      await api.post(`/pricing/${encodeURIComponent(kit.set_number)}/refresh`);
+      await Promise.all([load(), refresh()]);
+      flash("Price updated.");
+    } catch (err) {
+      flash(err instanceof ApiError ? err.message : "Could not update that set's price.", "err");
+    } finally {
+      priceBusy = false;
     }
   }
 
@@ -72,6 +91,18 @@
   const paidKnown = $derived(liveCopies.some((c) => c.effective_paid_cents !== null));
   const gainValue = $derived(liveValue === null || !paidKnown ? null : gain(liveValue, spent));
   const soldTotal = $derived(soldCopies.reduce((sum, c) => sum + c.quantity * (c.sold_price_cents ?? 0), 0));
+  const previewHistory = $derived(priceHistory.slice(0, 3));
+  const olderHistory = $derived(priceHistory.slice(3));
+
+  function historySourceLine(point: PriceHistoryPoint): string {
+    const sealed = sourceList(point.sealed_sources);
+    const used = sourceList(point.opened_sources);
+    if (sealed && sealed === used) return sealed;
+    if (sealed && used) return `New ${sealed} · Used ${used}`;
+    if (sealed) return `New ${sealed}`;
+    if (used) return `Used ${used}`;
+    return "No source";
+  }
 
   async function runPending() {
     if (!pending) return;
@@ -237,6 +268,83 @@
       {/if}
     </div>
   </dl>
+
+  {#snippet historyRows(points: PriceHistoryPoint[])}
+    <ul class="divide-y divide-plate">
+      {#each points as point, index (point.fetched_at + ":" + index)}
+        <li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5 first:pt-0 last:pb-0">
+          <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs">
+            <span class="font-semibold text-night">{shortDateTime(point.fetched_at)}</span>
+            <span class="text-steel">{historySourceLine(point)}</span>
+            {#if point.is_stale}<span class="text-[0.7rem] font-semibold text-brick">stale</span>{/if}
+          </div>
+          <div class="flex shrink-0 items-baseline gap-3 text-xs">
+            <span class="text-steel">New <span class="price font-semibold text-night">{euro(point.unopened_cents)}</span></span>
+            <span class="text-steel">Used <span class="price font-semibold text-night">{euro(point.opened_cents)}</span></span>
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {/snippet}
+
+  <section class="mt-4 overflow-hidden rounded-stud border-2 border-plate bg-white" aria-labelledby="kit-prices-title">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2">
+      <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 id="kit-prices-title" class="section-title">Market prices</h2>
+        <dl class="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
+          <div class="inline-flex items-baseline gap-1.5">
+            <dt class="text-xs font-semibold text-steel">New</dt>
+            <dd class="price text-sm font-bold text-night">
+              {kit.market_new_cents === null ? "—" : euro(kit.market_new_cents)}
+            </dd>
+          </div>
+          <div class="inline-flex items-baseline gap-1.5">
+            <dt class="text-xs font-semibold text-steel">Used</dt>
+            <dd class="price text-sm font-bold text-night">
+              {kit.market_used_cents === null ? "—" : euro(kit.market_used_cents)}
+            </dd>
+          </div>
+        </dl>
+        <p class="text-[0.7rem] text-steel">
+          {#if kit.market_fetched_at}
+            Updated {shortDateTime(kit.market_fetched_at)}{kit.market_is_stale ? " · stale" : ""}
+          {:else}
+            No market price collected yet
+          {/if}
+        </p>
+      </div>
+      <button
+        class="rounded-stud border-2 border-plate bg-white px-2.5 py-1 text-xs font-semibold text-steel transition hover:bg-plate/30 disabled:opacity-50"
+        disabled={priceBusy}
+        onclick={refreshPrice}
+      >
+        {priceBusy ? "Updating…" : "Update price"}
+      </button>
+    </div>
+    {#if priceHistory.length > 0}
+      <div class="border-t border-plate bg-stud/20 px-3 py-2">
+        <div class="flex items-baseline justify-between gap-2">
+          <h3 class="section-title">Price history</h3>
+          <span class="text-[0.65rem] text-steel">
+            {priceHistory.length} snapshot{priceHistory.length === 1 ? "" : "s"}
+          </span>
+        </div>
+        <div class="mt-1">
+          {@render historyRows(previewHistory)}
+          {#if olderHistory.length > 0}
+            <details class="mt-1 border-t border-plate pt-1">
+              <summary class="cursor-pointer text-xs font-semibold text-steel hover:text-night">
+                Earlier snapshots ({olderHistory.length})
+              </summary>
+              <div class="mt-1">
+                {@render historyRows(olderHistory)}
+              </div>
+            </details>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </section>
 
   <div class="mt-6 flex items-center justify-between gap-3">
     <h2 class="section-title">Copies you own</h2>

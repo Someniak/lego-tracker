@@ -316,6 +316,40 @@ export type RefusedSource = {
   sets: number;
 };
 
+/** One price source's live activity during a full scan. */
+export type SourceProgress = {
+  id: string;
+  label: string;
+  active: number;
+  queried: number;
+};
+
+/** One set currently being queried during a full scan. */
+export type ActiveSetProgress = {
+  set_number: string;
+  name: string;
+};
+
+/** One historical price snapshot kept for a set. */
+export type PriceHistoryPoint = {
+  fetched_at: string;
+  intro_cents: number | null;
+  unopened_cents: number | null;
+  opened_cents: number | null;
+  sealed_sources: SourceValue[];
+  opened_sources: SourceValue[];
+  market_sources: string[];
+  market_listings: number | null;
+  is_stale: boolean;
+};
+
+/** A set's retained price history, newest first, for its individual page. */
+export type KitPriceHistory = {
+  kit_id: number;
+  set_number: string;
+  history: PriceHistoryPoint[];
+};
+
 /** Live progress for the owner's full price scan. */
 export type RescanStatus = {
   running: boolean;
@@ -325,6 +359,8 @@ export type RescanStatus = {
   unpriced: number;
   failed: number;
   current_set: string | null;
+  active_sets: ActiveSetProgress[];
+  sources: SourceProgress[];
 };
 
 /** What a full rescan did. */

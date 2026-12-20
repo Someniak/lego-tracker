@@ -106,7 +106,10 @@ export function scanStatusLabel(status: RescanStatus | null): string {
   if (!status || !status.running) return "Preparing price update…";
   if (status.total <= 0) return "Preparing price update…";
   const base = `Scanning ${count(status.completed)} of ${count(status.total)} sets`;
-  return status.current_set ? `${base} · ${status.current_set}` : `${base}…`;
+  const active = status.active_sets?.length ?? 0;
+  if (active > 1) return `${base} · ${active} in flight`;
+  if (active === 0 && status.current_set) return `${base} · ${status.current_set}`;
+  return base;
 }
 
 /**

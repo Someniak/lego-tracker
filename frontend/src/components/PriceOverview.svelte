@@ -119,6 +119,8 @@
       unpriced: 0,
       failed: 0,
       current_set: null,
+      active_sets: [],
+      sources: [],
     };
     const generation = ++pollGeneration;
     void pollStatus(generation);
@@ -203,6 +205,35 @@
               </p>
             </div>
             <p class="mt-0.5 text-xs text-steel">{scanLabel}</p>
+            {#if scanStatus && scanStatus.active_sets.length > 0}
+              <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[0.7rem]" aria-label="Sets being queried">
+                <span class="text-steel">Sets being queried:</span>
+                {#each scanStatus.active_sets as set (set.set_number)}
+                  <span
+                    class="inline-flex min-w-0 max-w-full items-center gap-1 rounded-stud border border-plate bg-stud/50 px-1.5 py-0.5"
+                    title={set.name}
+                  >
+                    <span class="font-mono font-semibold text-night">{set.set_number}</span>
+                    <span class="truncate text-steel">{set.name}</span>
+                  </span>
+                {/each}
+              </div>
+            {/if}
+            {#if scanStatus && scanStatus.sources.length > 0}
+              <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[0.7rem] text-steel" aria-label="APIs queried">
+                <span>APIs queried:</span>
+                {#each scanStatus.sources as source (source.id)}
+                  <span
+                    class="tag {source.active > 0
+                      ? 'border-[#e0752d]/40 bg-[#fff7e8] text-[#9a4a00]'
+                      : 'border-plate bg-stud/40 text-steel'}"
+                    title={`${count(source.queried)} set lookups`}
+                  >
+                    {source.label}{#if source.active > 0}{" "}· {count(source.active)} active{/if}
+                  </span>
+                {/each}
+              </div>
+            {/if}
             <div
               class="mt-1.5 h-1.5 overflow-hidden bg-plate/60"
               role="progressbar"

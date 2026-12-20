@@ -1,4 +1,4 @@
-//! Provider tests: keyed Rebrickable/Brickset APIs parse into the same
+//! Provider tests: keyed Rebrickable/Brickset/BrickOwl APIs parse into the same
 //! normalised types as the public scrapers, and the fallback chain keeps the
 //! keyless path working when an API is missing or fails.
 use std::collections::HashMap;
@@ -7,7 +7,10 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use lego_tracker::integrations::bricklink::public::BrickLinkPublic;
+use lego_tracker::integrations::brickowl::BrickOwlApi;
 use lego_tracker::integrations::brickset::{BricksetApi, BricksetPublic};
+use lego_tracker::integrations::model::ImageKind;
 use lego_tracker::integrations::rebrickable::Rebrickable;
 use lego_tracker::integrations::{CatalogRegistry, Provider};
 
@@ -89,6 +92,20 @@ fn start_fake(routes: Vec<(&'static str, u16, &'static str, Vec<u8>)>) -> Fake {
     }
 }
 
+fn public_set_page() -> Vec<u8> {
+    r#"<!DOCTYPE html><html><body><dl>
+        <dt>Number</dt><dd>10305-1</dd>
+        <dt>Name</dt><dd>Lion Knights' Castle</dd>
+        <dt>Theme</dt><dd>Icons</dd>
+        <dt>Year released</dt><dd>2022</dd>
+        <dt>Pieces</dt><dd>4514</dd>
+        <dt>Minifigs</dt><dd>22</dd>
+        <dt>RRP</dt><dd>&euro;399.99</dd>
+        </dl></body></html>"#
+        .as_bytes()
+        .to_vec()
+}
+
 fn brickset_json() -> Vec<u8> {
     serde_json::json!({
         "status": "success",
@@ -108,20 +125,6 @@ fn brickset_json() -> Vec<u8> {
     })
     .to_string()
     .into_bytes()
-}
-
-fn public_set_page() -> Vec<u8> {
-    r#"<!DOCTYPE html><html><body><dl>
-        <dt>Number</dt><dd>10305-1</dd>
-        <dt>Name</dt><dd>Lion Knights' Castle</dd>
-        <dt>Theme</dt><dd>Icons</dd>
-        <dt>Year released</dt><dd>2022</dd>
-        <dt>Pieces</dt><dd>4514</dd>
-        <dt>Minifigs</dt><dd>22</dd>
-        <dt>RRP</dt><dd>&euro;399.99</dd>
-        </dl></body></html>"#
-        .as_bytes()
-        .to_vec()
 }
 
 #[test]
@@ -147,10 +150,62 @@ fn brickset_api_maps_json_to_the_normalised_set_page() {
         page.image_url.as_deref(),
         Some("https://images.brickset.com/sets/images/10305-1.jpg")
     );
-    assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
+
+    let quote = api
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect("Brickset API price quote");
+    assert_eq!(quote.intro_cents, Some(39_999));
+    assert!(
+        !quote.has_market(),
+        "Brickset API has RRP only, not market values"
+    );
+
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 2);
     let seen = fake.seen.lock().unwrap();
     assert!(seen[0].0.starts_with("/api/v3.asmx/getSets?"));
     assert!(seen[0].0.contains("apiKey="));
+    assert!(
+        seen.iter().all(|(path, _)| {
+            percent_encoding::percent_decode_str(path)
+                .decode_utf8_lossy()
+                .contains("10305-1")
+        }),
+        "the API lookup uses the variant set number: {seen:?}"
+    );
+}
+
+#[test]
+fn brickset_public_drops_prices_when_keyed_api_is_configured() {
+    // The env-driven toggle matches BrickOwlPublic's keyed-replacement rule;
+    // the setter keeps this test independent of process env.
+    let public = BricksetPublic::new("http://127.0.0.1:1").with_prices(false);
+    assert!(!public.supports_prices());
+    assert!(public.supports_catalog());
+    assert!(public.supports_images());
+}
+
+#[test]
+fn brickset_api_falls_back_to_the_public_page_when_it_fails() {
+    let fake = start_fake(vec![
+        (
+            "/api/v3.asmx/getSets*",
+            500,
+            "application/json",
+            b"{\"status\":\"error\",\"message\":\"down\"}".to_vec(),
+        ),
+        ("/10305-1", 200, "text/html", public_set_page()),
+    ]);
+    let registry = CatalogRegistry::new(vec![
+        Arc::new(
+            BricksetApi::new("test-key", format!("{}/api/v3.asmx", fake.base_url)).with_gap(0),
+        ),
+        Arc::new(BricksetPublic::new(&fake.base_url)),
+    ]);
+
+    let page = registry.fetch_set("10305-1").expect("public fallback");
+    assert_eq!(page.name, "Lion Knights' Castle");
+    assert_eq!(page.piece_count, Some(4514));
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 2);
 }
 
 #[test]
@@ -210,17 +265,15 @@ fn rebrickable_api_maps_set_and_sends_the_key() {
 fn catalog_registry_falls_back_when_the_keyed_api_fails() {
     let fake = start_fake(vec![
         (
-            "/api/v3.asmx/getSets*",
+            "/lego/sets/10305-1/",
             500,
             "application/json",
-            b"{\"status\":\"error\",\"message\":\"down\"}".to_vec(),
+            b"{\"detail\":\"down\"}".to_vec(),
         ),
         ("/10305-1", 200, "text/html", public_set_page()),
     ]);
     let registry = CatalogRegistry::new(vec![
-        Arc::new(
-            BricksetApi::new("test-key", format!("{}/api/v3.asmx", fake.base_url)).with_gap(0),
-        ),
+        Arc::new(Rebrickable::new("test-key", &fake.base_url).with_gap(0)),
         Arc::new(BricksetPublic::new(&fake.base_url)),
     ]);
 
@@ -239,4 +292,173 @@ fn keyed_providers_start_unconfigured_without_a_key() {
     let rebrickable = Rebrickable::new("", "http://127.0.0.1:1");
     assert!(rebrickable.requires_credentials());
     assert!(!rebrickable.configured());
+
+    let brickowl = BrickOwlApi::new("", "http://127.0.0.1:1");
+    assert!(brickowl.requires_credentials());
+    assert!(!brickowl.configured());
+}
+
+#[test]
+fn bricklink_is_image_only() {
+    let provider = BrickLinkPublic;
+    assert!(!provider.supports_prices());
+    assert!(provider.supports_images());
+    assert_eq!(
+        provider.image_urls(ImageKind::Set, "10305-1"),
+        vec!["https://img.bricklink.com/ItemImage/SN/0/10305-1.png".to_string()]
+    );
+    let err = provider
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect_err("BrickLink must not be asked for a price");
+    assert_eq!(err.code(), "provider_unsupported");
+}
+
+#[test]
+fn brickset_cools_down_after_a_rate_limit() {
+    let fake = start_fake(vec![("/10305-1", 429, "text/html", Vec::new())]);
+    let brickset = BricksetPublic::new(&fake.base_url).with_gap(0);
+
+    let first = brickset
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect_err("a 429 is a refusal");
+    assert_eq!(first.code(), "price_rate_limited");
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
+
+    let second = brickset
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect_err("the cooldown must keep refusing");
+    assert_eq!(second.code(), "price_rate_limited");
+    assert_eq!(
+        fake.requests.load(Ordering::SeqCst),
+        1,
+        "a cooling provider must not spend another request"
+    );
+
+    let catalog = brickset
+        .fetch_set("10305-1")
+        .expect_err("the shared cooldown covers catalog lookups too");
+    assert_eq!(catalog.code(), "catalog_rate_limited");
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn brickowl_api_prices_from_eur_availability_lots() {
+    let fake = start_fake(vec![
+        (
+            "/catalog/id_lookup*",
+            200,
+            "application/json",
+            serde_json::json!({ "boids": ["BOID-10305"] })
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "/catalog/availability*",
+            200,
+            "application/json",
+            serde_json::json!({
+                "1": {
+                    "con": "new",
+                    "lot_condition": "news",
+                    "price": "451.830",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                },
+                "2": {
+                    "con": "new",
+                    "lot_condition": "newc",
+                    "price": "391.59",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                },
+                "3": {
+                    "con": "new",
+                    "lot_condition": "news",
+                    "price": "300.00",
+                    "base_currency": "USD",
+                    "qty": "1",
+                    "open": true
+                },
+                "4": {
+                    "con": "used",
+                    "lot_condition": "usedc",
+                    "price": "100.00",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                },
+                "5": {
+                    "con": "new",
+                    "lot_condition": "news",
+                    "price": "465.000",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                }
+            })
+            .to_string()
+            .into_bytes(),
+        ),
+    ]);
+    let api = BrickOwlApi::new("test-key", &fake.base_url).with_gap(0);
+    let quote = api
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect("BrickOwl quote");
+
+    assert_eq!(quote.sealed_cents, Some(45_183), "cheapest EUR sealed lot");
+    assert_eq!(
+        quote.opened_cents,
+        Some(39_159),
+        "cheapest EUR complete lot"
+    );
+    assert_eq!(quote.listings, Some(4));
+    assert_eq!(quote.sealed_values[0].source.as_str(), "brickowl-api");
+    assert_eq!(quote.sealed_values[0].label_text(), "BrickOwl");
+    assert_eq!(quote.intro_cents, None);
+
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(seen[0].0.starts_with("/catalog/id_lookup?"));
+    assert!(seen[0].0.contains("id=10305-1"));
+    assert!(seen[0].0.contains("type=Set"));
+    assert!(seen[0].0.contains("id_type=set_number"));
+    assert!(seen[0].0.contains("key=test-key"));
+    assert!(seen[1].0.starts_with("/catalog/availability?"));
+    assert!(seen[1].0.contains("boid=BOID-10305"));
+    assert!(seen[1].0.contains("limit=300"));
+}
+
+#[test]
+fn brickowl_api_maps_a_status_error_body_to_a_readable_failure() {
+    let fake = start_fake(vec![(
+        "/catalog/id_lookup*",
+        200,
+        "application/json",
+        serde_json::json!({ "status": "error", "message": "Invalid key" })
+            .to_string()
+            .into_bytes(),
+    )]);
+    let api = BrickOwlApi::new("bad-key", &fake.base_url).with_gap(0);
+    let err = api
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect_err("an API error body must not look like an empty catalog");
+    assert_eq!(err.code(), "price_unavailable");
+    assert!(err.message().contains("BRICKOWL_API_KEY"));
+}
+
+#[test]
+fn brickowl_api_reports_a_missing_set_as_not_found() {
+    let fake = start_fake(vec![(
+        "/catalog/id_lookup*",
+        200,
+        "application/json",
+        serde_json::json!({ "boids": [] }).to_string().into_bytes(),
+    )]);
+    let api = BrickOwlApi::new("test-key", &fake.base_url).with_gap(0);
+    let err = api
+        .fetch_quote("99999-1", "Missing")
+        .expect_err("no BOID is not a quote");
+    assert_eq!(err.code(), "price_not_found");
 }

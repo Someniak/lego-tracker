@@ -5,7 +5,8 @@ small seeded collection (eight sets, one sealed and one complete box each). The
 tiles now live on the Dashboard, with **Update prices** starting a scan there.
 These pictures exist because the numbers it shows are only trustworthy if you
 can see what they are made of — and because "the price is the mean of every
-source" is easier to check against a picture than against a paragraph.
+contributing public source" is easier to check against a picture than against a
+paragraph.
 
 > The panel stays a compact Grafana-style summary: two price columns (sealed and
 > opened), update status and report. The combined value is shown once in the
@@ -41,10 +42,12 @@ the boxes the figure actually covers, never the whole collection's.
 
 ![The earlier source panel, listing each source in the order it is asked and how many sets it priced](screenshots/prices-sources.png)
 
-Every source is asked, not just the first to answer; each per-set estimate is
-the mean of the sources that answered it. The earlier source panel screenshot
-above is retained for reference — the Dashboard section no longer expands that
-list.
+Price providers are tried keyed-first: with `BRICKOWL_API_KEY` set, the keyed
+BrickOwl API supplies the per-set estimate and public pages are not queried
+while it answers. Without a keyed figure, every public source is asked and each
+per-set estimate is the mean of the sources that answered it. The earlier source
+panel screenshot above is retained for reference — the Dashboard section no
+longer expands that list.
 
 ## The mean, with its workings
 
@@ -66,9 +69,11 @@ and sets with no price stay `—` there rather than reading as €0.
 
 ![The rescan-all progress state](screenshots/prices-rescan-running.png)
 
-A full rescan walks the collection sequentially, 400 ms between sets and 250 ms
-between sources, because a parallel burst is how a free public page starts
-answering 429 to everybody.
+A full rescan runs up to 12 set lookups concurrently while each provider keeps
+its own request pacing, so different APIs and network waits overlap without
+bursting one host. Every market quote is also retained in `price_history`,
+newest first, so older prices stay visible on each kit's page
+(`GET /api/kits/{id}/prices`).
 
 ![The rescan report naming the sources that refused, with set counts](screenshots/prices-rescan-report.png)
 
@@ -82,7 +87,7 @@ claims a total its rows do not support:
 And it **names the sources that refused**. That line is the important one. A
 blocked source contributes nothing to the mean, so without it the average quietly
 covers fewer figures than the source list implies, and a one-source mean is
-indistinguishable from a three-source one. In these screenshots it reports
+indistinguishable from a two-source one. In these screenshots it reports
 BrickOwl refusing every set: BrickOwl serves `curl` a 200 with real euro lot
 prices but answers `403` to the app's HTTP client — TLS-fingerprint/WAF bot
 filtering, not rate limiting. The client is deliberately not tuned to impersonate

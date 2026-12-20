@@ -118,8 +118,11 @@ impl Provider for CatalogRegistry {
     }
 }
 
-/// Ordered price providers. Every configured provider is asked; the pricing
-/// service combines their quotes into a mean with provenance.
+/// Ordered price providers. Keyed APIs are asked first; once one answers with a
+/// market figure, public fallbacks are skipped so the keyed API is preferred
+/// instead of being averaged with (or hammering) a public page. When no keyed
+/// provider supplies a figure, every configured public provider is asked and
+/// their quotes are combined into a mean with provenance.
 #[derive(Clone)]
 pub struct PriceRegistry {
     providers: Arc<Vec<Arc<dyn Provider>>>,
@@ -186,6 +189,7 @@ impl PriceRegistry {
 
         let mut first_error: Option<ServiceError> = None;
         let mut answered = 0usize;
+        let mut keyed_market_answered = false;
         let mut combined = Quote::default();
 
         for provider in self
@@ -193,9 +197,15 @@ impl PriceRegistry {
             .iter()
             .filter(|p| p.configured() && p.supports_prices())
         {
+            if keyed_market_answered && !provider.requires_credentials() {
+                continue;
+            }
             match provider.fetch_quote(&normalized, name) {
                 Ok(quote) => {
                     answered += 1;
+                    if provider.requires_credentials() && quote.has_market() {
+                        keyed_market_answered = true;
+                    }
                     combined.absorb(quote);
                 }
                 Err(err) => {

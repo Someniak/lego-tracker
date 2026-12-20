@@ -7,7 +7,7 @@ use axum::{Json, Router};
 
 use crate::error::ApiResult;
 use crate::models::{KitId, KitIn};
-use crate::services::kits;
+use crate::services::{kits, pricing};
 use crate::session::CurrentUser;
 use crate::state::AppState;
 
@@ -23,6 +23,7 @@ pub(super) fn router() -> Router<AppState> {
             "/kits/{id}/copies",
             get(super::copies::list_kit_copies).post(super::copies::create_copy),
         )
+        .route("/kits/{id}/prices", get(get_kit_prices))
 }
 
 #[derive(serde::Deserialize)]
@@ -62,6 +63,16 @@ async fn get_kit(
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(
         kits::get_kit(&state.db, user.id, KitId::new(id)).await?,
+    ))
+}
+
+async fn get_kit_prices(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        pricing::kit_history(&state.db, user.id, KitId::new(id)).await?,
     ))
 }
 

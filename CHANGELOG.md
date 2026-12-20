@@ -41,11 +41,11 @@ current work sits under **Unreleased**.
   when Fetch details recovers nothing (or the catalog is unavailable).
 - **Provider layer with optional keyed APIs** — external sources implement one
   shared `Provider` interface with dynamic capabilities and identity. Optional
-  `BRICKSET_API_KEY` and `REBRICKABLE_API_KEY` credentials prefer the Brickset and
-  Rebrickable APIs for set facts, while the public Brickset page remains the
-  keyless fallback. BrickLink and BrickOwl prices use public-page providers.
-  Public scrapers are paced, and a failed keyed API falls through instead of
-  blocking a lookup.
+  `REBRICKABLE_API_KEY` (set facts) and `BRICKOWL_API_KEY` (prices) prefer those
+  official APIs, while the public Brickset page and BrickOwl catalog page remain
+  keyless fallbacks. Brickset prices use its public-page provider while
+  BrickLink supplies only its image CDN. Public scrapers are paced, and a
+  failed API provider falls through instead of blocking a lookup.
 - **Permanent catalog and picture cache** — sets, misses and image bytes are
   stored in SQLite forever with no TTL. Pictures are served from the app’s own
   origin, work offline, and are fetched once per set or image. Set numbers are
@@ -65,9 +65,10 @@ current work sits under **Unreleased**.
   percentage gain. The combined value is shown once in the top stat strip rather
   than repeated; adding sealed + opened reconciles with Collection worth and
   Spent on kits. The latest per-set New/Used figures live in the Collection list
-  and drive Worth now. Brickset, BrickOwl and BrickLink are all asked and each
-  set’s market estimate is the mean of the figures they provide; introduction
-  is never averaged in the price cache.
+  and drive Worth now. Brickset and BrickOwl form the price chain, with a keyed
+  BrickOwl API preferred and public pages as fallbacks; when the mean is used,
+  each set’s market estimate is the mean of the figures they provide.
+  Introduction is never averaged in the price cache.
 - **Price cache, provenance and rescans** — opening the Dashboard spends no
   requests and works offline. Missing cached quotes read as “no price”, never €0;
   quotes older than 30 days are still used as the last known value and flagged so
@@ -93,6 +94,35 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Optional BrickLink API price guide** — with all four OAuth 1.0a
+  `BRICKLINK_*` credentials set, the keyed BrickLink API provider asks the
+  official sold price guide in EUR for New and Used values and combines it with
+  the other keyed price sources. The public BrickLink page is still never used
+  for prices and remains an image-CDN fallback.
+- **Optional Brickset API is back for catalog facts and launch RRP** —
+  `BRICKSET_API_KEY` enables the keyed Brickset API (`getSets`) for set facts and
+  RRP, preferred ahead of the Rebrickable API and the public Brickset page;
+  `BRICKSET_API_BASE_URL` overrides its base URL for fixtures. It also replaces
+  the public Brickset price source with the API's `LEGOCom` RRP (the API has no
+  current New/Used values) so price rescans stop hitting the rate-limited public
+  page. Current market prices still come from the keyed BrickOwl API (or the
+  public price fallbacks when no keyed source answers).
+- **Keyed BrickOwl is the preferred price source** — price lookups ask keyed
+  providers first and skip public fallbacks for a set once the keyed API supplies
+  a market figure. With `BRICKOWL_API_KEY`, normal rescans query Rebrickable
+  (catalog facts) and BrickOwl (prices) APIs only; Brickset's public page is a
+  fallback when BrickOwl has no figure, so it no longer produces rate-limit
+  warnings during a normal rescan.
+- **Compact price summary on the kit page** — current New/Used prices, snapshot
+  time and **Update price** sit in one header row instead of large tiles.
+  History rows are denser, repeat shared sources once, and keep only the latest
+  three snapshots visible with older ones behind an **Earlier snapshots**
+  disclosure.
+- **BrickLink is image-only** — removed BrickLink's price capability and public
+  catalog-page fetching. Its page carries no server-rendered prices (they load
+  from authenticated AJAX), so it only added a request and a refusal to every
+  rescan. Price rescans now ask only Brickset and BrickOwl; BrickLink remains as
+  a keyless image-CDN fallback.
 - **`dev.env` is actually loaded in development** — copy `dev.env.example` to
   the gitignored `dev.env` to set optional API keys or fixture base URLs.
   `make dev` / `make dev-up` load it through Compose's optional `env_file`, and
@@ -150,9 +180,33 @@ current work sits under **Unreleased**.
   time, carry provider-supplied ids and labels through price provenance and the
   UI, drop legacy module aliases, and remove the unused BrickLink client and
   always-empty catalog fields.
+- **Non-public provider APIs limited to Rebrickable and BrickOwl** — removed the
+  unused BrickLink credential variables and the optional BrickLink/Brickset API
+  clients (`BRICKSET_API_KEY`, `BRICKSET_API_BASE_URL`); added the keyed BrickOwl
+  API provider (`BRICKOWL_API_KEY`) for prices while Brickset stays on its public
+  page and BrickLink supplies only its image CDN.
+- **Concurrent price rescans with live API visibility** — full rescans now keep
+  up to 12 set lookups in flight while each provider's pacer still spaces its
+  own requests, and the progress endpoint reports the in-flight sets with their
+  numbers and titles plus which APIs were queried and how many are active; the
+  Dashboard displays them live.
+- **Price history and per-set prices** — each rescan appends its market quote to
+  `price_history` (backfilled from `price_cache` in migration `0013`) and an
+  empty rescan never wipes the last known price. The individual kit page now
+  shows the latest sealed/opened market prices plus the retained history via
+  `GET /api/kits/{id}/prices`, with an **Update price** action for that set.
 
 ### Fixed
 
+- **BrickOwl keyed prices parse the real availability shape** — BrickOwl's
+  coarse `con` is only `new`/`used`; the set condition lives in `lot_condition`
+  (`news`, `newc`, ...). The kinds now identify `New (Sealed)` and `New
+  (Complete)` lots from that field, and availability requests ask for up to 300
+  lots so a full page of EUR lots is not missed.
+- **Brickset backs off after a rate limit** — a Brickset `429` now puts that
+  provider into a 60-second cooldown, so a rescan reports it as refused instead
+  of spending every remaining set against the same wall; BrickOwl can still
+  price those sets.
 - **New copies default to sealed** — Add kit (Add a copy now), Add/Edit copy and
   pasted-list import all start with Sealed selected instead of Complete; the
   user can still switch condition explicitly.

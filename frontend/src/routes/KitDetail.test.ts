@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
+import KitDetail from "./KitDetail.svelte";
+import type { Kit, KitPriceHistory } from "../lib/types";
+
+function json(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+const kit: Kit = {
+  id: 30,
+  set_number: "10305",
+  name: "Lion Knights' Castle",
+  theme: "Icons",
+  release_year: 2022,
+  piece_count: 4514,
+  minifig_count: 22,
+  retail_price_cents: 39999,
+  notes: "",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  owned_count: 0,
+  owned_pieces: 0,
+  owned_value_cents: 0,
+  spent_cents: 0,
+  paid_known: false,
+  condition: "",
+  conditions: [],
+  market_new_cents: 37000,
+  market_used_cents: 39500,
+  market_fetched_at: "2026-12-20T10:00:00Z",
+  market_is_stale: false,
+};
+
+const history: KitPriceHistory = {
+  kit_id: 30,
+  set_number: "10305",
+  history: [
+    {
+      fetched_at: "2026-12-20T10:00:00Z",
+      intro_cents: 39999,
+      unopened_cents: 37000,
+      opened_cents: 39500,
+      sealed_sources: [{ source: "brickowl-api", label: "BrickOwl", cents: 37000 }],
+      opened_sources: [{ source: "brickset", label: "Brickset", cents: 39500 }],
+      market_sources: ["brickowl-api", "brickset"],
+      market_listings: 4,
+      is_stale: false,
+    },
+    {
+      fetched_at: "2026-12-01T10:00:00Z",
+      intro_cents: 39999,
+      unopened_cents: 36200,
+      opened_cents: 38700,
+      sealed_sources: [{ source: "brickset", label: "Brickset", cents: 36200 }],
+      opened_sources: [{ source: "brickset", label: "Brickset", cents: 38700 }],
+      market_sources: ["brickset"],
+      market_listings: null,
+      is_stale: true,
+    },
+  ],
+};
+
+let target: HTMLElement;
+let app: ReturnType<typeof mount> | null = null;
+
+beforeEach(() => {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    }),
+  });
+  target = document.createElement("div");
+  document.body.appendChild(target);
+});
+
+afterEach(() => {
+  if (app) unmount(app);
+  app = null;
+  target.remove();
+  vi.unstubAllGlobals();
+});
+
+describe("KitDetail prices", () => {
+  it("shows current market prices and retained price history", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/kits/30") return json(kit);
+      if (url === "/api/kits/30/copies") return json([]);
+      if (url === "/api/kits/30/prices") return json(history);
+      return json({ error: { code: "not_found", message: "no route" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    app = mount(KitDetail, { target, props: { id: 30 } });
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+
+    const text = (target.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("Market prices");
+    expect(text).toContain("New €370.00");
+    expect(text).toContain("Used €395.00");
+    expect(text).toContain("Updated");
+    expect(text).toContain("Price history");
+    expect(text).toContain("2 snapshots");
+    expect(text).toContain("€362.00");
+    expect(text).toContain("€387.00");
+    expect(text).toContain("New BrickOwl · Used Brickset");
+    expect(text).toContain("Brickset");
+    expect(text).toContain("stale");
+    expect(text).toContain("Update price");
+    expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/kits/30/prices")).toBe(true);
+  });
+});

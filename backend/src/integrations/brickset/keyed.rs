@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::http::BROWSER_UA;
-use crate::integrations::model::{SetPage, normalize_set_number};
+use crate::integrations::model::{Quote, SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::traits::Provider;
 
@@ -266,6 +266,23 @@ impl Provider for BricksetApi {
         true
     }
 
+    fn supports_prices(&self) -> bool {
+        true
+    }
+
+    fn fetch_quote(&self, normalized_set_number: &str, _set_name: &str) -> ApiResult<Quote> {
+        // The keyed API carries set facts and launch RRP (LEGOCom), not current
+        // New/Used market values; that is still the introduction part of a
+        // price quote, and it keeps the public Brickset page out of price
+        // rescans.
+        let page = self.fetch_set(normalized_set_number)?;
+        Ok(Quote {
+            intro_cents: page.retail_price_cents,
+            intro_is_estimate: page.retail_is_estimate,
+            ..Quote::default()
+        })
+    }
+
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
         let normalized = normalize_set_number(normalized_set_number).ok_or_else(|| {
             ServiceError::bad_request(
@@ -273,15 +290,13 @@ impl Provider for BricksetApi {
                 "A set number is letters and digits, like 10305.",
             )
         })?;
-        let bare = normalized
-            .split_once('-')
-            .map(|(base, _)| base)
-            .unwrap_or(&normalized);
         let requested_variant = normalized
             .split_once('-')
             .and_then(|(_, v)| v.parse::<i64>().ok());
 
-        let root = self.fetch_sets(bare)?;
+        // Brickset's API keys `setNumber` on the variant form (`10305-1`); the
+        // bare number returns zero matches.
+        let root = self.fetch_sets(&normalized)?;
         let sets = root
             .get("sets")
             .and_then(Value::as_array)
@@ -319,7 +334,7 @@ impl Provider for BricksetApi {
                 sets.iter().find(|item| {
                     item.get("number")
                         .and_then(as_string)
-                        .is_some_and(|n| n.eq_ignore_ascii_case(bare))
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&normalized))
                         && requested_variant.is_none_or(|v| {
                             item.get("numberVariant").and_then(as_i64).unwrap_or(1) == v
                         })

@@ -18,13 +18,13 @@ surface to get wrong.
                        │                              ▼           │
                        │                  SQLite (WAL)            │
                        │                kits · copies            │
-                       │   catalog_cache · price_cache · images   │
+                       │   catalog_cache · price_cache · price_history · images │
                        └───────────────────────┬──────────────────┘
                                                │ paced, cached
                                                ▼
-                     providers: keyed Brickset/Rebrickable APIs
-                     (optional) → public price scrapers
-                     (current order: Brickset → BrickOwl → BrickLink)
+                     providers: optional Brickset/Rebrickable/BrickOwl APIs
+                     → public page scrapers
+                     (current price order: BrickOwl API → public fallbacks)
                               + image CDNs (bytes stored locally)
 ```
 
@@ -72,50 +72,64 @@ rows or domain structs. Services own validation, ownership, pricing calculations
 and error mapping; handlers parse and delegate. This keeps raw SQL auditable and
 scoped without an ORM.
 
-## Providers: keyed APIs with public fallbacks
+## Providers: optional keyed APIs with public fallbacks
 
 External sources live in `backend/src/integrations/` behind one `Provider` interface with capability
 flags and methods (`supports_catalog`, `supports_prices`, `supports_images`,
 `canonical_image_key`, `image_urls`).
 Each provider has one folder: `brickset/`, `rebrickable/`, `brickowl/`,
-`bricklink/`. `public` holds keyless pages, CSVs and image CDNs; `brickset/` and
-`rebrickable/` additionally expose an optional `keyed` API client when their API
-key is set. Every folder exposes exactly one public provider (keyless, always
-configured) and at most one keyed provider (`requires_credentials()`, configured
-only with its own key). `build.rs` scans `src/integrations/*/mod.rs`
-and generates the module table and `provider_folders()`; `discover_providers()`
-consumes that table and sorts keyed providers ahead of public fallbacks. There is
-no hand-maintained provider list, and provider identity is dynamic: each provider
-supplies `id()` and `label()`, which travel with pricing provenance and cache
-entries instead of living in a shared enum. The registries and image source
-resolver filter that set by capability dynamically, so application code never
-names a provider. Shared normalisers and wire types live in `integrations/model.rs`.
-The services only see the normalised types (`SetPage`, `Quote`). Providers own the wire
-only; validation, caching, provenance and collection rules stay in `services/`.
+`bricklink/`. `public` holds keyless pages and image CDNs; `brickset/`
+(catalog facts, RRP/introduction price), `rebrickable/` (catalog facts) and
+`brickowl/` (current market prices) additionally expose optional `keyed` API
+clients when their keys are set. The BrickLink folder keeps image-CDN access in
+`public/` and adds the optional OAuth 1.0a price-guide client in `keyed/`; the
+public page is never read for prices. When `BRICKOWL_API_KEY` is present,
+`BrickOwlPublic` disables its price capability so the keyed API remains the only
+BrickOwl price source and the mean does not count BrickOwl twice. When
+`BRICKSET_API_KEY` is present, `BricksetPublic` disables its price capability so
+the keyed Brickset API supplies the launch RRP without hitting the public page;
+the Brickset API has no current New/Used values. Price lookups
+ask keyed providers first; once one supplies a market figure for a set, public
+price providers are skipped for that set. Every folder
+exposes exactly one public provider (keyless, always configured) and at most one
+keyed provider (`requires_credentials()`, configured only with its own key).
+`build.rs` scans `src/integrations/*/mod.rs` and generates the module table and
+`provider_folders()`; `discover_providers()` consumes that table and sorts keyed
+providers ahead of public fallbacks. There is no hand-maintained provider list,
+and provider identity is dynamic: each provider supplies `id()` and `label()`,
+which travel with pricing provenance and cache entries instead of living in a
+shared enum. The registries and image source resolver filter that set by
+capability dynamically, so application code never names a provider. Shared
+normalisers and wire types live in `integrations/model.rs`. The services only
+see the normalised types (`SetPage`, `Quote`). Providers own the wire only;
+validation, caching, provenance and collection rules stay in `services/`.
 `tests/provider_discovery.rs` enforces the discovery and public/keyed contract
 without hard-coding provider names.
 
 | Capability | Keyed API provider | Public fallback / scraper |
 | --- | --- | --- |
-| Set facts | Brickset API, then Rebrickable API | Public Brickset page |
-| Prices | — | Brickset, BrickOwl and BrickLink public pages |
+| Set facts | Brickset API (optional key), then Rebrickable API (optional key) | Public Brickset page, then Rebrickable CDN |
+| Prices | BrickOwl API (market values, optional key); Brickset API (RRP, optional key); BrickLink API (sold price guide, optional OAuth) | Brickset and BrickOwl public pages |
 | Set pictures | — | Keyless image CDNs, stored as bytes |
 
 Keys are optional: an unset key marks that provider unconfigured and the registry
 falls through to the public route. A configured API that fails also falls
 through rather than blocking the form. Public scrapers are paced (750 ms; keyed
-APIs 100 ms) so a pasted bulk import cannot burst a site into a 429.
+APIs 100 ms) so a pasted bulk import cannot burst a site into a 429. When a
+public provider answers 429 it enters a short cooldown and refuses further
+lookups fast instead of hammering the same wall through the rest of a rescan.
 
 ## The catalog
 
 Typing `4514` for Lion Knights' Castle by hand is the most tedious part of using a
 tracker, and it is the one part a catalog can answer. So the app does — **with no
-account or API key required**, and optional Brickset/Rebrickable keys for a
-structured, nicer-to-share API path.
+account or API key required**, and optional `BRICKSET_API_KEY` /
+`REBRICKABLE_API_KEY` for structured, nicer-to-share API paths.
 
 Brickset's *public set page* needs nothing and carries RRP plus current New/Used
-market values. When the keyed Brickset/Rebrickable APIs are configured they are
-preferred for set facts, with the public page kept as the fallback.
+market values. When the keyed Brickset API is configured it is preferred for set
+facts and RRP; the keyed Rebrickable API is next, with the public Brickset page
+kept as the fallback.
 
 ```text
   GET /api/catalog/set/10305
@@ -123,9 +137,9 @@ preferred for set facts, with the public page kept as the fallback.
         ├─ services::catalog::lookup     ← what happens to YOUR data
         │     │
         │     ├─ ProviderRegistry         ← discovered providers behind traits
-        │     │     ├─ Brickset API        (keyed, when configured)
-        │     │     ├─ Rebrickable API     (keyed, when configured)
-        │     │     └─ Public Brickset     (keyless fallback)
+        │     │     ├─ Brickset API       (keyed, when configured)
+        │     │     ├─ Rebrickable API    (keyed, when configured)
+        │     │     └─ Public Brickset    (keyless fallback)
         │     │     ├─ normalize_set_number   (10305 → 10305-1, before any request)
         │     │     ├─ cache hit? → answer, spend 0 requests, work offline
         │     │     └─ miss → 1 fetch on spawn_blocking → store permanently
@@ -197,8 +211,13 @@ sealed and opened, against what LEGO asked for it at launch?
 
   GET /api/pricing/refresh-status       ← owner's live full-scan progress, 0 requests
   POST /api/pricing/{set}/refresh       ← 1 request per source tried, set must be owned
-  POST /api/pricing/refresh             ← 1 per owned set, sequential, 400 ms apart
+  POST /api/pricing/refresh             ← 1 per owned set, up to 12 in flight, provider pacers stay on
 ```
+
+Price rescans also append every market quote to `price_history`; the latest
+quote lives in `price_cache`, and an empty rescan never wipes the last known
+price. Each kit page reads `GET /api/kits/{id}/prices` for its retained history
+alongside the newest market snapshot.
 
 The UI is `PriceOverview`, a compact panel embedded in the light Grafana-style
 Dashboard board — not a separate navigation destination or popup. Its two price
@@ -210,10 +229,11 @@ report. The panel shows the two columns, update status and final report, and
 does not repeat the per-set table; the Collection list and kit detail carry each
 set's New/Used estimates and Worth now. **Update prices** on the Dashboard starts
 the full scan. While it runs, the dashboard polls `refresh-status` for a
-determinate progress bar (or an indeterminate preparing state), the current set
-and the refreshed/unpriced/failed counts, then renders the final report. The
-status is read from the same per-owner `RescanGuard` permit that holds the
-one-per-owner lock, so it is owner-scoped and disappears when the permit drops.
+determinate progress bar (or an indeterminate preparing state), every in-flight
+set with its code and title, the APIs queried so far and their active count, and
+the refreshed/unpriced/failed counts, then renders the final report. The status is
+read from the same per-owner `RescanGuard` permit that holds the one-per-owner
+lock, so it is owner-scoped and disappears when the permit drops.
 
 | Column | Where it comes from |
 | --- | --- |
@@ -221,36 +241,52 @@ one-per-owner lock, so it is owner-scoped and disappears when the permit drops.
 | **Sealed** | `New` from the source that answered |
 | **Opened** | `Used` / `New (Complete)` from the source that answered |
 
-The sources are asked **in discovery priority order** and **every configured one
-is asked**: the shown figure is the **mean** of the values discovered, not one
-source's quote. Two marketplaces disagreeing about what a box is worth is
-information, so the aggregate keeps every figure and reports both their mean and
-its workings. These price sources are **public web-page scrapers**, behind the
-same `Provider` interface as any provider: no account, no API key, no OAuth.
+Price sources are asked **in discovery priority order**: keyed providers first.
+When a keyed provider answers with a market figure, public fallbacks are skipped
+for that set, so with `BRICKOWL_API_KEY` a normal rescan gets current market
+values from the BrickOwl API and does not query the public price pages. When no
+keyed provider supplies a market figure, every configured public source is asked
+and the shown figure is the **mean** of the values discovered. Two marketplaces
+disagreeing about what a box is worth is information, so the aggregate keeps
+every figure and reports both their mean and its workings. Brickset prices are
+**public web-page scrapers** behind the same `Provider` interface as any
+provider: no account, no API key, no OAuth. The keyed Brickset API contributes
+the launch RRP/introduction price from `LEGOCom` (it has no current New/Used
+values), and when `BRICKSET_API_KEY` is set the public Brickset page no longer
+supplies prices. BrickOwl uses its official API when `BRICKOWL_API_KEY` is set
+(the keyed provider wins when it answers; its public page is the keyless
+fallback) and only contributes EUR-priced lots because the API does not convert
+currencies. BrickLink's public page is never asked for prices; with all four
+OAuth 1.0a credentials set, the keyed BrickLink API contributes EUR sold
+price-guide averages for New and Used sets and is otherwise unconfigured. Its
+public provider supplies only the image CDN.
 
-| Order | Source | Sealed | Opened | RRP |
+| Priority | Source | Sealed | Opened | RRP |
 | --- | --- | --- | --- | --- |
-| 1 | Brickset | `Current value → New` | `Current value → Used` | yes |
-| 2 | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | no |
-| 3 | BrickLink | — | — | no |
+| Keyed | BrickOwl API (when keyed) | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | no |
+| Keyed | Brickset API (when keyed) | — | — | `LEGOCom` RRP |
+| Keyed | BrickLink API (when OAuth credentials set) | sold guide New avg | sold guide Used avg | — |
+| Public fallback | Brickset public (keyless/no API key) | `Current value → New` | `Current value → Used` | yes |
+| Public fallback (no key) | BrickOwl public | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | no |
 
-Two of the three cannot answer from the app today, and both facts were measured
-rather than assumed:
+In the keyless public fallback, BrickOwl's public page cannot answer from the
+app today, and that fact was measured rather than assumed:
 
-- **BrickLink** returns 200 with **zero price characters** — the prices arrive by
-authenticated AJAX — and its price guide answers `202` with a zero-byte body to
-anything that is not a browser session.
-- **BrickOwl** serves its catalog page to `curl` (200, ~70 KB, real euro lot
+- **BrickOwl**'s public catalog page serves `curl` (200, ~70 KB, real euro lot
 prices) but answers **403 to the Rust client** consistently, seconds apart from a
 successful `curl`. That is TLS-fingerprint / WAF bot filtering, not rate limiting,
-and the load was identical. The client is left as it is: impersonating a browser
+and the load was identical. Setting `BRICKOWL_API_KEY` uses BrickOwl's official
+API instead (the key needs BrickOwl catalog access); the public page remains the
+keyless fallback. The client is left as it is: impersonating a browser
 fingerprint to defeat a bot wall is evasion, and this app asks public pages
 politely rather than pretending to be Chrome.
 
-So the honest position is that **Brickset normally carries the mean on its own**,
-and the other two are asked and reported as silent. A source that returns no
-figure contributes nothing to the mean, and the row names only the sources that
-did. `examples/price_probe.rs` is how you find out either has changed.
+So in the keyless fallback **Brickset normally carries the mean on its own**,
+and BrickOwl is asked and reported as silent. A source that returns no figure
+contributes nothing to the mean, and the row names only the sources that did.
+With `BRICKOWL_API_KEY` set, the keyed BrickOwl response is used directly and
+Brickset is not asked while that figure exists. `examples/price_probe.rs` is how
+you find out if a public page has changed.
 
 A refusal is not hidden: `POST /pricing/refresh` returns `refused`, naming each
 source that answered with an error and how many sets it refused, and a single-set
@@ -258,7 +294,7 @@ refresh returns `refused_sources` on the row. Refusals are retained even when
 every source fails for a set, so a set recorded in `failed` still contributes to
 the refused-source counts. Without it a blocked source would be invisible — the
 mean would quietly cover fewer figures than the screen's source list suggests,
-and nobody could tell a one-source mean from a three-source one.
+and nobody could tell a one-source mean from a two-source one.
 
 The **introduction price is never averaged**: it is a fact (LEGO's shelf price),
 so the first source that publishes one wins and a later source cannot overwrite
@@ -277,7 +313,7 @@ Five decisions are deliberate:
 | **Reading spends no request** | The table is answered entirely from `price_cache`. A screen that cost sixty requests per visit would be a scraper with a UI, and it would stop working offline. |
 | **The price cache is separate from the catalog cache** | `catalog_cache` holds a `SetPage` — what a set *is*. A quote is a different fact with different provenance and a different lifetime. One table would let a rescan overwrite the RRP the kit form relies on, and let one source's figure masquerade as another's. |
 | **A rescan is scoped to a set you own** | Otherwise `POST /pricing/{anything}/refresh` is an open proxy for hammering the sources, and the cache is keyed by set number rather than by owner — so serving another collector's row would leak a write path, not just a read. |
-| **A full rescan is sequential, gap-padded and one-per-owner** | 400 ms between sets and 250 ms between sources is roughly a person clicking. A parallel burst is how a free public page starts answering 429 to everybody; `state::RescanGuard` refuses a concurrent run for the same owner with `409 rescan_in_progress`, and its permit also carries live, owner-scoped progress for the Dashboard. |
+| **A full rescan is concurrent, bounded and one-per-owner** | Up to 12 sets are in flight at once so network waits and different APIs overlap, while each provider's pacer still spaces requests to that host; `state::RescanGuard` refuses a second run for the same owner with `409 rescan_in_progress`, and its permit carries live owner-scoped progress (`active_sets`, per-source active/queried counts) for the Dashboard. |
 | **A failed set does not abort the run** | Three named failures out of sixty is a complete answer; an aborted run at set 3 leaves no record of where it stopped. The report carries the set number, the stable code and the message. |
 | **A set with no figure is not a refreshed set** | `refreshed` counts sets that now carry a market figure; a page that was read but had no price is counted in `unpriced`. Reporting the second as the first is how a screen claims a total the rows below it do not support. |
 

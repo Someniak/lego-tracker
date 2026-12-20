@@ -40,6 +40,9 @@ thiserror = "2"
 # runs inside a 2 GiB pod, so a heavyweight HTTP stack is a real cost. Calls
 # happen on `spawn_blocking`, never on the async reactor.
 ureq = { version = "2.12", features = ["json"] }
+hmac = "0.12"
+sha1 = "0.10"
+base64 = "0.22"
 percent-encoding = "2"
 
 # Auth (argon2 for passwords, sha2 for session-token hashes)

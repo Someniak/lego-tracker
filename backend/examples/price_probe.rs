@@ -4,8 +4,8 @@
 //!
 //!   * confirm a source still answers, and that its markup still parses;
 //!   * see each source's own figure behind the mean — which is how you find out
-//!     that BrickLink has started server-rendering its price guide, or that a
-//!     site has put up a bot wall that the app's client cannot get past.
+//!     that Brickset's markup changed, or that a site has put up a bot wall
+//!     that the app's client cannot get past.
 //!
 //! ```text
 //! cargo run --example price_probe -- 10305

@@ -13,9 +13,12 @@ itself.
 Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
 
 Set details, prices and pictures work **with no account or API key** — enter
-`10305` and the form fills itself. Optional Rebrickable and Brickset API keys
-are preferred for set-fact lookups when set, with the public fallback still
-available. See
+`10305` and the form fills itself. Optional `BRICKSET_API_KEY` and
+`REBRICKABLE_API_KEY` make catalog lookups use those official APIs (Brickset
+first, then Rebrickable), with the public Brickset page still available as
+fallback; an optional `BRICKOWL_API_KEY` makes BrickOwl prices use its official
+API. Optional BrickLink API OAuth credentials add its official price guide for
+New/Used values. See
 [set details from the catalog](#set-details-from-the-catalog) and
 [current prices](#current-prices).
 
@@ -106,8 +109,8 @@ What it deliberately does not do:
   record of the set, Fetch details recovers nothing and unlocks the set-fact
   fields so the form still works by hand.
 - **It does not require an account.** No sign-up, no seller registration, no
-  key. Optional `REBRICKABLE_API_KEY` / `BRICKSET_API_KEY` values make catalog
-  lookups use the official APIs; unset keys keep the public fallback.
+  key. Optional `BRICKSET_API_KEY` / `REBRICKABLE_API_KEY` make catalog lookups
+  use those official APIs; unset keys keep the public Brickset fallback.
 
 Where the numbers come from, how the cache works and the failure codes:
 [`docs/OPS.MD`](docs/OPS.MD). Design: [`docs/ARCH.MD`](docs/ARCH.MD).
@@ -148,35 +151,48 @@ worth, and their gains add up to Collection worth minus Spent on kits; the
 combined value is shown once in the top stat strip, not repeated in the price
 panel.
 
-**Every public source is asked, and a set's market estimate is the mean of what
-they say.** Brickset publishes both figures for nearly every set; **BrickOwl**
-adds its own sealed and complete lots; **BrickLink** is asked last. All three are
-public web pages — no account, no API key, no OAuth — so this works on a fresh
-install with nothing configured. Where two sources disagree, both numbers are
-kept in the price cache. The launch price is never averaged: it is a fact, so the
+**Keyed price APIs are preferred; public pages are fallbacks.** With
+`BRICKOWL_API_KEY` set, the official BrickOwl API is asked for each set and
+supplies the market estimate directly — Brickset's public page is not queried
+while BrickOwl answers. Brickset (and BrickOwl's own public page when no key is
+set) are keyless fallbacks for sets the keyed provider cannot price. Without
+`BRICKOWL_API_KEY`, every available public source is asked and the shown figure
+is the mean of what they say. Where two sources disagree, both numbers are kept
+in the price cache. The launch price is never averaged: it is a fact, so the
 first source with one wins.
 
-In practice Brickset answers and the other two are silent: BrickLink serves its
-prices by authenticated AJAX (the page has no price in it), and BrickOwl answers
-`curl` but 403s a plain HTTP client — a WAF bot wall. That is reported rather than
-hidden, so a one-source mean cannot be mistaken for a three-source one.
+Brickset's public page rate-limits aggressively (HTTP 429), which is why it is
+only a fallback when a keyed provider has no figure. With `BRICKSET_API_KEY`
+set, the Brickset API supplies the launch RRP for price rows and the public
+Brickset price source is disabled; it does not carry current New/Used market
+values. BrickOwl's public page answers `curl` but 403s a plain HTTP client — a
+WAF bot wall; `BRICKOWL_API_KEY` uses its official API for current market
+prices. With all four BrickLink API OAuth credentials set, the official
+BrickLink sold price guide adds New/Used EUR averages too; its public page is
+never scraped for prices. Any refusal is reported rather than hidden, so a
+one-source mean cannot be mistaken for a two-source one.
 
 **Opening the Dashboard costs nothing.** The tiles are computed on the server
 with the rest of the collection totals, and the section only reads the price
 cache to know which sets need a fresh quote — instant and offline. **Update
 prices** on the Dashboard is the explicit action that spends requests: it walks
-every set in the collection, spaced 400 ms apart and 250 ms between sources so
-they are not hammered. While it runs the Dashboard shows a live progress bar,
-completed/total sets, the current set and refreshed/no-price/failed counts; when
-it finishes it reports how many now have a price, how many were read without one,
-and names any set it could not read and any source that refused — a failure does
-not stop the run. Collection worth and the price tiles refresh when the scan
-completes.
+every set in the collection with up to 12 concurrent lookups while each price
+source still paces its own requests, so different APIs and network waits overlap
+without bursting one host. While it runs the Dashboard shows a live progress bar,
+completed/total sets, the sets in flight, the APIs being queried and
+refreshed/no-price/failed counts; when it finishes it reports how many now have a
+price, how many were read without one, and names any set it could not read and
+any source that refused — a failure does not stop the run. Collection worth and
+the price tiles refresh when the scan completes.
 
 A set with no cached quote is counted in the "needs a fresh quote" notice rather
 than silently priced at €0. Quotations older than 30 days are treated as stale
 and flagged for a rescan; the last quote a source gave remains in use until a
 newer one replaces it.
+
+Each set's own page (`/kit/:id`) shows its latest sealed and opened market
+prices, the retained price history newest first, and an **Update price** action
+for that set.
 
 The market figures are a **snapshot**, not a live quote. `docs/OPS.MD` covers
 where they come from, what each source can and cannot supply, and the failure

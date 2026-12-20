@@ -251,6 +251,18 @@ fn spawn_rescan(app: &TestApp) -> tokio::task::JoinHandle<(StatusCode, Value)> {
     })
 }
 
+async fn wait_for_completed(app: &mut TestApp, completed: i64) -> Value {
+    for _ in 0..300 {
+        let (status, progress) = app.call("GET", "/api/pricing/refresh-status", None).await;
+        assert_eq!(status, StatusCode::OK, "{progress}");
+        if progress["completed"] == completed {
+            return progress;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("rescan did not reach {completed} completed sets");
+}
+
 // -------------------------------------------------------------------- tests
 
 #[tokio::test]
@@ -264,8 +276,21 @@ async fn full_rescan_exposes_live_progress_and_outcome_counts() {
 
     let rescan = spawn_rescan(&app);
 
-    // First set is in flight: running, total known, no outcomes yet.
-    assert_eq!(entered.recv().await.as_deref(), Some("10001-1"));
+    // All three sets run concurrently, so all three source lookups are in flight.
+    let mut entered_sets = Vec::new();
+    for _ in 0..3 {
+        entered_sets.push(entered.recv().await.expect("entered"));
+    }
+    entered_sets.sort();
+    assert_eq!(
+        entered_sets,
+        vec![
+            "10001-1".to_string(),
+            "10002-1".to_string(),
+            "10003-1".to_string()
+        ]
+    );
+
     let (status, progress) = app.call("GET", "/api/pricing/refresh-status", None).await;
     assert_eq!(status, StatusCode::OK, "{progress}");
     assert_eq!(progress["running"], true);
@@ -275,31 +300,51 @@ async fn full_rescan_exposes_live_progress_and_outcome_counts() {
     assert_eq!(progress["unpriced"], 0);
     assert_eq!(progress["failed"], 0);
     assert_eq!(progress["current_set"], "10001");
+    assert_eq!(
+        progress["active_sets"],
+        json!([
+            { "set_number": "10001", "name": "Set 10001" },
+            { "set_number": "10002", "name": "Set 10002" },
+            { "set_number": "10003", "name": "Set 10003" }
+        ])
+    );
+    // The UI can name the API being queried and how many lookups are active.
+    assert_eq!(progress["sources"].as_array().unwrap().len(), 1);
+    assert_eq!(progress["sources"][0]["label"], "Slow Source");
+    assert_eq!(progress["sources"][0]["active"], 3);
+    assert_eq!(progress["sources"][0]["queried"], 3);
 
-    // Let 10001 finish as refreshed; 10002 is now the in-flight set.
+    // Let 10001 finish as refreshed; two concurrent sets remain in flight.
     release["10001-1"].send(()).unwrap();
-    assert_eq!(entered.recv().await.as_deref(), Some("10002-1"));
-    let (_, progress) = app.call("GET", "/api/pricing/refresh-status", None).await;
+    let progress = wait_for_completed(&mut app, 1).await;
     assert_eq!(progress["running"], true);
-    assert_eq!(progress["completed"], 1);
     assert_eq!(progress["refreshed"], 1);
     assert_eq!(progress["unpriced"], 0);
     assert_eq!(progress["failed"], 0);
     assert_eq!(progress["current_set"], "10002");
+    assert_eq!(
+        progress["active_sets"],
+        json!([
+            { "set_number": "10002", "name": "Set 10002" },
+            { "set_number": "10003", "name": "Set 10003" }
+        ])
+    );
+    assert_eq!(progress["sources"][0]["active"], 2);
 
-    // Let 10002 finish as unpriced; 10003 is now failing.
-    release["10002-1"].send(()).unwrap();
-    assert_eq!(entered.recv().await.as_deref(), Some("10003-1"));
-    let (_, progress) = app.call("GET", "/api/pricing/refresh-status", None).await;
-    assert_eq!(progress["running"], true);
-    assert_eq!(progress["completed"], 2);
-    assert_eq!(progress["refreshed"], 1);
-    assert_eq!(progress["unpriced"], 1);
-    assert_eq!(progress["failed"], 0);
-    assert_eq!(progress["current_set"], "10003");
-
-    // Let 10003 fail and finish the run. The existing report shape is unchanged.
+    // Let the failing set finish out of order; 10002 is still in flight.
     release["10003-1"].send(()).unwrap();
+    let progress = wait_for_completed(&mut app, 2).await;
+    assert_eq!(progress["refreshed"], 1);
+    assert_eq!(progress["unpriced"], 0);
+    assert_eq!(progress["failed"], 1);
+    assert_eq!(progress["current_set"], "10002");
+    assert_eq!(
+        progress["active_sets"],
+        json!([{ "set_number": "10002", "name": "Set 10002" }])
+    );
+
+    // Let 10002 finish as unpriced and finish the run. The existing report shape is unchanged.
+    release["10002-1"].send(()).unwrap();
     let (status, report) = rescan.await.expect("join");
     assert_eq!(status, StatusCode::OK, "{report}");
     assert_eq!(report["total"], 3);
@@ -318,6 +363,8 @@ async fn full_rescan_exposes_live_progress_and_outcome_counts() {
     assert_eq!(progress["unpriced"], 0);
     assert_eq!(progress["failed"], 0);
     assert_eq!(progress["current_set"], Value::Null);
+    assert_eq!(progress["active_sets"], json!([]));
+    assert_eq!(progress["sources"], json!([]));
 }
 
 #[tokio::test]
@@ -343,7 +390,16 @@ async fn refresh_status_is_owner_scoped_and_requires_a_session() {
     let first_cookie = app.cookie.clone().expect("first cookie");
 
     let rescan = spawn_rescan(&app);
-    assert_eq!(entered.recv().await.as_deref(), Some("10001-1"));
+    // Both sets enter concurrently; wait for both before inspecting status.
+    let mut entered_sets = vec![
+        entered.recv().await.expect("first entered"),
+        entered.recv().await.expect("second entered"),
+    ];
+    entered_sets.sort();
+    assert_eq!(
+        entered_sets,
+        vec!["10001-1".to_string(), "10002-1".to_string()]
+    );
 
     // A second owner sees no running scan of their own while the first is busy.
     let hash = lego_tracker::auth::hash_password("bricks-bricks").unwrap();
@@ -366,6 +422,8 @@ async fn refresh_status_is_owner_scoped_and_requires_a_session() {
     assert_eq!(second["unpriced"], 0);
     assert_eq!(second["failed"], 0);
     assert_eq!(second["current_set"], Value::Null);
+    assert_eq!(second["active_sets"], json!([]));
+    assert_eq!(second["sources"], json!([]));
 
     // The first owner's own status still reports the in-flight scan.
     let (status, first, _) = send(
@@ -381,10 +439,16 @@ async fn refresh_status_is_owner_scoped_and_requires_a_session() {
     assert_eq!(first["total"], 2);
     assert_eq!(first["completed"], 0);
     assert_eq!(first["current_set"], "10001");
+    assert_eq!(
+        first["active_sets"],
+        json!([
+            { "set_number": "10001", "name": "Set 10001" },
+            { "set_number": "10002", "name": "Set 10002" }
+        ])
+    );
 
     // Release both sets so the scan finishes cleanly.
     release["10001-1"].send(()).unwrap();
-    assert_eq!(entered.recv().await.as_deref(), Some("10002-1"));
     release["10002-1"].send(()).unwrap();
     let (status, report) = rescan.await.expect("join");
     assert_eq!(status, StatusCode::OK, "{report}");

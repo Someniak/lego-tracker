@@ -65,8 +65,26 @@ impl KeyedLocks {
     }
 }
 
+/// One price source's in-flight and cumulative activity during a full rescan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveSource {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// How many set lookups are querying this source right now.
+    pub active: usize,
+    /// How many set-source lookups have been started in this run.
+    pub queried: usize,
+}
+
+/// One set currently in flight during a full rescan, with its display title.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveSet {
+    pub set_number: String,
+    pub name: String,
+}
+
 /// Snapshot of one owner's full rescan: how far it is and how its finished sets
-/// were classified.
+/// were classified, plus the sets/sources currently in flight.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RescanProgress {
     pub total: i64,
@@ -74,7 +92,12 @@ pub struct RescanProgress {
     pub refreshed: i64,
     pub unpriced: i64,
     pub failed: i64,
+    /// First active set's number in launch order, kept for compatibility.
     pub current_set: Option<String>,
+    /// Every set currently being looked up, in launch order, with its title.
+    pub active_sets: Vec<ActiveSet>,
+    /// Sources queried in this run so far, with how many are active now.
+    pub sources: Vec<ActiveSource>,
 }
 
 /// How one finished set in a full rescan is counted toward progress.
@@ -105,6 +128,10 @@ impl RescanGuard {
         Some(RescanPermit {
             guard: self.clone(),
             owner_id,
+            tracker: RescanTracker {
+                guard: self.clone(),
+                owner_id,
+            },
         })
     }
 
@@ -118,34 +145,87 @@ impl RescanGuard {
     }
 }
 
-/// Releasing the permit also removes its progress, including on early return or panic.
-#[must_use = "dropping the permit immediately releases the rescan slot"]
-pub struct RescanPermit {
+/// Cloneable progress handle carried into concurrent rescan tasks.
+///
+/// Unlike [`RescanPermit`], dropping a tracker never releases the owner's slot;
+/// the permit owns that lifetime.
+#[derive(Clone)]
+pub struct RescanTracker {
     guard: RescanGuard,
     owner_id: OwnerId,
 }
 
-impl RescanPermit {
+impl RescanTracker {
     /// Record how many owned sets the run will walk.
     pub fn set_total(&self, total: i64) {
         self.update(|progress| progress.total = total);
     }
 
-    /// Mark the set whose source lookup is currently in flight.
-    pub fn begin_set(&self, set_number: &str) {
-        self.update(|progress| progress.current_set = Some(set_number.to_string()));
+    /// Mark a set — with its title — as in flight.
+    pub fn begin_set(&self, set_number: &str, name: &str) {
+        self.update(|progress| {
+            if !progress
+                .active_sets
+                .iter()
+                .any(|seen| seen.set_number == set_number)
+            {
+                progress.active_sets.push(ActiveSet {
+                    set_number: set_number.to_string(),
+                    name: name.to_string(),
+                });
+            }
+            progress.current_set = progress
+                .active_sets
+                .first()
+                .map(|seen| seen.set_number.clone());
+        });
     }
 
-    /// Count one finished set and clear the in-flight marker between phases.
-    pub fn finish_set(&self, outcome: RescanOutcome) {
+    /// Count one finished set and remove it from the in-flight list.
+    pub fn finish_set(&self, set_number: &str, outcome: RescanOutcome) {
         self.update(|progress| {
+            progress
+                .active_sets
+                .retain(|seen| seen.set_number != set_number);
+            progress.current_set = progress
+                .active_sets
+                .first()
+                .map(|seen| seen.set_number.clone());
             progress.completed += 1;
             match outcome {
                 RescanOutcome::Refreshed => progress.refreshed += 1,
                 RescanOutcome::Unpriced => progress.unpriced += 1,
                 RescanOutcome::Failed => progress.failed += 1,
             }
-            progress.current_set = None;
+        });
+    }
+
+    /// Mark one source lookup as active until the returned guard drops.
+    pub fn enter_source(&self, id: &'static str, label: &'static str) -> ActiveSourceGuard {
+        self.update(|progress| {
+            if let Some(source) = progress.sources.iter_mut().find(|seen| seen.id == id) {
+                source.active += 1;
+                source.queried += 1;
+            } else {
+                progress.sources.push(ActiveSource {
+                    id,
+                    label,
+                    active: 1,
+                    queried: 1,
+                });
+            }
+        });
+        ActiveSourceGuard {
+            tracker: self.clone(),
+            id,
+        }
+    }
+
+    fn leave_source(&self, id: &'static str) {
+        self.update(|progress| {
+            if let Some(source) = progress.sources.iter_mut().find(|seen| seen.id == id) {
+                source.active = source.active.saturating_sub(1);
+            }
         });
     }
 
@@ -158,6 +238,48 @@ impl RescanPermit {
         if let Some(progress) = active.get_mut(&self.owner_id) {
             change(progress);
         }
+    }
+}
+
+/// Marks one source lookup active and decrements it on every exit path.
+pub struct ActiveSourceGuard {
+    tracker: RescanTracker,
+    id: &'static str,
+}
+
+impl Drop for ActiveSourceGuard {
+    fn drop(&mut self) {
+        self.tracker.leave_source(self.id);
+    }
+}
+
+/// Releasing the permit also removes its progress, including on early return or panic.
+#[must_use = "dropping the permit immediately releases the rescan slot"]
+pub struct RescanPermit {
+    guard: RescanGuard,
+    owner_id: OwnerId,
+    tracker: RescanTracker,
+}
+
+impl RescanPermit {
+    /// Cloneable progress handle for tasks doing the rescan's work.
+    pub fn tracker(&self) -> RescanTracker {
+        self.tracker.clone()
+    }
+
+    /// Record how many owned sets the run will walk.
+    pub fn set_total(&self, total: i64) {
+        self.tracker.set_total(total);
+    }
+
+    /// Mark a set — with its title — as in flight.
+    pub fn begin_set(&self, set_number: &str, name: &str) {
+        self.tracker.begin_set(set_number, name);
+    }
+
+    /// Count one finished set and remove it from the in-flight list.
+    pub fn finish_set(&self, set_number: &str, outcome: RescanOutcome) {
+        self.tracker.finish_set(set_number, outcome);
     }
 }
 

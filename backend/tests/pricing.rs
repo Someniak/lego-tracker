@@ -24,7 +24,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use lego_tracker::integrations::bricklink::public::BrickLinkPublic;
+use lego_tracker::integrations::brickowl::BrickOwlApi;
 use lego_tracker::integrations::brickowl::public::BrickOwlPublic;
 use lego_tracker::integrations::brickset::public::BricksetPublic;
 use lego_tracker::integrations::{PriceRegistry, Registry};
@@ -35,7 +35,6 @@ fn fixed_registry(base: &str) -> Registry {
     Registry::new(vec![
         Arc::new(BricksetPublic::new(base)),
         Arc::new(BrickOwlPublic::new(base)),
-        Arc::new(BrickLinkPublic::new(base)),
     ])
 }
 
@@ -43,7 +42,6 @@ fn fixed_sources(base: &str) -> PriceRegistry {
     PriceRegistry::new(vec![
         Arc::new(BricksetPublic::new(base)),
         Arc::new(BrickOwlPublic::new(base)),
-        Arc::new(BrickLinkPublic::new(base)),
     ])
 }
 
@@ -97,7 +95,9 @@ fn start_fake(routes: Vec<(&'static str, u16, Vec<u8>)>) -> FakeCatalog {
                 .to_string();
             s.lock().unwrap().push(path.clone());
 
-            let found = routes.iter().find(|(p, _, _)| *p == path);
+            let found = routes.iter().find(|(p, _, _)| {
+                *p == path || (*p).ends_with('*') && path.starts_with(p.trim_end_matches('*'))
+            });
             let (status, body) = match found {
                 Some((_, code, body)) => (*code, body.clone()),
                 None => (404, b"<html>not found</html>".to_vec()),
@@ -337,7 +337,7 @@ async fn reading_the_price_table_spends_no_request() {
 }
 
 /// A single rescan asks each source once, and the next read is free and carries
-/// the new figures. BrickOwl and BrickLink 404 here, so Brickset alone prices it.
+/// the new figures. BrickOwl 404s here, so Brickset alone prices it.
 #[tokio::test]
 async fn one_rescan_spends_one_request_per_source_and_the_next_read_is_cached() {
     let fake = start_fake(vec![(
@@ -364,18 +364,17 @@ async fn one_rescan_spends_one_request_per_source_and_the_next_read_is_cached() 
     // The provenance names the one source that had a figure. A source that 404s
     // contributes nothing, and must not appear as if it had.
     assert_eq!(row["market_sources"], json!(["brickset"]));
-    // Every source is asked, so a mean can be taken: Brickset, then BrickOwl,
-    // then BrickLink. The set number is normalised before it reaches a URL,
-    // exactly like the lookup.
+    // Every source is asked, so a mean can be taken: Brickset, then BrickOwl.
+    // The set number is normalised before it reaches a URL, exactly like the
+    // lookup.
     assert_eq!(
         fake.seen.lock().unwrap().as_slice(),
         [
             "/10305-1".to_string(),
-            "/lego-set-10305-set-10305".to_string(),
-            "/?S=10305-1".to_string()
+            "/lego-set-10305-set-10305".to_string()
         ]
     );
-    assert_eq!(fake.requests.load(Ordering::SeqCst), 3);
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 2);
 
     // The read after it is free and agrees with the rescan.
     let (status, body) = app.call("GET", "/api/pricing", None).await;
@@ -388,7 +387,7 @@ async fn one_rescan_spends_one_request_per_source_and_the_next_read_is_cached() 
     assert_eq!(body["totals"]["unopened_gain_cents"], -7_598);
     assert_eq!(
         fake.requests.load(Ordering::SeqCst),
-        3,
+        2,
         "the read spent nothing"
     );
 }
@@ -492,19 +491,15 @@ async fn a_full_rescan_counts_refusals_for_failed_and_refreshed_sets() {
     assert_eq!(report["failed"][0]["set_number"], "75192");
     assert_eq!(report["failed"][0]["code"], "price_not_found");
 
-    // BrickOwl and BrickLink refused for both sets; Brickset only for 75192,
-    // where every source failed.
+    // BrickOwl refused for both sets; Brickset only for 75192, where every
+    // source failed.
     let refused: Vec<(&str, i64)> = report["refused"]
         .as_array()
         .unwrap()
         .iter()
         .map(|s| (s["id"].as_str().unwrap(), s["sets"].as_i64().unwrap()))
         .collect();
-    assert_eq!(
-        refused,
-        vec![("bricklink", 2), ("brickowl", 2), ("brickset", 1)],
-        "{report}"
-    );
+    assert_eq!(refused, vec![("brickowl", 2), ("brickset", 1)], "{report}");
 }
 
 /// A set with no market value on its page is not an error. The introduction
@@ -537,7 +532,6 @@ async fn a_page_without_a_market_value_leaves_the_market_figures_unknown() {
         .map(|s| s["id"].as_str().unwrap())
         .collect();
     assert!(refused.contains(&"brickowl"));
-    assert!(refused.contains(&"bricklink"));
 }
 
 /// Every source is asked, and the figure is the mean of what they say. Brickset
@@ -663,19 +657,86 @@ async fn the_response_lists_the_source_chain_and_marks_the_primary() {
     let (status, body) = app.call("GET", "/api/pricing", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let sources = body["sources"].as_array().expect("sources list");
-    assert_eq!(sources.len(), 3);
+    assert_eq!(sources.len(), 2);
     // Fixed order, so the chain is visible rather than implied.
     assert_eq!(sources[0]["id"], "brickset");
     assert_eq!(sources[1]["id"], "brickowl");
-    assert_eq!(sources[2]["id"], "bricklink");
     // BrickOwl is the only source that priced this row, so it is the primary,
     // and the per-source counts say so honestly.
     assert_eq!(sources[0]["primary"], false);
     assert_eq!(sources[0]["priced_sets"], 0);
     assert_eq!(sources[1]["primary"], true);
     assert_eq!(sources[1]["priced_sets"], 1);
-    assert_eq!(sources[2]["priced_sets"], 0);
     assert_eq!(body["source"], "BrickOwl");
+}
+
+/// A keyed price API supplies the market figure and public fallbacks are not
+/// asked — so normal rescans with `BRICKOWL_API_KEY` do not hit Brickset.
+#[tokio::test]
+async fn a_keyed_price_api_skips_public_fallbacks_when_it_answers() {
+    let fake = start_fake(vec![
+        (
+            "/catalog/id_lookup*",
+            200,
+            serde_json::json!({ "boids": ["BOID-10305"] })
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "/catalog/availability*",
+            200,
+            serde_json::json!({
+                "1": {
+                    "con": "new",
+                    "lot_condition": "news",
+                    "price": "451.83",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                },
+                "2": {
+                    "con": "new",
+                    "lot_condition": "newc",
+                    "price": "391.59",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                }
+            })
+            .to_string()
+            .into_bytes(),
+        ),
+        ("/10305-1", 429, b"<html>rate limited</html>".to_vec()),
+    ]);
+    let sources = PriceRegistry::new(vec![
+        Arc::new(BrickOwlApi::new("test-key", &fake.base_url).with_gap(0)),
+        Arc::new(BricksetPublic::new(&fake.base_url)),
+    ]);
+    let (pool, _dir) = temp_pool().await;
+    let owner = seed_owner(&pool).await;
+    seed_kit(&pool, owner, "10305", 39_999).await;
+
+    let row = services::pricing::refresh(&pool, &sources, owner, "10305")
+        .await
+        .expect("keyed price refresh");
+    assert_eq!(row.unopened_cents, Some(45_183));
+    assert_eq!(row.opened_cents, Some(39_159));
+    assert_eq!(row.market_sources, vec!["brickowl-api"]);
+    assert!(row.refused_sources.is_empty());
+
+    let seen = fake.seen.lock().unwrap();
+    assert!(
+        seen.iter()
+            .any(|path| path.starts_with("/catalog/id_lookup?"))
+    );
+    assert!(
+        seen.iter()
+            .any(|path| path.starts_with("/catalog/availability?"))
+    );
+    assert!(
+        !seen.iter().any(|path| path.starts_with("/10305-1")),
+        "public Brickset fallback must not be asked when the keyed API answered: {seen:?}"
+    );
 }
 
 /// A rescan's quote is the newest collected market data, so it updates the

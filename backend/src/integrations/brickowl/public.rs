@@ -12,6 +12,7 @@ pub const PROVIDER_LABEL: &str = "BrickOwl";
 pub struct BrickOwlPublic {
     base_url: String,
     pacer: Pacer,
+    prices_enabled: bool,
 }
 
 const DEFAULT_BASE_URL: &str = "https://www.brickowl.com/catalog";
@@ -20,13 +21,21 @@ impl BrickOwlPublic {
     pub fn from_env() -> Self {
         let base =
             std::env::var("BRICKOWL_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
-        Self::new(base).with_gap(750)
+        let api_configured = std::env::var("BRICKOWL_API_KEY")
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false);
+        Self {
+            base_url: base.trim_end_matches('/').to_string(),
+            pacer: Pacer::new(750),
+            prices_enabled: !api_configured,
+        }
     }
 
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             pacer: Pacer::new(0),
+            prices_enabled: true,
         }
     }
 
@@ -68,7 +77,7 @@ impl Provider for BrickOwlPublic {
     }
 
     fn supports_prices(&self) -> bool {
-        true
+        self.prices_enabled
     }
 
     fn fetch_quote(&self, normalized_set_number: &str, set_name: &str) -> ApiResult<Quote> {

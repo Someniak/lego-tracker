@@ -99,6 +99,8 @@ describe("Dashboard actions menu", () => {
           unpriced: 0,
           failed: 0,
           current_set: null,
+          active_sets: [],
+          sources: [],
         });
       }
       if (url === "/api/kits" || url === "/api/kits/themes") return json([]);

@@ -315,6 +315,8 @@ describe("scan progress helpers", () => {
     unpriced: 1,
     failed: 1,
     current_set: "75192",
+    active_sets: [{ set_number: "75192", name: "Millennium Falcon" }],
+    sources: [],
     ...over,
   });
 
@@ -326,10 +328,29 @@ describe("scan progress helpers", () => {
   });
 
   it("names the current set while scanning", () => {
-    expect(scanStatusLabel(status())).toBe("Scanning 5 of 27 sets · 75192");
-    expect(scanStatusLabel(status({ current_set: null }))).toBe("Scanning 5 of 27 sets…");
+    expect(scanStatusLabel(status())).toBe("Scanning 5 of 27 sets");
+    expect(scanStatusLabel(status({ active_sets: [], current_set: "75192" }))).toBe(
+      "Scanning 5 of 27 sets · 75192",
+    );
+    expect(scanStatusLabel(status({ active_sets: [], current_set: null }))).toBe(
+      "Scanning 5 of 27 sets",
+    );
     expect(scanStatusLabel(status({ total: 0 }))).toBe("Preparing price update…");
     expect(scanStatusLabel(status({ running: false }))).toBe("Preparing price update…");
+  });
+
+  it("shows how many sets are in flight when concurrent", () => {
+    expect(
+      scanStatusLabel(
+        status({
+          active_sets: [
+            { set_number: "75192", name: "Millennium Falcon" },
+            { set_number: "10305", name: "Lion Knights' Castle" },
+            { set_number: "10276", name: "Colosseum" },
+          ],
+        }),
+      ),
+    ).toBe("Scanning 5 of 27 sets · 3 in flight");
   });
 });
 
@@ -351,8 +372,8 @@ describe("refusedLine", () => {
     expect(
       refusedLine([
         { id: "brickowl", label: "BrickOwl", sets: 2 },
-        { id: "bricklink", label: "BrickLink", sets: 1 },
+        { id: "brickset", label: "Brickset", sets: 1 },
       ]),
-    ).toBe("BrickOwl refused 2 sets; BrickLink refused 1 set");
+    ).toBe("BrickOwl refused 2 sets; Brickset refused 1 set");
   });
 });
