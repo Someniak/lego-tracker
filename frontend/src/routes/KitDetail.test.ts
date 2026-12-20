@@ -110,18 +110,19 @@ describe("KitDetail prices", () => {
 
     const text = (target.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain("Market prices");
-    expect(text).toContain("New €370.00");
-    expect(text).toContain("Used €395.00");
-    expect(text).toContain("Updated");
+    expect(text).toContain("New 3-day median €370.00");
+    expect(text).toContain("Used 3-day median €395.00");
+    expect(text).toContain("Latest");
     expect(text).toContain("Price history");
     expect(text).toContain("2 snapshots");
     expect(text).toContain("3-day median");
+    expect(text).toContain("Price trend");
     expect(text).toContain("€362.00");
     expect(text).toContain("€387.00");
-    expect(text).toContain("BrickOwl · €370.00");
-    expect(text).toContain("Brickset · €395.00");
-    expect(text).toContain("Brickset · €362.00");
-    expect(text).toContain("Brickset · €387.00");
+    expect(text).toContain("BrickOwl €370.00");
+    expect(text).toContain("Brickset €395.00");
+    expect(text).toContain("Brickset €362.00");
+    expect(text).toContain("Brickset €387.00");
     expect(text).not.toContain("BrickOwl · Brickset");
     expect(text).toContain("stale");
     expect(text).toContain("Update price");
@@ -159,7 +160,7 @@ describe("KitDetail prices", () => {
     expect(text).toContain("New Unknown");
     expect(text).toContain("3-day median");
     expect(text).not.toContain("New not quoted");
-    expect(text).toContain("BrickOwl · €395.00");
+    expect(text).toContain("BrickOwl €395.00");
     expect(text).toContain("€395.00");
   });
 });

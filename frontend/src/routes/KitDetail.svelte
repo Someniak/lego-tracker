@@ -10,6 +10,7 @@
   import ConfirmModal from "../components/ConfirmModal.svelte";
   import CopyFormModal from "../components/CopyFormModal.svelte";
   import KitFormModal from "../components/KitFormModal.svelte";
+  import PriceHistoryChart from "../components/PriceHistoryChart.svelte";
   import SetThumb from "../components/SetThumb.svelte";
 
   let { id }: { id: number } = $props();
@@ -270,42 +271,52 @@
   {#snippet historyRows(points: PriceHistoryPoint[])}
     <ul class="divide-y divide-plate">
       {#each points as point, index (point.fetched_at + ":" + index)}
-        <li class="py-2 first:pt-0 last:pb-0">
-          <p class="text-xs font-semibold text-night">
-            {shortDateTime(point.fetched_at)}
-            {#if point.is_stale}<span class="ml-1.5 text-[0.7rem] font-semibold text-brick">stale</span>{/if}
-          </p>
-          <div class="mt-1 space-y-1 text-xs">
-            <div>
-              <p class="text-steel">
-                New
-                {#if point.unopened_cents !== null}
-                  <span class="price font-semibold text-night">{euro(point.unopened_cents)}</span>
-                {:else}
-                  <span class="font-semibold text-night">Unknown</span>
-                {/if}
-              </p>
-              {#each point.sealed_sources as value (value.source)}
-                <p class="pl-2 text-[0.7rem] text-steel">
-                  {labelFor(value.source, value.label)} · <span class="price">{euro(value.cents)}</span>
-                </p>
-              {/each}
-            </div>
-            <div>
-              <p class="text-steel">
-                Used
-                {#if point.opened_cents !== null}
-                  <span class="price font-semibold text-night">{euro(point.opened_cents)}</span>
-                {:else}
-                  <span class="font-semibold text-night">Unknown</span>
-                {/if}
-              </p>
-              {#each point.opened_sources as value (value.source)}
-                <p class="pl-2 text-[0.7rem] text-steel">
-                  {labelFor(value.source, value.label)} · <span class="price">{euro(value.cents)}</span>
-                </p>
-              {/each}
-            </div>
+        <li class="grid gap-2 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-4">
+          <div class="min-w-0">
+            <p class="text-xs font-semibold text-night">{shortDateTime(point.fetched_at)}</p>
+            {#if point.is_stale}
+              <span class="mt-1 inline-flex text-[0.65rem] font-semibold text-brick">stale</span>
+            {/if}
+          </div>
+          <div class="min-w-0">
+            <p class="flex items-baseline justify-between gap-2 text-xs">
+              <span class="text-steel">New</span>
+              {#if point.unopened_cents !== null}
+                <span class="price font-semibold text-night">{euro(point.unopened_cents)}</span>
+              {:else}
+                <span class="font-semibold text-night">Unknown</span>
+              {/if}
+            </p>
+            {#if point.sealed_sources.length > 0}
+              <div class="mt-0.5 space-y-0.5">
+                {#each point.sealed_sources as value (value.source)}
+                  <p class="flex items-baseline justify-between gap-2 text-[0.7rem] text-steel">
+                    <span>{labelFor(value.source, value.label)}</span>
+                    <span class="price text-night/75">{euro(value.cents)}</span>
+                  </p>
+                {/each}
+              </div>
+            {/if}
+          </div>
+          <div class="min-w-0">
+            <p class="flex items-baseline justify-between gap-2 text-xs">
+              <span class="text-steel">Used</span>
+              {#if point.opened_cents !== null}
+                <span class="price font-semibold text-night">{euro(point.opened_cents)}</span>
+              {:else}
+                <span class="font-semibold text-night">Unknown</span>
+              {/if}
+            </p>
+            {#if point.opened_sources.length > 0}
+              <div class="mt-0.5 space-y-0.5">
+                {#each point.opened_sources as value (value.source)}
+                  <p class="flex items-baseline justify-between gap-2 text-[0.7rem] text-steel">
+                    <span>{labelFor(value.source, value.label)}</span>
+                    <span class="price text-night/75">{euro(value.cents)}</span>
+                  </p>
+                {/each}
+              </div>
+            {/if}
           </div>
         </li>
       {/each}
@@ -313,57 +324,12 @@
   {/snippet}
 
   <section class="mt-4 overflow-hidden rounded-stud border-2 border-plate bg-white" aria-labelledby="kit-prices-title">
-    <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-3 py-2">
-      <div class="flex flex-wrap items-start gap-x-5 gap-y-2">
-        <h2 id="kit-prices-title" class="section-title pt-0.5">Market prices</h2>
-        <div class="flex flex-col gap-0.5">
-          <p class="text-xs text-steel">
-            New
-            <span class="price text-sm font-bold text-night">
-              {#if typicalNew !== null}
-                {euro(typicalNew)}
-              {:else if typicalAsOf}
-                <span class="text-xs font-semibold text-steel">Unknown</span>
-              {:else}
-                —
-              {/if}
-            </span>
-            <span class="ml-1 text-[0.65rem] text-steel">
-              {typical.windowDays ?? 3}-day median
-            </span>
-          </p>
-          {#each typical.new.sources as source (source)}
-            <p class="text-[0.65rem] text-steel">{source}</p>
-          {/each}
-        </div>
-        <div class="flex flex-col gap-0.5">
-          <p class="text-xs text-steel">
-            Used
-            <span class="price text-sm font-bold text-night">
-              {#if typicalUsed !== null}
-                {euro(typicalUsed)}
-              {:else if typicalAsOf}
-                <span class="text-xs font-semibold text-steel">Unknown</span>
-              {:else}
-                —
-              {/if}
-            </span>
-            <span class="ml-1 text-[0.65rem] text-steel">
-              {typical.windowDays ?? 3}-day median
-            </span>
-          </p>
-          {#each typical.used.sources as source (source)}
-            <p class="text-[0.65rem] text-steel">{source}</p>
-          {/each}
-        </div>
-        <p class="pt-0.5 text-[0.7rem] text-steel">
-          {#if typicalAsOf}
-            Updated {shortDateTime(typicalAsOf)}{kit.market_is_stale ? " · stale" : ""}
-            {#if typical.snapshots > 0} · {typical.snapshots} snapshot{typical.snapshots === 1 ? "" : "s"}{/if}
-          {:else}
-            No market price collected yet
-          {/if}
-        </p>
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-plate px-4 py-2.5">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 id="kit-prices-title" class="section-title">Market prices</h2>
+        <span class="tag border-plate bg-stud px-1.5 py-0 text-[0.6rem] text-steel">
+          {typical.windowDays}-day median
+        </span>
       </div>
       <button
         class="rounded-stud border-2 border-plate bg-white px-2.5 py-1 text-xs font-semibold text-steel transition hover:bg-plate/30 disabled:opacity-50"
@@ -373,15 +339,105 @@
         {priceBusy ? "Updating…" : "Update price"}
       </button>
     </div>
+
+    <div class="grid gap-4 px-4 py-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:items-start">
+      <div class="flex flex-col gap-2.5">
+        <div class="grid grid-cols-2 gap-2 lg:grid-cols-1">
+          <div class="rounded-stud border border-plate bg-stud/25 px-3 py-2">
+            <p class="flex items-center gap-1.5 text-[0.65rem] font-bold uppercase tracking-[0.08em] text-steel">
+              <span class="h-2 w-2 rounded-full bg-brick" aria-hidden="true"></span>
+              New
+              <span class="ml-auto font-medium normal-case tracking-normal">
+                {typical.windowDays}-day median
+              </span>
+            </p>
+            <p class="price mt-0.5 text-lg font-bold text-night">
+              {#if typicalNew !== null}
+                {euro(typicalNew)}
+              {:else if typicalAsOf}
+                <span class="text-xs font-semibold text-steel">Unknown</span>
+              {:else}
+                —
+              {/if}
+            </p>
+            {#if typical.new.sources.length > 0}
+              <div class="mt-1.5 flex flex-wrap gap-1">
+                {#each typical.new.sources as source (source)}
+                  <span class="rounded-stud border border-plate bg-white px-1.5 py-0.5 text-[0.6rem] font-semibold text-steel">
+                    {source}
+                  </span>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <div class="rounded-stud border border-plate bg-stud/25 px-3 py-2">
+            <p class="flex items-center gap-1.5 text-[0.65rem] font-bold uppercase tracking-[0.08em] text-steel">
+              <span class="h-2 w-2 rounded-full bg-condComplete" aria-hidden="true"></span>
+              Used
+              <span class="ml-auto font-medium normal-case tracking-normal">
+                {typical.windowDays}-day median
+              </span>
+            </p>
+            <p class="price mt-0.5 text-lg font-bold text-night">
+              {#if typicalUsed !== null}
+                {euro(typicalUsed)}
+              {:else if typicalAsOf}
+                <span class="text-xs font-semibold text-steel">Unknown</span>
+              {:else}
+                —
+              {/if}
+            </p>
+            {#if typical.used.sources.length > 0}
+              <div class="mt-1.5 flex flex-wrap gap-1">
+                {#each typical.used.sources as source (source)}
+                  <span class="rounded-stud border border-plate bg-white px-1.5 py-0.5 text-[0.6rem] font-semibold text-steel">
+                    {source}
+                  </span>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
+        <p class="text-[0.65rem] leading-relaxed text-steel">
+          {#if typicalAsOf}
+            Latest {shortDateTime(typicalAsOf)}{kit.market_is_stale ? " · stale" : ""}
+            {#if typical.snapshots > 0}
+              · {typical.snapshots} snapshot{typical.snapshots === 1 ? "" : "s"} in window
+            {/if}
+          {:else}
+            No market price collected yet
+          {/if}
+        </p>
+      </div>
+
+      <div class="min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[0.65rem] font-semibold uppercase tracking-[0.08em] text-steel">
+            Price trend
+          </span>
+          <span class="flex items-center gap-3 text-[0.65rem] text-steel">
+            <span class="inline-flex items-center gap-1">
+              <span class="h-2 w-2 rounded-full bg-brick" aria-hidden="true"></span>New
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <span class="h-2 w-2 rounded-full bg-condComplete" aria-hidden="true"></span>Used
+            </span>
+          </span>
+        </div>
+        <PriceHistoryChart points={priceHistory} />
+      </div>
+    </div>
+
     {#if priceHistory.length > 0}
-      <div class="border-t border-plate bg-stud/20 px-3 py-2">
+      <div class="border-t border-plate bg-stud/20 px-4 py-3">
         <div class="flex items-baseline justify-between gap-2">
           <h3 class="section-title">Price history</h3>
           <span class="text-[0.65rem] text-steel">
             {priceHistory.length} snapshot{priceHistory.length === 1 ? "" : "s"}
           </span>
         </div>
-        <div class="mt-1">
+        <div class="mt-1.5">
           {@render historyRows(previewHistory)}
           {#if olderHistory.length > 0}
             <details class="mt-1 border-t border-plate pt-1">
