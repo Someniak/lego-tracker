@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { ApiError, requestWithTimeout } from "../lib/api";
   import { link } from "../lib/router";
-  import { kits, stats, themes } from "../lib/stores";
+  import { flash, kits, refresh, stats, themes } from "../lib/stores";
   import { count, euro, euroCompact, shortDate } from "../lib/format";
   import { filterKits, ownedValueChange } from "../lib/collection";
   import KitFormModal from "../components/KitFormModal.svelte";
@@ -10,6 +11,7 @@
   import SetThumb from "../components/SetThumb.svelte";
   import ValueChangeBadge from "../components/ValueChangeBadge.svelte";
   import { priceScan, rescanAll } from "../lib/priceScan";
+  import type { RefreshExistingReport } from "../lib/types";
 
   // The home screen: every kit you own, searchable and sortable. Filtering runs
   // in the client over the full list, so typing is instant and there is no
@@ -30,6 +32,7 @@
   let view = $state<ViewMode>(savedView());
   let showForm = $state(false);
   let showImport = $state(false);
+  let entriesBusy = $state(false);
   let actionsOpen = $state(false);
   let actionsWrap = $state<HTMLDivElement>();
   let actionsButton = $state<HTMLButtonElement>();
@@ -55,6 +58,31 @@
   function startPriceRescan() {
     actionsOpen = false;
     void rescanAll();
+  }
+
+  async function updateExistingEntries() {
+    if (entriesBusy) return;
+    actionsOpen = false;
+    entriesBusy = true;
+    try {
+      const report = await requestWithTimeout<RefreshExistingReport>(
+        "/catalog/refresh-existing",
+        "POST",
+        300_000,
+      );
+      await refresh();
+      const clean = report.failed.length === 0;
+      const parts = [
+        `Updated ${count(report.updated)} of ${count(report.total)} set${report.total === 1 ? "" : "s"}`,
+      ];
+      if (report.unchanged > 0) parts.push(`${count(report.unchanged)} already up to date`);
+      if (report.failed.length > 0) parts.push(`${count(report.failed.length)} failed`);
+      flash(parts.join(" · "), clean ? "ok" : "err");
+    } catch (err) {
+      flash(err instanceof ApiError ? err.message : "Could not update existing entries.", "err");
+    } finally {
+      entriesBusy = false;
+    }
   }
 
   const visible = $derived(filterKits($kits, { search, theme, sort }));
@@ -149,7 +177,28 @@
               type="button"
               role="menuitem"
               class="flex w-full items-center gap-2.5 rounded-stud px-2.5 py-2 text-left text-sm font-medium text-night transition hover:bg-stud/70 disabled:pointer-events-none disabled:opacity-50"
-              disabled={$priceScan.scanning}
+              disabled={entriesBusy || $priceScan.scanning}
+              onclick={updateExistingEntries}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4 w-4 shrink-0 text-steel {entriesBusy ? 'animate-spin motion-reduce:animate-none' : ''}"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
+                <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              {entriesBusy ? "Updating entries…" : "Update existing entries"}
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2.5 rounded-stud px-2.5 py-2 text-left text-sm font-medium text-night transition hover:bg-stud/70 disabled:pointer-events-none disabled:opacity-50"
+              disabled={$priceScan.scanning || entriesBusy}
               onclick={startPriceRescan}
             >
               <svg

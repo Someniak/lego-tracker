@@ -113,6 +113,11 @@ without hard-coding provider names.
 | --- | --- | --- |
 | Set facts | Brickset API (optional key), then Rebrickable API (optional key) | Public Brickset page, then Rebrickable CDN |
 | Prices | BrickOwl API (market values, optional key); Brickset API (RRP, optional key); BrickLink API (sold price guide, optional OAuth) | Brickset and BrickOwl public pages |
+
+`Provider::fetch_retail_price` supplies a standalone RRP; `CatalogRegistry` uses
+it to fill a missing RRP from later catalog providers, and price rescans use it
+when a kit with no recorded retail still needs an introduction price. The two
+paths do not add that provider's market values to a catalog answer or mean.
 | Set pictures | — | Keyless image CDNs, stored as bytes |
 
 Keys are optional: an unset key marks that provider unconfigured and the registry
@@ -132,7 +137,12 @@ account or API key required**, and optional `BRICKSET_API_KEY` /
 Brickset's *public set page* needs nothing and carries RRP plus current New/Used
 market values. When the keyed Brickset API is configured it is preferred for set
 facts and RRP; the keyed Rebrickable API is next, with the public Brickset page
-kept as the fallback.
+kept as the fallback. If the answering provider has no retail price, the
+registry asks later catalog providers for a standalone RRP only and merges it
+into the first provider's facts; a later provider's market figures are never
+mixed into the catalog answer. Price rescans likewise ask unqueried providers
+for a standalone RRP when a kit with no recorded retail still lacks an
+introduction price, without adding public market values to the mean.
 
 ```text
   GET /api/catalog/set/10305
@@ -165,6 +175,10 @@ Five decisions that were not obvious:
 Money and catalog facts stay separate. A lookup fills in what the catalog knows
 and **never overwrites the retail price or notes you typed** — those are money you
 actually spent. The catalog's RRP is offered only into an empty price field.
+**Update existing entries** (Collection → Actions) refreshes facts for every live
+kit, reusing a cached page when it already has the RRP (or the kit recorded one)
+and re-reading only a cache row that lacks a needed RRP; it preserves entered
+retail prices and notes.
 While the catalog is available the kit form keeps those catalog-fact fields
 read-only; they unlock for manual entry only when Fetch details recovers no set
 facts (or the catalog is unavailable). Notes, paid, purchase date, storage and

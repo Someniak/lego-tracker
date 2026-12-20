@@ -163,6 +163,21 @@ export type CatalogStatus = {
   cached_image_bytes: number;
 };
 
+export type RefreshExistingFailure = {
+  kit_id: number;
+  set_number: string;
+  name: string;
+  code: string;
+  message: string;
+};
+
+export type RefreshExistingReport = {
+  total: number;
+  updated: number;
+  unchanged: number;
+  failed: RefreshExistingFailure[];
+};
+
 /** A set as the catalog knows it, shaped to prefill the kit form. */
 export type CatalogSet = {
   /** Fields matching KitInput — assign straight into the form. */

@@ -195,6 +195,113 @@ async fn read_through_timed<P: Provider + Clone + 'static>(
     Ok((page, false, fetched_at))
 }
 
+/// One kit that could not be refreshed from the catalog.
+#[derive(Debug, serde::Serialize)]
+pub struct RefreshExistingFailure {
+    pub kit_id: i64,
+    pub set_number: String,
+    pub name: String,
+    pub code: String,
+    pub message: String,
+}
+
+/// Outcome of refreshing every live kit from the catalog.
+#[derive(Debug, serde::Serialize)]
+pub struct RefreshExistingReport {
+    pub total: i64,
+    pub updated: i64,
+    pub unchanged: i64,
+    pub failed: Vec<RefreshExistingFailure>,
+}
+
+fn refresh_failure(kit: &KitOut, err: &ServiceError) -> RefreshExistingFailure {
+    RefreshExistingFailure {
+        kit_id: kit.kit.id,
+        set_number: kit.kit.set_number.clone(),
+        name: kit.kit.name.clone(),
+        code: err.code().to_string(),
+        message: err.message().to_string(),
+    }
+}
+
+/// Bring every live kit's catalog facts and missing retail price up to date.
+///
+/// A cached page is used when it has an RRP or the kit already recorded one;
+/// only a cached page with no RRP for a kit that still needs it is re-read, so
+/// the new public-page fallback can fill the gap without hammering the catalog
+/// for sets that are already complete. Collector-entered retail prices and
+/// notes are preserved by `to_import_at`.
+pub async fn refresh_existing<P: Provider + Clone + 'static>(
+    pool: &SqlitePool,
+    source: &P,
+    owner_id: OwnerId,
+) -> ApiResult<RefreshExistingReport> {
+    let kits = kits::list_kits(pool, owner_id, None, None, "set").await?;
+    let total = kits.len() as i64;
+    let mut updated = 0i64;
+    let mut unchanged = 0i64;
+    let mut failed = Vec::new();
+
+    for kit in kits {
+        let kit_id = KitId::new(kit.kit.id);
+        let set_number = kit.kit.set_number.clone();
+
+        let first = lookup(pool, source, owner_id, &set_number, Some(kit_id), false).await;
+        let imported = match first {
+            Ok(imported)
+                if imported.from_cache
+                    && imported.suggested_retail_cents.is_none()
+                    && kit.kit.retail_price_cents <= 0 =>
+            {
+                lookup(pool, source, owner_id, &set_number, Some(kit_id), true).await
+            }
+            other => other,
+        };
+
+        let imported = match imported {
+            Ok(imported) => imported,
+            Err(err) => {
+                failed.push(refresh_failure(&kit, &err));
+                continue;
+            }
+        };
+
+        let input = KitIn {
+            // Never change the stored set number during a catalog refresh.
+            set_number: set_number.clone(),
+            name: imported.kit.name,
+            theme: imported.kit.theme,
+            release_year: imported.kit.release_year,
+            piece_count: imported.kit.piece_count,
+            minifig_count: imported.kit.minifig_count,
+            retail_price_cents: imported.kit.retail_price_cents,
+            notes: kit.kit.notes.clone(),
+        };
+        let changed = input.name != kit.kit.name
+            || input.theme != kit.kit.theme
+            || input.release_year != kit.kit.release_year
+            || input.piece_count != kit.kit.piece_count
+            || input.minifig_count != kit.kit.minifig_count
+            || input.retail_price_cents != kit.kit.retail_price_cents;
+
+        if !changed {
+            unchanged += 1;
+            continue;
+        }
+        match kits::update_kit(pool, owner_id, kit_id, input).await {
+            Ok(_) => updated += 1,
+            Err(err) => failed.push(refresh_failure(&kit, &err)),
+        }
+    }
+
+    Ok(RefreshExistingReport {
+        total,
+        updated,
+        unchanged,
+        failed,
+    })
+}
+
 /// The catalog result shaped as a kit the form can populate.
 #[derive(Debug, serde::Serialize)]
 pub struct ImportedKit {

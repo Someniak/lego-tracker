@@ -253,4 +253,44 @@ describe("collection list view", () => {
     ).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+
+  it("updates existing entries from the actions menu", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/catalog/refresh-existing" && method === "POST") {
+        return json({ total: 1, updated: 1, unchanged: 0, failed: [] });
+      }
+      if (url === "/api/kits") return json([sampleKit]);
+      if (url === "/api/stats") return json(null);
+      if (url === "/api/kits/themes") return json([]);
+      return json({ error: { code: "not_found", message: "no route" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    mountCollection();
+    target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click();
+    flushSync();
+    const update = [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (item) => (item.textContent ?? "").includes("Update existing entries"),
+    );
+    expect(update).toBeDefined();
+    update!.click();
+    flushSync();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url) === "/api/catalog/refresh-existing" &&
+          (init?.method ?? "GET").toUpperCase() === "POST",
+      ),
+    ).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => String(url) === "/api/kits",
+      ),
+    ).toBe(true);
+  });
 });

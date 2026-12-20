@@ -171,9 +171,15 @@ on both screens. Things there are deliberate:
   shared store; `GET /api/pricing` answers from the price cache only to know
   which sets need a fresh quote. The shared scan only posts the full rescan when
   the user presses **Actions → Update prices** in the **Collection** header. Do
-  not add an on-mount rescan, and keep Export to Excel in that same Actions menu
-  rather than as separate header buttons. Keep the scan state in
+  not add an on-mount rescan, and keep Export to Excel and **Update existing
+  entries** in that same Actions menu rather than as separate header buttons. Keep the scan state in
   `lib/priceScan.ts` so Collection and Dashboard agree while a scan runs.
+- **Update existing entries is explicit and polite.** The Collection Actions
+  item posts `/api/catalog/refresh-existing` with a five-minute timeout, shows
+  "Updating entries…" while disabled, refreshes the shared stores, and flashes
+  updated/unchanged/failed counts. Disable it while a price scan runs and
+  disable Update prices while it runs, because both write catalog/price data
+  for the same kits.
 - **The section is a summary, not a second collection table.** It shows the two
   price columns (sealed and opened; the combined total belongs to the stat strip
   and must not be repeated), the fresh-quote notice, and update/progress/report

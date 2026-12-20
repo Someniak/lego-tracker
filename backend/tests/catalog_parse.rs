@@ -100,6 +100,17 @@ fn an_inflated_rrp_is_flagged_not_hidden() {
 }
 
 #[test]
+fn an_inflated_rrp_heading_is_used_only_as_an_estimate() {
+    let html = fixture().replace(
+        "<dt>RRP</dt><dd>£344.99, $399.99, €399.99</dd>",
+        "<dt>RRP (inflated)</dt><dd>£735, $850, €850</dd>",
+    );
+    let page = parse_set_page("10305-1", &html).expect("should parse");
+    assert!(page.retail_is_estimate);
+    assert_eq!(page.retail_price_cents, Some(85_000));
+}
+
+#[test]
 fn a_set_without_a_price_reports_none_not_zero() {
     let html = fixture()
         .replace("<dd>£344.99, $399.99, €399.99</dd>", "<dd></dd>")

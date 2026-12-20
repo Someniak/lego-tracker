@@ -82,7 +82,9 @@ async fn refresh_tracked(
 
     // The name is what some price providers build their URL from, so it has to
     // come from the kit rather than the request.
-    let (quote, refused) = ask_every_source(sources, &normalized, &kit.name, tracker).await?;
+    let needs_intro = kit.retail_price_cents <= 0;
+    let (quote, refused) =
+        ask_every_source(sources, &normalized, &kit.name, needs_intro, tracker).await?;
     let stored = store_quote(pool, &normalized, &quote).await?;
     if stored.has_new_market {
         let snapshot = crate::models::MarketSnapshot {
@@ -127,13 +129,14 @@ async fn ask_every_source(
     sources: &Sources,
     normalized: &str,
     name: &str,
+    needs_intro: bool,
     tracker: Option<RescanTracker>,
 ) -> Result<(Quote, Vec<&'static str>), RescanError> {
     let sources = sources.clone();
     let normalized = normalized.to_string();
     let name = name.to_string();
     tokio::task::spawn_blocking(move || {
-        ask_every_source_blocking(&sources, &normalized, &name, tracker.as_ref())
+        ask_every_source_blocking(&sources, &normalized, &name, needs_intro, tracker.as_ref())
     })
     .await
     .map_err(|err| {
@@ -149,12 +152,14 @@ fn ask_every_source_blocking(
     sources: &Sources,
     normalized: &str,
     name: &str,
+    needs_intro: bool,
     tracker: Option<&RescanTracker>,
 ) -> Result<(Quote, Vec<&'static str>), RescanError> {
     let mut combined = Quote::default();
     let mut first_error: Option<ServiceError> = None;
     let mut answered = 0usize;
     let mut refused: Vec<&'static str> = Vec::new();
+    let mut asked: Vec<&'static str> = Vec::new();
     let mut keyed_sealed = false;
     let mut keyed_opened = false;
 
@@ -171,6 +176,7 @@ fn ask_every_source_blocking(
             continue;
         }
         let source = provider.id();
+        asked.push(source);
         // The guard decrements the source's active count on every return path.
         let _source_guard = tracker.map(|tracker| tracker.enter_source(source, provider.label()));
         match provider.fetch_quote(normalized, name) {
@@ -192,6 +198,46 @@ fn ask_every_source_blocking(
                 refused.push(source);
                 if first_error.is_none() {
                     first_error = Some(err);
+                }
+            }
+        }
+    }
+
+    // A keyed market answer can skip public price pages without leaving the
+    // introduction price known. Ask any provider that was not already queried
+    // for a standalone RRP, without adding its market quote to the mean.
+    if needs_intro && combined.intro_cents.is_none() {
+        let providers: Vec<_> = sources
+            .providers()
+            .iter()
+            .filter(|provider| provider.configured() && !asked.contains(&provider.id()))
+            .collect();
+        for provider in providers {
+            let source = provider.id();
+            asked.push(source);
+            let _source_guard =
+                tracker.map(|tracker| tracker.enter_source(source, provider.label()));
+            match provider.fetch_retail_price(normalized) {
+                Ok(Some(retail)) => {
+                    answered += 1;
+                    combined.intro_cents = Some(retail.cents);
+                    combined.intro_is_estimate = retail.is_estimate;
+                    break;
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tracing::debug!(
+                        source,
+                        %normalized,
+                        code = err.code(),
+                        "retail-price fallback did not answer"
+                    );
+                    if !refused.contains(&source) {
+                        refused.push(source);
+                    }
+                    if first_error.is_none() {
+                        first_error = Some(err);
+                    }
                 }
             }
         }

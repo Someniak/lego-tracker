@@ -82,13 +82,44 @@ impl Provider for CatalogRegistry {
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
         let mut first_error: Option<ServiceError> = None;
         let mut not_found: Option<ServiceError> = None;
+        let mut chosen: Option<SetPage> = None;
 
         for provider in self.providers.iter() {
             if !provider.configured() || !provider.supports_catalog() {
                 continue;
             }
+            if let Some(page) = chosen.as_mut() {
+                if page.retail_price_cents.is_some() {
+                    break;
+                }
+                // The first provider that answered still owns the set facts;
+                // a later provider is asked only for a missing RRP, without
+                // contributing its market figures to the chosen page.
+                match provider.fetch_retail_price(normalized_set_number) {
+                    Ok(Some(retail)) => {
+                        page.retail_price_cents = Some(retail.cents);
+                        page.retail_is_estimate = retail.is_estimate;
+                        page.retail_currency = "EUR".to_string();
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        tracing::debug!(
+                            provider = provider.id(),
+                            code = err.code(),
+                            "catalog retail-price fallback did not answer"
+                        );
+                    }
+                }
+                continue;
+            }
             match provider.fetch_set(normalized_set_number) {
-                Ok(page) => return Ok(page),
+                Ok(page) => {
+                    if page.retail_price_cents.is_some() {
+                        return Ok(page);
+                    }
+                    chosen = Some(page);
+                }
                 Err(err) => {
                     tracing::debug!(
                         provider = provider.id(),
@@ -104,6 +135,9 @@ impl Provider for CatalogRegistry {
             }
         }
 
+        if let Some(page) = chosen {
+            return Ok(page);
+        }
         if let Some(err) = first_error {
             return Err(err);
         }

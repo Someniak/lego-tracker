@@ -185,6 +185,107 @@ fn brickset_public_drops_prices_when_keyed_api_is_configured() {
 }
 
 #[test]
+fn catalog_retail_price_falls_back_to_the_public_page_after_rebrickable() {
+    let fake = start_fake(vec![
+        (
+            "/api/v3.asmx/getSets*",
+            500,
+            "application/json",
+            b"{\"status\":\"error\",\"message\":\"API limit exceeded\"}".to_vec(),
+        ),
+        (
+            "/lego/sets/10305-1/",
+            200,
+            "application/json",
+            serde_json::json!({
+                "set_num": "10305-1",
+                "name": "Lion Knights' Castle",
+                "year": 2022,
+                "theme_id": 721,
+                "num_parts": 4514
+            })
+            .to_string()
+            .into_bytes(),
+        ),
+        (
+            "/lego/themes/721/",
+            200,
+            "application/json",
+            serde_json::json!({ "name": "Icons" })
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "/lego/sets/10305-1/minifigs/",
+            200,
+            "application/json",
+            serde_json::json!({ "results": [] })
+                .to_string()
+                .into_bytes(),
+        ),
+        ("/10305-1", 200, "text/html", public_set_page()),
+    ]);
+    let registry = CatalogRegistry::new(vec![
+        Arc::new(
+            BricksetApi::new("test-key", format!("{}/api/v3.asmx", fake.base_url)).with_gap(0),
+        ),
+        Arc::new(Rebrickable::new("test-key", &fake.base_url).with_gap(0)),
+        Arc::new(BricksetPublic::new(&fake.base_url)),
+    ]);
+
+    let page = registry
+        .fetch_set("10305-1")
+        .expect("catalog with RRP fallback");
+    assert_eq!(page.name, "Lion Knights' Castle");
+    assert_eq!(page.theme, "Icons");
+    assert_eq!(page.piece_count, Some(4514));
+    assert_eq!(
+        page.retail_price_cents,
+        Some(39_999),
+        "Rebrickable supplied facts but no RRP; public Brickset filled it"
+    );
+}
+
+#[test]
+fn catalog_retail_price_falls_back_when_brickset_api_has_no_rrp() {
+    let fake = start_fake(vec![
+        (
+            "/api/v3.asmx/getSets*",
+            200,
+            "application/json",
+            serde_json::json!({
+                "status": "success",
+                "sets": [{
+                    "number": "10305",
+                    "numberVariant": 1,
+                    "name": "Lion Knights' Castle",
+                    "year": 2022,
+                    "theme": "Icons",
+                    "pieces": 4514,
+                    "minifigs": 22,
+                    "LEGOCom": {}
+                }]
+            })
+            .to_string()
+            .into_bytes(),
+        ),
+        ("/10305-1", 200, "text/html", public_set_page()),
+    ]);
+    let registry = CatalogRegistry::new(vec![
+        Arc::new(
+            BricksetApi::new("test-key", format!("{}/api/v3.asmx", fake.base_url)).with_gap(0),
+        ),
+        Arc::new(BricksetPublic::new(&fake.base_url)),
+    ]);
+
+    let page = registry
+        .fetch_set("10305-1")
+        .expect("catalog with RRP fallback");
+    assert_eq!(page.name, "Lion Knights' Castle");
+    assert_eq!(page.retail_price_cents, Some(39_999));
+}
+
+#[test]
 fn brickset_api_falls_back_to_the_public_page_when_it_fails() {
     let fake = start_fake(vec![
         (

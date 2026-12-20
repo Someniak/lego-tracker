@@ -739,6 +739,75 @@ async fn a_keyed_price_api_skips_public_fallbacks_when_it_answers() {
     );
 }
 
+#[tokio::test]
+async fn a_keyed_market_still_gets_missing_intro_from_public_brickset() {
+    let fake = start_fake(vec![
+        (
+            "/catalog/id_lookup*",
+            200,
+            serde_json::json!({ "boids": ["BOID-10305"] })
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "/catalog/availability*",
+            200,
+            serde_json::json!({
+                "1": {
+                    "con": "new",
+                    "lot_condition": "news",
+                    "price": "451.83",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                },
+                "2": {
+                    "con": "new",
+                    "lot_condition": "newc",
+                    "price": "391.59",
+                    "base_currency": "EUR",
+                    "qty": "1",
+                    "open": true
+                }
+            })
+            .to_string()
+            .into_bytes(),
+        ),
+        (
+            "/10305-1",
+            200,
+            set_page("10305", "&euro;399.99", Some("362"), Some("387")),
+        ),
+    ]);
+    let sources = PriceRegistry::new(vec![
+        Arc::new(BrickOwlApi::new("test-key", &fake.base_url).with_gap(0)),
+        // With BRICKSET_API_KEY set, public Brickset prices are disabled by
+        // default; its standalone RRP still fills a missing introduction price.
+        Arc::new(BricksetPublic::new(&fake.base_url).with_prices(false)),
+    ]);
+    let (pool, _dir) = temp_pool().await;
+    let owner = seed_owner(&pool).await;
+    seed_kit(&pool, owner, "10305", 0).await;
+
+    let row = services::pricing::refresh(&pool, &sources, owner, "10305")
+        .await
+        .expect("refresh with RRP fallback");
+    assert_eq!(row.unopened_cents, Some(45_183));
+    assert_eq!(row.opened_cents, Some(39_159));
+    assert_eq!(row.market_sources, vec!["brickowl-api"]);
+    assert_eq!(row.intro_cents, Some(39_999));
+    assert_eq!(row.intro_source, "catalog");
+    assert!(row.refused_sources.is_empty());
+    assert!(
+        fake.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|path| path == "/10305-1"),
+        "public Brickset should be asked for the missing RRP"
+    );
+}
+
 /// A public fallback is still asked when keyed providers cover only one
 /// condition (for example BrickOwl has Used but no New).
 #[tokio::test]

@@ -2,7 +2,7 @@
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 
 use crate::error::{ApiResult, ServiceError};
@@ -14,12 +14,22 @@ use crate::state::AppState;
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
-        // Read-only against the collection: these return data to prefill a form
-        // and never write to your kits.
+        // Lookups return data to prefill a form; refresh-existing is the one
+        // catalog route that writes refreshed facts and missing RRPs onto kits.
         .route("/catalog/status", get(catalog_status))
         .route("/catalog/set/{set_number}", get(catalog_set))
+        .route("/catalog/refresh-existing", post(refresh_existing_entries))
         // Public and cacheable: an <img> cannot authenticate.
         .route("/catalog/image/{kind}/{key}", get(catalog_image))
+}
+
+async fn refresh_existing_entries(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        catalog::refresh_existing(&state.db, state.providers.catalog(), user.id).await?,
+    ))
 }
 
 async fn catalog_status(State(state): State<AppState>) -> ApiResult<impl IntoResponse> {

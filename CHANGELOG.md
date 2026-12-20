@@ -95,6 +95,16 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Missing retail prices fall back to public Brickset** — catalog lookups fill
+  a missing RRP from the Brickset public page when the keyed API fails or returns
+  no `LEGOCom` price, and price rescans fetch that standalone RRP for kits with
+  no recorded retail without adding public market figures to the mean. The page
+  parser also accepts `RRP (inflated)` only as an estimated fallback.
+- **Update existing entries action** — the Collection **Actions** menu adds
+  **Update existing entries** (`POST /api/catalog/refresh-existing`), refreshing
+  live kits' catalog facts and missing retail prices while preserving recorded
+  retail prices and notes; cached pages are re-read only when they lack a needed
+  RRP.
 - **Copies can be marked as gifts** — Add/Edit copy and the Add kit copy section
   now offer **Received as a gift**. Gift copies ignore the Paid field and use
   the set's retail price as their cost basis for gain (`paid_source = "gift"`)

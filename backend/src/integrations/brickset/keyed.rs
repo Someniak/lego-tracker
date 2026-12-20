@@ -283,6 +283,19 @@ impl Provider for BricksetApi {
         })
     }
 
+    fn fetch_retail_price(
+        &self,
+        normalized_set_number: &str,
+    ) -> ApiResult<Option<crate::integrations::model::RetailPrice>> {
+        let page = self.fetch_set(normalized_set_number)?;
+        Ok(page
+            .retail_price_cents
+            .map(|cents| crate::integrations::model::RetailPrice {
+                cents,
+                is_estimate: page.retail_is_estimate,
+            }))
+    }
+
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
         let normalized = normalize_set_number(normalized_set_number).ok_or_else(|| {
             ServiceError::bad_request(

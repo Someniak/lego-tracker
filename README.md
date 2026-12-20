@@ -99,7 +99,11 @@ Everything it learns is cached in your own database **permanently**, including t
 image bytes. So a set you have looked up once opens instantly forever, works with
 no internet, and never asks a third party for that picture again. Click any set
 picture to expand it full-screen; click the image or backdrop, press Escape, or
-use the close button to dismiss it.
+use the close button to dismiss it. If the Brickset API is rate-limited or has no
+RRP for a set, the public Brickset page fills the missing retail price. Existing
+kits can be refreshed from catalog data with **Collection → Actions → Update
+existing entries**; it updates set facts and missing retail prices while
+preserving any retail price or notes you entered.
 
 What it deliberately does not do:
 

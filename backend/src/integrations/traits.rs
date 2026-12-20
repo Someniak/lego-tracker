@@ -5,7 +5,7 @@
 //! offer the capability it needs; unsupported methods fail loudly if called by
 //! mistake rather than pretending to be a configured source.
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::model::{ImageKind, Quote, SetPage};
+use crate::integrations::model::{ImageKind, Quote, RetailPrice, SetPage};
 
 pub trait Provider: Send + Sync {
     /// Stable lowercase id used in logs and provider lists.
@@ -64,6 +64,13 @@ pub trait Provider: Send + Sync {
     /// One source's quote for one set.
     fn fetch_quote(&self, _normalized_set_number: &str, _set_name: &str) -> ApiResult<Quote> {
         Err(unsupported(self.id(), "price"))
+    }
+
+    /// Standalone retail price (RRP) for one set, when the provider exposes
+    /// it separately from market figures. Used to fill a missing introduction
+    /// price without mixing another source into a market mean.
+    fn fetch_retail_price(&self, _normalized_set_number: &str) -> ApiResult<Option<RetailPrice>> {
+        Ok(None)
     }
 }
 

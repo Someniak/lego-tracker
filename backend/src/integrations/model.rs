@@ -59,6 +59,14 @@ pub struct SetPage {
     pub image_url: Option<String>,
 }
 
+/// A retail price for one set, reported separately from a market quote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetailPrice {
+    pub cents: i64,
+    /// True when the source only has an inflated/aftermarket estimate.
+    pub is_estimate: bool,
+}
+
 /// What an image request refers to. Providers that host a CDN implement
 /// `canonical_image_key` and/or `image_urls`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

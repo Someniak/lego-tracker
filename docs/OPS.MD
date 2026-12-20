@@ -129,6 +129,17 @@ Brickset set page (`brickset.com/sets/10305-1`, parsed as a `<dl>` of
 `<dt>`/`<dd>` pairs rather than as prose). Keys are optional; a missing or
 failing API provider falls through rather than blocking the form.
 
+If the first catalog provider has facts but no retail price (for example the
+Brickset API hit its quota and Rebrickable answered without an RRP), the
+registry asks the remaining configured providers for a standalone RRP from the
+public Brickset page and merges only that price into the answer. The same
+standalone RRP fills a missing introduction price during a price rescan without
+adding the public page's market figures to the mean. `POST
+/api/catalog/refresh-existing` walks every live kit, reusing cached catalog pages
+unless a cached page lacks an RRP the kit still needs, and updates set facts and
+missing retail prices while preserving recorded retail prices and notes; it
+returns `{"total","updated","unchanged","failed[]"}`.
+
 Public scrapers are paced (750 ms between calls; the keyed API uses 100 ms) so
 bulk imports do not burst the sites. A rate-limited image is not cached as
 permanently missing; only confirmed image misses are remembered.
@@ -305,8 +316,11 @@ reported as a refused source.
 With `BRICKSET_API_KEY` set, the keyed Brickset API contributes the set's
 introduction price from `LEGOCom` RRP and the public Brickset page stops acting
 as a price source. The Brickset API response has no current New/Used market
-values; those come from the keyed BrickOwl API. Public Brickset is keyless
-fallback only when `BRICKSET_API_KEY` is unset.
+values; those come from the keyed BrickOwl API. When a kit has no recorded
+retail price and keyed providers leave the introduction price missing, the
+public Brickset page is asked for its standalone RRP only — its New/Used figures
+are not added to the mean. Public Brickset is keyless fallback only when
+`BRICKSET_API_KEY` is unset.
 
 With all four `BRICKLINK_CONSUMER_KEY` / `BRICKLINK_CONSUMER_SECRET` /
 `BRICKLINK_TOKEN_VALUE` / `BRICKLINK_TOKEN_SECRET` variables set, the optional
