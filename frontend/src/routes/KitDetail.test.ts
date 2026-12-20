@@ -130,6 +130,67 @@ describe("KitDetail prices", () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/kits/30/prices")).toBe(true);
   });
 
+  it("paginates price history when expanded", async () => {
+    const times = [
+      "2026-12-20T16:18:00Z",
+      "2026-12-20T16:01:00Z",
+      "2026-12-20T15:37:00Z",
+      "2026-12-20T15:20:00Z",
+      "2026-12-20T14:25:00Z",
+      "2026-12-20T12:21:00Z",
+    ];
+    const pages = times.map((fetched_at, index) => ({
+      ...history.history[0],
+      fetched_at,
+      unopened_cents: (index + 1) * 1000,
+      opened_cents: (index + 1) * 500,
+      sealed_sources: [{ source: "brickset", label: "Brickset", cents: (index + 1) * 1000 }],
+      opened_sources: [{ source: "brickset", label: "Brickset", cents: (index + 1) * 500 }],
+    }));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/kits/30") return json(kit);
+      if (url === "/api/kits/30/copies") return json([]);
+      if (url === "/api/kits/30/prices") {
+        return json({ kit_id: 30, set_number: "10305", history: pages });
+      }
+      return json({ error: { code: "not_found", message: "no route" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    app = mount(KitDetail, { target, props: { id: 30 } });
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    (target.querySelector("details") as HTMLDetailsElement).open = true;
+    flushSync();
+
+    const button = (label: string) =>
+      [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        (b.textContent ?? "").includes(label),
+      )!;
+    const text = () => (target.textContent ?? "").replace(/\s+/g, " ");
+
+    expect(text()).toContain("Page 1 of 2");
+    expect(text()).toContain("New €10.00");
+    expect(text()).not.toContain("New €60.00");
+    expect(button("Newer").disabled).toBe(true);
+    expect(button("Older").disabled).toBe(false);
+
+    button("Older").click();
+    flushSync();
+    expect(text()).toContain("Page 2 of 2");
+    expect(text()).toContain("New €60.00");
+    expect(text()).not.toContain("New €10.00");
+    expect(button("Newer").disabled).toBe(false);
+    expect(button("Older").disabled).toBe(true);
+
+    button("Newer").click();
+    flushSync();
+    expect(text()).toContain("Page 1 of 2");
+    expect(text()).toContain("New €10.00");
+  });
+
   it("shows Unknown and 'not quoted' when a fetched snapshot lacks one condition", async () => {
     const partial = {
       ...kit,

@@ -17,9 +17,11 @@
 
   // The kit itself comes from the shared store (already loaded by the collection
   // screen); the copies are per-kit and fetched here.
+  const HISTORY_PAGE_SIZE = 5;
   let kit = $state<Kit | null>(null);
   let copies = $state<Copy[]>([]);
   let priceHistory = $state<PriceHistoryPoint[]>([]);
+  let historyPage = $state(1);
   let loadError = $state("");
   let priceBusy = $state(false);
 
@@ -53,6 +55,7 @@
       kit = kitOut;
       copies = copyOut;
       priceHistory = priceOut.history;
+      historyPage = 1;
     } catch (err) {
       loadError = err instanceof ApiError ? err.message : "Could not load that kit.";
     } finally {
@@ -92,8 +95,18 @@
   const paidKnown = $derived(liveCopies.some((c) => c.effective_paid_cents !== null));
   const gainValue = $derived(liveValue === null || !paidKnown ? null : gain(liveValue, spent));
   const soldTotal = $derived(soldCopies.reduce((sum, c) => sum + c.quantity * (c.sold_price_cents ?? 0), 0));
-  const previewHistory = $derived(priceHistory.slice(0, 3));
-  const olderHistory = $derived(priceHistory.slice(3));
+  const historyPageCount = $derived(
+    Math.max(1, Math.ceil(priceHistory.length / HISTORY_PAGE_SIZE)),
+  );
+  const currentHistoryPage = $derived(
+    Math.min(Math.max(1, historyPage), historyPageCount),
+  );
+  const visibleHistory = $derived(
+    priceHistory.slice(
+      (currentHistoryPage - 1) * HISTORY_PAGE_SIZE,
+      currentHistoryPage * HISTORY_PAGE_SIZE,
+    ),
+  );
   const typical = $derived(typicalPrices(priceHistory));
   const typicalNew = $derived(
     priceHistory.length === 0 ? (kit?.market_new_cents ?? null) : typical.new.cents,
@@ -452,16 +465,31 @@
           </span>
         </summary>
         <div class="px-4 pb-3">
-          {@render historyRows(previewHistory)}
-          {#if olderHistory.length > 0}
-            <details class="mt-1 border-t border-plate pt-1">
-              <summary class="cursor-pointer text-xs font-semibold text-steel hover:text-night">
-                Earlier snapshots ({olderHistory.length})
-              </summary>
-              <div class="mt-1">
-                {@render historyRows(olderHistory)}
+          {@render historyRows(visibleHistory)}
+          {#if historyPageCount > 1}
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-plate pt-2 text-xs">
+              <span class="text-steel">
+                Page {currentHistoryPage} of {historyPageCount} · newest first
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="rounded-stud border border-plate bg-white px-2.5 py-1 text-xs font-semibold text-steel transition hover:bg-plate/30 disabled:opacity-40"
+                  disabled={currentHistoryPage <= 1}
+                  onclick={() => (historyPage = currentHistoryPage - 1)}
+                >
+                  Newer
+                </button>
+                <button
+                  type="button"
+                  class="rounded-stud border border-plate bg-white px-2.5 py-1 text-xs font-semibold text-steel transition hover:bg-plate/30 disabled:opacity-40"
+                  disabled={currentHistoryPage >= historyPageCount}
+                  onclick={() => (historyPage = currentHistoryPage + 1)}
+                >
+                  Older
+                </button>
               </div>
-            </details>
+            </div>
           {/if}
         </div>
       </details>

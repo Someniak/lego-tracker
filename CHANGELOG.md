@@ -98,9 +98,10 @@ current work sits under **Unreleased**.
   the Market prices card now has summary tiles for New/Used medians (with
   source chips), a New/Used price-trend chart over recent snapshots with a
   custom in-chart hover tooltip (no native browser tooltip), and collapsible
-  history rows laid out in columns with each source's own figure on its own
-  line. The headline uses the median of the latest daily close per condition
-  over the most recent 3 calendar days, anchored to the newest snapshot.
+  paginated history rows (5 per page, newest first) laid out in columns with
+  each source's own figure on its own line. The headline uses the median of the
+  latest daily close per condition over the most recent 3 calendar days,
+  anchored to the newest snapshot.
 - **Price history rows are stacked** — each snapshot now puts its date/time,
   source(s), New value and Used value on separate lines instead of squeezing
   date, sources and both prices onto one row.

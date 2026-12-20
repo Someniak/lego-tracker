@@ -188,9 +188,10 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
   to the newest snapshot) with source chips; `PriceHistoryChart.svelte` draws
   the New/Used trend in accessible inline SVG (colour + legend, custom hover
   overlay, no native chart tooltip); the Price history disclosure is collapsed
-  by default, and its rows newest first put date, New/Used values and each
-  source's own figure on separate lines in a responsive column layout, with
-  stale flags. It provides an **Update price** action for that set.
+  by default and paginates its snapshots (5 per page, newest first) with
+  Newer/Older controls. Its rows put date, New/Used values and each source's
+  own figure on separate lines in a responsive column layout, with stale flags.
+  It provides an **Update price** action for that set.
 - **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` /
   `gainLine`; `0%` beside a real euro movement would read as "unchanged". An
   explicit €0 paid is plotted as a known base (`spent_known` / `total_spent_known`)
