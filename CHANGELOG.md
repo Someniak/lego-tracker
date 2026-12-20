@@ -94,6 +94,11 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **BrickOwl price-history fallback for missing conditions** — when current
+  availability has no EUR lot for New or Used, the keyed BrickOwl provider reads
+  `catalog/price_history` (`current_average_new/used`, reported in GBP) and
+  converts via the cached ECB daily GBP/EUR reference rate. The country code
+  remains shipping-only and does not alter price_history currency.
 - **Optional BrickLink API price guide** — with all four OAuth 1.0a
   `BRICKLINK_*` credentials set, the keyed BrickLink API provider asks the
   official sold price guide in EUR for New and Used values and combines it with

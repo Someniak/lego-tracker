@@ -88,6 +88,7 @@ file the keyless public fallbacks are used. Production uses `prd.env` instead.
 | `BRICKOWL_API_KEY` | unset | Optional keyed BrickOwl API for prices (replaces its public page when set) |
 | `BRICKOWL_API_BASE_URL` | `https://api.brickowl.com/v1` | Dev-only override for a fixture or mock |
 | `BRICKOWL_COUNTRY` | unset | Optional country sent to BrickOwl availability lookups |
+| `BRICKOWL_FX_URL` | `https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` | Dev-only override for the ECB daily GBP/EUR reference XML used to convert BrickOwl price history |
 | `CATALOG_BASE_URL` | `https://brickset.com/sets` | Only for local development against a saved page. The public Brickset fallback |
 | `BRICKOWL_BASE_URL` | `https://www.brickowl.com/catalog` | Only for local development. The public BrickOwl price fallback |
 | `BRICKLINK_CONSUMER_KEY` | unset | Optional BrickLink API OAuth 1.0a consumer key for the official price guide |
@@ -291,8 +292,13 @@ With `BRICKOWL_API_KEY` set, BrickOwl's keyed provider
 (`catalog/id_lookup` then `catalog/availability`) wins when it has a market
 figure. BrickOwl's coarse `con` is only `new`/`used`, so the keyed parser reads
 the set condition from `lot_condition` (`news`, `newc`, ...). The API does not
-convert currencies, so non-EUR lots are ignored. The key needs BrickOwl catalog
-access — a key rejected for catalogue access is reported as a refused source.
+convert currencies, so non-EUR lots are ignored. If availability has no EUR lot
+for a condition, the provider falls back to `catalog/price_history`
+(`current_average_new/used`, GBP) and converts with the ECB daily GBP/EUR
+reference XML; that rate is cached for six hours. The country code only filters
+availability shipping destination and does not change price_history currency.
+The key needs BrickOwl catalog access — a key rejected for catalogue access is
+reported as a refused source.
 
 With `BRICKSET_API_KEY` set, the keyed Brickset API contributes the set's
 introduction price from `LEGOCom` RRP and the public Brickset page stops acting

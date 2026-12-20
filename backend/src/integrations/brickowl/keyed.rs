@@ -4,7 +4,8 @@
 //! `https://api.brickowl.com/v1`. The public page remains the keyless fallback
 //! when `BRICKOWL_API_KEY` is not set; this provider is only configured with a
 //! key and is asked for prices in place of the public page.
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::Value;
@@ -30,13 +31,38 @@ const BASE_URL_ENV: &str = "BRICKOWL_API_BASE_URL";
 const API_KEY_ENV: &str = "BRICKOWL_API_KEY";
 const COUNTRY_ENV: &str = "BRICKOWL_COUNTRY";
 const AVAILABILITY_LIMIT: &str = "300";
+const DEFAULT_FX_URL: &str =
+    "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
+const FX_URL_ENV: &str = "BRICKOWL_FX_URL";
+const FX_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
+const FX_RETRY_DELAY: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Clone, Copy)]
+struct FxRate {
+    /// GBP per 1 EUR, stored as an integer decimal: `scaled / scale`.
+    scaled: i128,
+    scale: i128,
+}
+
+struct CachedFx {
+    rate: FxRate,
+    fetched: Instant,
+}
+
+#[derive(Default)]
+struct FxState {
+    cached: Option<CachedFx>,
+    last_attempt: Option<Instant>,
+}
 
 #[derive(Clone)]
 pub struct BrickOwlApi {
     api_key: String,
     base_url: String,
+    fx_url: String,
     country: Option<String>,
     pacer: Pacer,
+    fx: Arc<Mutex<FxState>>,
 }
 
 impl BrickOwlApi {
@@ -50,14 +76,17 @@ impl BrickOwlApi {
             std::env::var(BASE_URL_ENV).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string()),
         )
         .with_country(country)
+        .with_fx_url(std::env::var(FX_URL_ENV).unwrap_or_else(|_| DEFAULT_FX_URL.to_string()))
     }
 
     pub fn new(api_key: impl Into<String>, base_url: impl Into<String>) -> Self {
         Self {
             api_key: api_key.into().trim().to_string(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
+            fx_url: DEFAULT_FX_URL.to_string(),
             country: None,
             pacer: Pacer::new(100),
+            fx: Arc::new(Mutex::new(FxState::default())),
         }
     }
 
@@ -68,6 +97,11 @@ impl BrickOwlApi {
 
     pub fn with_country(mut self, country: Option<String>) -> Self {
         self.country = country;
+        self
+    }
+
+    pub fn with_fx_url(mut self, url: impl Into<String>) -> Self {
+        self.fx_url = url.into().trim().to_string();
         self
     }
 
@@ -227,6 +261,90 @@ impl BrickOwlApi {
         }
         self.get_json("catalog/availability", &params)
     }
+
+    /// BrickOwl's price-history endpoint always reports GBP (it takes no
+    /// currency/country conversion argument), so convert with the ECB daily
+    /// reference rate before using its averages as EUR.
+    fn gbp_eur_rate(&self) -> Option<FxRate> {
+        {
+            let state = self
+                .fx
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(cached) = &state.cached {
+                if cached.fetched.elapsed() < FX_CACHE_TTL {
+                    return Some(cached.rate);
+                }
+            }
+            if state
+                .last_attempt
+                .is_some_and(|attempt| attempt.elapsed() < FX_RETRY_DELAY)
+            {
+                return None;
+            }
+        }
+
+        {
+            let mut state = self
+                .fx
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.last_attempt = Some(Instant::now());
+        }
+
+        let response = ureq::get(&self.fx_url)
+            .set("Accept", "application/xml,text/xml")
+            .set("User-Agent", BROWSER_UA)
+            .timeout(Duration::from_secs(20))
+            .call();
+        let rate = match response {
+            Ok(response) => response
+                .into_string()
+                .ok()
+                .and_then(|xml| parse_ecb_gbp_rate(&xml)),
+            Err(err) => {
+                tracing::warn!(error = %err, url = %self.fx_url, "could not fetch GBP/EUR exchange rate");
+                None
+            }
+        };
+        if let Some(rate) = rate {
+            let mut state = self
+                .fx
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.cached = Some(CachedFx {
+                rate,
+                fetched: Instant::now(),
+            });
+            Some(rate)
+        } else {
+            tracing::debug!(url = %self.fx_url, "GBP/EUR exchange rate unavailable");
+            None
+        }
+    }
+
+    fn price_history_eur(&self, boid: &str) -> ApiResult<(Option<i64>, Option<i64>)> {
+        let Some(value) = self.get_json("catalog/price_history", &[("boid", boid)])? else {
+            return Ok((None, None));
+        };
+        let data = value.get("data").unwrap_or(&value);
+        let new_gbp = data
+            .get("current_average_new")
+            .and_then(parse_price_cents);
+        let used_gbp = data
+            .get("current_average_used")
+            .and_then(parse_price_cents);
+        if new_gbp.is_none() && used_gbp.is_none() {
+            return Ok((None, None));
+        }
+        let Some(rate) = self.gbp_eur_rate() else {
+            return Ok((None, None));
+        };
+        Ok((
+            new_gbp.and_then(|cents| convert_gbp_cents(cents, rate)),
+            used_gbp.and_then(|cents| convert_gbp_cents(cents, rate)),
+        ))
+    }
 }
 
 impl Provider for BrickOwlApi {
@@ -270,11 +388,25 @@ impl Provider for BrickOwlApi {
                 "That set is not on BrickOwl.",
             ));
         };
-        Ok(parse_availability(
-            &availability,
-            PROVIDER_ID,
-            PROVIDER_LABEL,
-        ))
+        let mut quote = parse_availability(&availability, PROVIDER_ID, PROVIDER_LABEL);
+        if quote.sealed_cents.is_none() || quote.opened_cents.is_none() {
+            if let Ok((new_cents, used_cents)) = self.price_history_eur(&boid) {
+                let sealed = if quote.sealed_cents.is_none() {
+                    new_cents
+                } else {
+                    None
+                };
+                let opened = if quote.opened_cents.is_none() {
+                    used_cents
+                } else {
+                    None
+                };
+                if sealed.is_some() || opened.is_some() {
+                    quote.add(PROVIDER_ID, PROVIDER_LABEL, sealed, opened);
+                }
+            }
+        }
+        Ok(quote)
     }
 }
 
@@ -506,4 +638,69 @@ fn parse_amount_cents(raw: &str) -> Option<i64> {
         }
     };
     whole.checked_mul(100)?.checked_add(frac_cents)
+}
+
+/// Pick the GBP rate out of the ECB daily reference XML (`1 EUR = rate GBP`).
+fn parse_ecb_gbp_rate(xml: &str) -> Option<FxRate> {
+    for quote in ['\'', '"'] {
+        let needle = format!("currency={quote}GBP{quote}");
+        let Some(at) = xml.find(&needle) else {
+            continue;
+        };
+        let rest = &xml[at + needle.len()..];
+        let Some(rate_at) = rest.find("rate=") else {
+            continue;
+        };
+        let after = &rest[rate_at + "rate=".len()..];
+        let first = after.chars().next()?;
+        let raw = if first == '\'' || first == '"' {
+            let end = after[1..].find(first)?;
+            &after[1..1 + end]
+        } else {
+            after.split_whitespace().next()?
+        };
+        if let Some(rate) = parse_decimal_rate(raw) {
+            return Some(rate);
+        }
+    }
+    None
+}
+
+fn parse_decimal_rate(raw: &str) -> Option<FxRate> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') {
+        return None;
+    }
+    let mut digits = String::new();
+    let mut scale: i128 = 1;
+    let mut seen_dot = false;
+    for ch in trimmed.chars() {
+        match ch {
+            ch if ch.is_ascii_digit() => {
+                digits.push(ch);
+                if seen_dot {
+                    scale = scale.checked_mul(10)?;
+                }
+            }
+            '.' if !seen_dot => seen_dot = true,
+            _ => return None,
+        }
+    }
+    if digits.is_empty() {
+        return None;
+    }
+    let scaled: i128 = digits.parse().ok()?;
+    if scaled <= 0 {
+        return None;
+    }
+    Some(FxRate { scaled, scale })
+}
+
+fn convert_gbp_cents(gbp_cents: i64, rate: FxRate) -> Option<i64> {
+    if gbp_cents <= 0 {
+        return None;
+    }
+    let numerator = i128::from(gbp_cents).checked_mul(rate.scale)?;
+    let rounded = (numerator + rate.scaled / 2) / rate.scaled;
+    i64::try_from(rounded).ok().filter(|cents| *cents > 0)
 }

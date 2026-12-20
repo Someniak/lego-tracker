@@ -431,6 +431,61 @@ fn brickowl_api_prices_from_eur_availability_lots() {
 }
 
 #[test]
+fn brickowl_api_falls_back_to_gbp_price_history_converted_to_eur() {
+    let fake = start_fake(vec![
+        (
+            "/catalog/id_lookup*",
+            200,
+            "application/json",
+            serde_json::json!({ "boids": ["BOID-10305"] })
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "/catalog/availability*",
+            200,
+            "application/json",
+            b"{}".to_vec(),
+        ),
+        (
+            "/catalog/price_history*",
+            200,
+            "application/json",
+            serde_json::json!({
+                "current_average_new": "80.00",
+                "current_average_used": "40.00"
+            })
+            .to_string()
+            .into_bytes(),
+        ),
+        (
+            "/fx.xml",
+            200,
+            "application/xml",
+            b"<Cube currency='GBP' rate='0.80'/>".to_vec(),
+        ),
+    ]);
+    let api = BrickOwlApi::new("test-key", &fake.base_url)
+        .with_gap(0)
+        .with_fx_url(format!("{}/fx.xml", fake.base_url));
+
+    let quote = api
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect("BrickOwl history fallback");
+    // 80 GBP / 0.80 GBP per EUR = €100.00; 40 GBP = €50.00.
+    assert_eq!(quote.sealed_cents, Some(10_000));
+    assert_eq!(quote.opened_cents, Some(5_000));
+    assert_eq!(quote.sealed_values[0].label_text(), "BrickOwl");
+
+    let seen = fake.seen.lock().unwrap();
+    assert!(
+        seen.iter()
+            .any(|(path, _)| path.starts_with("/catalog/price_history?"))
+    );
+    assert!(seen.iter().any(|(path, _)| path == "/fx.xml"));
+}
+
+#[test]
 fn brickowl_api_maps_a_status_error_body_to_a_readable_failure() {
     let fake = start_fake(vec![(
         "/catalog/id_lookup*",
