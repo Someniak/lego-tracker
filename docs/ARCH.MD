@@ -231,11 +231,13 @@ on kits in the stat strip; the combined total is not repeated. `GET /api/pricing
 is read only to know which sets need a fresh quote for the update notice and
 report. The panel shows the two columns, update status and final report, and
 does not repeat the per-set table; the Collection list and kit detail carry each
-set's New/Used estimates and Worth now. **Update prices** on the Dashboard starts
-the full scan. While it runs, the dashboard polls `refresh-status` for a
-determinate progress bar (or an indeterminate preparing state), every in-flight
-set with its code and title, the APIs queried so far and their active count, and
-the refreshed/unpriced/failed counts, then renders the final report. The status is
+set's New/Used estimates and Worth now. **Actions → Update prices** in the
+Collection header starts the full scan; the shared `priceScan` state also drives
+the Current prices panel on the Dashboard. While it runs, the app polls
+`refresh-status` for a determinate progress bar (or an indeterminate preparing
+state), every in-flight set with its code and title, the APIs queried so far
+and their active count, and the refreshed/unpriced/failed counts, then renders
+the final report. The status is
 read from the same per-owner `RescanGuard` permit that holds the one-per-owner
 lock, so it is owner-scoped and disappears when the permit drops.
 

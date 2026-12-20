@@ -72,13 +72,14 @@ current work sits under **Unreleased**.
 - **Price cache, provenance and rescans** — opening the Dashboard spends no
   requests and works offline. Missing cached quotes read as “no price”, never €0;
   quotes older than 30 days are still used as the last known value and flagged so
-  the Dashboard says how many sets need a fresh quote. **Update prices** on the
-  Dashboard is the explicit action; a full rescan is sequential with pauses and
-  has a two-minute timeout. While it runs the Dashboard shows live progress from
-  `/api/pricing/refresh-status` (progress bar, completed and total sets, current
-  set, refreshed/no-price/failed counts), then the final report. Results keep
-  `refreshed`, `unpriced`, `failed` and `refused` separate so a blocked source
-  visibly narrows the mean.
+  the Dashboard says how many sets need a fresh quote. **Update prices** in the
+  Collection header's Actions menu is the explicit action; a full rescan is
+  sequential with pauses and has a two-minute timeout. While it runs the shared
+  `PriceScanStatus` block shows live progress from `/api/pricing/refresh-status`
+  (progress bar, completed and total sets, current set, APIs queried,
+  refreshed/no-price/failed counts), then the final report on both Collection
+  and Dashboard. Results keep `refreshed`, `unpriced`, `failed` and `refused`
+  separate so a blocked source visibly narrows the mean.
 - **Pasted list import** — paste set numbers separated by commas, semicolons,
   spaces or newlines. The preview splits the list, normalises variants, flags
   repeats, invalid entries and sets you already own before spending a lookup,
@@ -94,6 +95,11 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Actions menu moved to Collection** — **Export to Excel** and **Update
+  prices** now live in the Collection header's **Actions** dropdown instead of
+  the Dashboard. A shared `priceScan` store shows live scan progress and the
+  final report on both Collection and the Dashboard's Current prices panel, and
+  the Dashboard header no longer has its own Actions button.
 - **Kit page shows a 3-day median with a trend chart and source breakdown** —
   the Market prices card now has summary tiles for New/Used medians (with
   source chips), a New/Used price-trend chart over recent snapshots with a
@@ -160,9 +166,9 @@ current work sits under **Unreleased**.
   sold), the Current prices panel (sealed/opened columns against Paid,
   fresh-quote notice and live scan status), then worth-by-theme and
   by-condition panels. **Export to Excel** and **Update prices** are combined in
-  one Dashboard **Actions** dropdown. Removed duplicate combined-value and
-  snapshot cards, the separate Collection-value heading band, Collection Actions
-  menu and prices popup. `/api/stats` now reports `total_spent_known` and
+  one **Actions** dropdown on the Collection page. Removed duplicate combined-value and
+  snapshot cards, the separate Collection-value heading band, the old prices popup.
+  `/api/stats` now reports `total_spent_known` and
   per-condition `spent_cents` / `spent_known` to support the reconciled prices
   panel.
 - **Loose parts removed** — the app now tracks sets only. Removed the Loose-parts
@@ -172,9 +178,10 @@ current work sits under **Unreleased**.
   purges cached part images; historical migrations remain untouched.
 - **Prices moved onto the Dashboard** — removed the standalone Prices navigation
   tab/route and the per-set table/search/sort/row-rescan. The Dashboard owns the
-  current-prices tiles and **Update prices** action with visual scan status,
-  backed by the owner-scoped `/api/pricing/refresh-status` endpoint reporting
-  real progress while a full rescan is running.
+  current-prices tiles; the **Update prices** action (with visual scan status)
+  lives in the Collection header's Actions menu, backed by the owner-scoped
+  `/api/pricing/refresh-status` endpoint reporting real progress while a full
+  rescan is running.
 - **Modular backend** — split the API into per-resource handler modules, pricing
   into models/rules/store/list/refresh, images into cache/sources/colours,
   catalog and prices into parser/source modules, kept every `mod.rs` as a thin

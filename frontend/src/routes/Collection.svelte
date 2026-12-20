@@ -6,8 +6,10 @@
   import KitFormModal from "../components/KitFormModal.svelte";
   import BulkImportModal from "../components/BulkImportModal.svelte";
   import ConditionTags from "../components/ConditionTags.svelte";
+  import PriceScanStatus from "../components/PriceScanStatus.svelte";
   import SetThumb from "../components/SetThumb.svelte";
   import ValueChangeBadge from "../components/ValueChangeBadge.svelte";
+  import { priceScan, rescanAll } from "../lib/priceScan";
 
   // The home screen: every kit you own, searchable and sortable. Filtering runs
   // in the client over the full list, so typing is instant and there is no
@@ -28,6 +30,32 @@
   let view = $state<ViewMode>(savedView());
   let showForm = $state(false);
   let showImport = $state(false);
+  let actionsOpen = $state(false);
+  let actionsWrap = $state<HTMLDivElement>();
+  let actionsButton = $state<HTMLButtonElement>();
+
+  function closeActions(restoreFocus = false) {
+    actionsOpen = false;
+    if (restoreFocus) actionsButton?.focus();
+  }
+
+  function onWindowClick(event: MouseEvent) {
+    if (actionsOpen && actionsWrap && !actionsWrap.contains(event.target as Node)) {
+      actionsOpen = false;
+    }
+  }
+
+  function onWindowKey(event: KeyboardEvent) {
+    if (actionsOpen && event.key === "Escape") {
+      event.preventDefault();
+      closeActions(true);
+    }
+  }
+
+  function startPriceRescan() {
+    actionsOpen = false;
+    void rescanAll();
+  }
 
   const visible = $derived(filterKits($kits, { search, theme, sort }));
   const hasFilters = $derived(search.trim() !== "" || theme !== "");
@@ -42,6 +70,8 @@
     }
   }
 </script>
+
+<svelte:window onclick={onWindowClick} onkeydown={onWindowKey} />
 
 <div class="flex flex-wrap items-end justify-between gap-3">
   <div>
@@ -59,6 +89,86 @@
     </p>
   </div>
   <div class="flex flex-wrap items-center gap-2">
+    {#if $kits.length > 0}
+      <div class="relative" bind:this={actionsWrap}>
+        <button
+          type="button"
+          bind:this={actionsButton}
+          class="btn-ghost"
+          aria-haspopup="menu"
+          aria-expanded={actionsOpen}
+          onclick={() => (actionsOpen = !actionsOpen)}
+        >
+          Actions
+          <svg
+            viewBox="0 0 24 24"
+            class="h-3.5 w-3.5 transition-transform {actionsOpen ? 'rotate-180' : ''}"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.5"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        {#if actionsOpen}
+          <div
+            class="absolute right-0 z-30 mt-2 w-56 rounded-stud border-2 border-plate bg-white p-1.5 shadow-crisp"
+            role="menu"
+            aria-label="Collection actions"
+          >
+            <!-- A plain link, not `api.get`: the endpoint answers with a file,
+                 and the browser's own download handling is the shortest path to
+                 the Downloads folder. No `download` attribute on purpose — it
+                 would name the file `export.xlsx` and throw away the date-stamped
+                 name the backend sends in Content-Disposition. No `use:link`
+                 either, which would SPA-route it. -->
+            <a
+              href="/api/export.xlsx"
+              role="menuitem"
+              class="flex w-full items-center gap-2.5 rounded-stud px-2.5 py-2 text-sm font-medium text-night transition hover:bg-stud/70"
+              onclick={() => (actionsOpen = false)}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4 w-4 shrink-0 text-steel"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12" stroke-linecap="round" />
+                <path d="m7 11 5 5 5-5" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M4 20h16" stroke-linecap="round" />
+              </svg>
+              Export to Excel
+            </a>
+
+            <button
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2.5 rounded-stud px-2.5 py-2 text-left text-sm font-medium text-night transition hover:bg-stud/70 disabled:pointer-events-none disabled:opacity-50"
+              disabled={$priceScan.scanning}
+              onclick={startPriceRescan}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="h-4 w-4 shrink-0 text-steel {$priceScan.scanning ? 'animate-spin motion-reduce:animate-none' : ''}"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
+                <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              {$priceScan.scanning ? "Updating prices…" : "Update prices"}
+            </button>
+          </div>
+        {/if}
+      </div>
+    {/if}
     <!-- Importing a list is the other way a collection starts: a haul, a wish
          list, a spreadsheet column. Secondary to "Add kit", which is the one-off. -->
     <button class="btn-ghost" onclick={() => (showImport = true)}>
@@ -76,6 +186,12 @@
     </button>
   </div>
 </div>
+
+{#if $priceScan.scanning || $priceScan.error || $priceScan.report}
+  <div class="mt-4">
+    <PriceScanStatus />
+  </div>
+{/if}
 
 <!-- Search + filters. One row on wide screens, wrapping on a phone. -->
 <div class="mt-4 flex flex-wrap items-center gap-2">

@@ -2,7 +2,8 @@
 
 Screenshots of the price estimator, taken against the live public sources with a
 small seeded collection (eight sets, one sealed and one complete box each). The
-tiles now live on the Dashboard, with **Update prices** starting a scan there.
+tiles now live on the Dashboard, with **Update prices** starting a scan from
+the Collection header's Actions menu.
 These pictures exist because the numbers it shows are only trustworthy if you
 can see what they are made of — and because "the price is the mean of every
 contributing public source" is easier to check against a picture than against a

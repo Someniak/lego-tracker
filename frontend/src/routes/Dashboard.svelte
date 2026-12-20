@@ -26,126 +26,14 @@
     built: "bg-condBuilt",
     incomplete: "bg-condIncomplete",
   };
-
-  let actionsOpen = $state(false);
-  let actionsWrap = $state<HTMLDivElement>();
-  let actionsButton = $state<HTMLButtonElement>();
-  let priceOverview = $state<{ rescanAll: () => Promise<void> } | null>(null);
-  let scanningPrices = $state(false);
-
-  function closeActions(restoreFocus = false) {
-    actionsOpen = false;
-    if (restoreFocus) actionsButton?.focus();
-  }
-
-  function onWindowClick(event: MouseEvent) {
-    if (actionsOpen && actionsWrap && !actionsWrap.contains(event.target as Node)) {
-      actionsOpen = false;
-    }
-  }
-
-  function onWindowKey(event: KeyboardEvent) {
-    if (actionsOpen && event.key === "Escape") {
-      event.preventDefault();
-      closeActions(true);
-    }
-  }
-
-  function startPriceRescan() {
-    actionsOpen = false;
-    void priceOverview?.rescanAll();
-  }
 </script>
 
-<svelte:window onclick={onWindowClick} onkeydown={onWindowKey} />
-
 <div class="rounded-stud border-2 border-plate bg-white p-3 text-night shadow-crisp sm:p-4">
-  <header class="flex flex-wrap items-center justify-between gap-3 border-b border-plate pb-3">
+  <header class="border-b border-plate pb-3">
     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
       <h1 class="font-display text-xl tracking-tight text-brick">Dashboard</h1>
       <p class="text-xs text-steel">Collection overview</p>
     </div>
-
-    {#if s && s.total_pieces > 0}
-      <div class="relative" bind:this={actionsWrap}>
-        <button
-          type="button"
-          bind:this={actionsButton}
-          class="btn-ghost"
-          aria-haspopup="menu"
-          aria-expanded={actionsOpen}
-          onclick={() => (actionsOpen = !actionsOpen)}
-        >
-          Actions
-          <svg
-            viewBox="0 0 24 24"
-            class="h-3.5 w-3.5 transition-transform {actionsOpen ? 'rotate-180' : ''}"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.5"
-            aria-hidden="true"
-          >
-            <path d="m6 9 6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
-
-        {#if actionsOpen}
-          <div
-            class="absolute right-0 z-30 mt-2 w-56 rounded-stud border-2 border-plate bg-white p-1.5 shadow-crisp"
-            role="menu"
-            aria-label="Dashboard actions"
-          >
-            <!-- A plain link, not `api.get`: the endpoint answers with a file,
-                 and the browser's own download handling is the shortest path to
-                 the Downloads folder. No `download` attribute on purpose — it
-                 would name the file `export.xlsx` and throw away the date-stamped
-                 name the backend sends in Content-Disposition. No `use:link`
-                 either, which would SPA-route it. -->
-            <a
-              href="/api/export.xlsx"
-              role="menuitem"
-              class="flex w-full items-center gap-2.5 rounded-stud px-2.5 py-2 text-sm font-medium text-night transition hover:bg-stud/70"
-              onclick={() => (actionsOpen = false)}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                class="h-4 w-4 shrink-0 text-steel"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <path d="M12 3v12" stroke-linecap="round" />
-                <path d="m7 11 5 5 5-5" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M4 20h16" stroke-linecap="round" />
-              </svg>
-              Export to Excel
-            </a>
-
-            <button
-              type="button"
-              role="menuitem"
-              class="flex w-full items-center gap-2.5 rounded-stud px-2.5 py-2 text-left text-sm font-medium text-night transition hover:bg-stud/70 disabled:pointer-events-none disabled:opacity-50"
-              disabled={scanningPrices}
-              onclick={startPriceRescan}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                class="h-4 w-4 shrink-0 text-steel {scanningPrices ? 'animate-spin motion-reduce:animate-none' : ''}"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <path d="M20 11a8 8 0 1 0-2.3 6.3" stroke-linecap="round" />
-                <path d="M20 5v6h-6" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              {scanningPrices ? "Updating prices…" : "Update prices"}
-            </button>
-          </div>
-        {/if}
-      </div>
-    {/if}
   </header>
 
   {#if !s}
@@ -197,7 +85,7 @@
     </div>
 
     <div class="mt-2">
-      <PriceOverview bind:this={priceOverview} bind:scanningAll={scanningPrices} />
+      <PriceOverview />
     </div>
 
     <div class="mt-2 grid gap-2 lg:grid-cols-2">

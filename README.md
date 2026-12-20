@@ -205,7 +205,8 @@ codes.
 
 ## Export to Excel
 
-**Actions → Export to Excel** on the Dashboard downloads your whole collection as
+**Actions → Export to Excel** on the Collection page downloads your whole
+collection as
 one `.xlsx` workbook — no plugin needed, it is built by the backend. Three sheets:
 
 | Sheet                 | What is in it                                                          |

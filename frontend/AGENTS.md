@@ -150,8 +150,11 @@ collection grid/list and the kit page. Two rules:
 ## The price tool
 
 `components/PriceOverview.svelte` is embedded on the **Dashboard** and renders
-the current-price tiles (there is no standalone Prices route/tab or popup), and
-`src/lib/pricing.ts` holds the rules it uses. Things there are deliberate:
+the current-price tiles (there is no standalone Prices route/tab or popup).
+`src/lib/pricing.ts` holds the rules it uses, `src/lib/priceScan.ts` owns the
+collection-wide rescan request/live status shared by Collection and Dashboard,
+and `components/PriceScanStatus.svelte` renders the progress/report/retry block
+on both screens. Things there are deliberate:
 
 - **The tiles reconcile with Collection worth and Paid.** They derive from the
   `$stats` store (`by_condition` value/paid plus `kits_value_cents` and
@@ -160,10 +163,11 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
   kits. Do not reintroduce the old introduction-price comparison.
 - **Opening the Dashboard must never spend a request.** The stats come from the
   shared store; `GET /api/pricing` answers from the price cache only to know
-  which sets need a fresh quote. The section only calls the full-rescan POST
-  when the user presses **Actions → Update prices** in the Dashboard header. Do
+  which sets need a fresh quote. The shared scan only posts the full rescan when
+  the user presses **Actions → Update prices** in the **Collection** header. Do
   not add an on-mount rescan, and keep Export to Excel in that same Actions menu
-  rather than as separate header buttons.
+  rather than as separate header buttons. Keep the scan state in
+  `lib/priceScan.ts` so Collection and Dashboard agree while a scan runs.
 - **The section is a summary, not a second collection table.** It shows the two
   price columns (sealed and opened; the combined total belongs to the stat strip
   and must not be repeated), the fresh-quote notice, and update/progress/report
@@ -181,7 +185,8 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
   show each in-flight set with its number and title, show the APIs queried so
   far with how many are active, and keep the counts visible. Disable the update
   button while running, and cancel the poll timer on completion. Refresh the
-  stores after a scan because rescan data feeds collection worth.
+  stores after a scan because rescan data feeds collection worth, and reload
+  `GET /api/pricing` when a mounted Dashboard panel sees the shared scan end.
 - **The kit page shows prices and history.** `KitDetail.svelte` loads
   `GET /api/kits/{id}/prices` alongside copies. Its headline is the 3-day median
   of daily closes per condition (`typicalPrices` in `lib/pricing.ts`, anchored

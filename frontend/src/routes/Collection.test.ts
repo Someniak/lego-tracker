@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import Collection from "./Collection.svelte";
 import { kits, stats, themes } from "../lib/stores";
+import { priceScan } from "../lib/priceScan";
 import type { Kit } from "../lib/types";
 
 const sampleKit: Kit = {
@@ -32,6 +33,13 @@ const sampleKit: Kit = {
   market_is_stale: false,
 };
 
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
 let target: HTMLElement;
 let app: ReturnType<typeof mount> | null = null;
 
@@ -40,6 +48,7 @@ beforeEach(() => {
   kits.set([sampleKit]);
   stats.set(null);
   themes.set([]);
+  priceScan.set({ scanning: false, status: null, report: null, error: "" });
   // jsdom implements no matchMedia, which the modal child reads for reduced motion.
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -63,6 +72,8 @@ afterEach(() => {
   app = null;
   target.remove();
   localStorage.clear();
+  priceScan.set({ scanning: false, status: null, report: null, error: "" });
+  vi.unstubAllGlobals();
 });
 
 function mountCollection(): void {
@@ -174,10 +185,72 @@ describe("collection list view", () => {
     expect(flat).not.toContain("+100%");
   });
 
-  it("does not own the price actions or popup anymore", () => {
+  it("owns the actions menu and triggers a price rescan", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/pricing/refresh" && method === "POST") {
+        return json({ refreshed: 1, unpriced: 0, total: 1, failed: [], refused: [] });
+      }
+      if (url === "/api/pricing/refresh-status") {
+        return json({
+          running: false,
+          total: 1,
+          completed: 1,
+          refreshed: 1,
+          unpriced: 0,
+          failed: 0,
+          current_set: null,
+          active_sets: [],
+          sources: [],
+        });
+      }
+      if (url === "/api/kits") return json([sampleKit]);
+      if (url === "/api/stats") return json(null);
+      if (url === "/api/kits/themes") return json([]);
+      return json({ error: { code: "not_found", message: "no route" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
     mountCollection();
-    expect(target.querySelector('[aria-haspopup="menu"]')).toBeNull();
-    expect(target.textContent).not.toContain("Update prices");
-    expect(target.textContent).not.toContain("View current prices");
+    const actions = target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    expect(actions).not.toBeNull();
+    expect(actions!.getAttribute("aria-expanded")).toBe("false");
+
+    actions!.click();
+    flushSync();
+    expect(actions!.getAttribute("aria-expanded")).toBe("true");
+    const menu = target.querySelector('[role="menu"]');
+    expect(menu).not.toBeNull();
+    expect(menu!.getAttribute("aria-label")).toBe("Collection actions");
+    expect(menu!.textContent).toContain("Export to Excel");
+    expect(menu!.textContent).toContain("Update prices");
+    expect(menu!.querySelector('a[role="menuitem"]')?.getAttribute("href")).toBe("/api/export.xlsx");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    flushSync();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(actions);
+
+    actions!.click();
+    flushSync();
+    const update = [...target.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (item) => item.tagName === "BUTTON" && (item.textContent ?? "").includes("Update prices"),
+    );
+    expect(update).toBeDefined();
+    update!.click();
+    flushSync();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url) === "/api/pricing/refresh" &&
+          (init?.method ?? "GET").toUpperCase() === "POST",
+      ),
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 });

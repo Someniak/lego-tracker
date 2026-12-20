@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import PriceOverview from "./PriceOverview.svelte";
 import { stats } from "../lib/stores";
+import { priceScan, rescanAll } from "../lib/priceScan";
 import type { PriceList, RescanReport, RescanStatus, Stats } from "../lib/types";
 
 function json(body: unknown, status = 200): Response {
@@ -112,6 +113,7 @@ let app: ReturnType<typeof mount> | null = null;
 
 beforeEach(() => {
   stats.set(statsFixture);
+  priceScan.set({ scanning: false, status: null, report: null, error: "" });
   target = document.createElement("div");
   document.body.appendChild(target);
 });
@@ -120,6 +122,7 @@ afterEach(() => {
   if (app) unmount(app);
   app = null;
   stats.set(null);
+  priceScan.set({ scanning: false, status: null, report: null, error: "" });
   target.remove();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -202,7 +205,7 @@ describe("PriceOverview", () => {
     flushSync();
     vi.useFakeTimers();
 
-    (app as unknown as { rescanAll: () => Promise<void> }).rescanAll();
+    void rescanAll();
     flushSync();
     for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(0);
     flushSync();
