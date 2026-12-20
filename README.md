@@ -193,9 +193,11 @@ than silently priced at €0. Quotations older than 30 days are treated as stale
 and flagged for a rescan; the last quote a source gave remains in use until a
 newer one replaces it.
 
-Each set's own page (`/kit/:id`) shows its latest sealed and opened market
-prices, the retained price history newest first, and an **Update price** action
-for that set.
+Each set's own page (`/kit/:id`) shows its **3-day median** sealed and opened
+market prices (one latest-known close per day inside the window), each
+condition's source(s), the retained price history newest first with every
+source's own figure on its own line, and an **Update price** action for that
+set.
 
 The market figures are a **snapshot**, not a live quote. `docs/OPS.MD` covers
 where they come from, what each source can and cannot supply, and the failure

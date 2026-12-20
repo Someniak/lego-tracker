@@ -94,6 +94,12 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Kit page shows a 3-day median with per-source breakdown** — the Market
+  prices headline now uses the median of the latest daily close per condition
+  over the most recent 3 calendar days (anchored to the newest snapshot), lists
+  the sources behind that window, and keeps the exact snapshots in history.
+  Each snapshot shows each source's own value on its own line under New and
+  Used.
 - **Price history rows are stacked** — each snapshot now puts its date/time,
   source(s), New value and Used value on separate lines instead of squeezing
   date, sources and both prices onto one row.

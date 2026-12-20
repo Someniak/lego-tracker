@@ -183,9 +183,12 @@ the current-price tiles (there is no standalone Prices route/tab or popup), and
   button while running, and cancel the poll timer on completion. Refresh the
   stores after a scan because rescan data feeds collection worth.
 - **The kit page shows prices and history.** `KitDetail.svelte` loads
-  `GET /api/kits/{id}/prices` alongside copies, renders the latest
-  sealed/opened market snapshot and retained history newest first (with source
-  names and stale flags), and provides an **Update price** action for that set.
+  `GET /api/kits/{id}/prices` alongside copies. Its headline is the 3-day median
+  of daily closes per condition (`typicalPrices` in `lib/pricing.ts`, anchored
+  to the newest snapshot) with the source labels behind that window; history
+  rows newest first put date, condition values, each source's own figure and
+  stale flags on separate lines. It provides an **Update price** action for
+  that set.
 - **A percentage is `null`, not `0`, when there is no base.** Use `signedPct` /
   `gainLine`; `0%` beside a real euro movement would read as "unchanged". An
   explicit €0 paid is plotted as a known base (`spent_known` / `total_spent_known`)

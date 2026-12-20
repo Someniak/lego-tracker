@@ -216,10 +216,12 @@ sealed and opened, against what LEGO asked for it at launch?
 
 Price rescans also append every market quote to `price_history`; the latest
 quote lives in `price_cache`, and an empty rescan never wipes the last known
-price. Each kit page reads `GET /api/kits/{id}/prices` for its retained history
-alongside the newest market snapshot. Adding a kit also triggers that set's
-one-set price refresh by default in the Add kit form, while a price failure
-never blocks saving the kit.
+price. Each kit page reads `GET /api/kits/{id}/prices` for its retained history.
+Its headline is the **3-day median** (collapsing each day to the newest known
+value per condition, then taking the median) and shows the source labels behind
+that window; history rows list each source's own figure separately. Adding a
+kit also triggers that set's one-set price refresh by default in the Add kit
+form, while a price failure never blocks saving the kit.
 
 The UI is `PriceOverview`, a compact panel embedded in the light Grafana-style
 Dashboard board — not a separate navigation destination or popup. Its two price
