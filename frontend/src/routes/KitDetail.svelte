@@ -98,10 +98,10 @@
     const sealed = sourceList(point.sealed_sources);
     const used = sourceList(point.opened_sources);
     if (sealed && sealed === used) return sealed;
-    if (sealed && used) return `New ${sealed} · Used ${used}`;
-    if (sealed) return `New ${sealed}`;
-    if (used) return `Used ${used}`;
-    return "No source";
+    return [
+      sealed ? `New ${sealed}` : "New not quoted",
+      used ? `Used ${used}` : "Used not quoted",
+    ].join(" · ");
   }
 
   async function runPending() {
@@ -295,13 +295,31 @@
           <div class="inline-flex items-baseline gap-1.5">
             <dt class="text-xs font-semibold text-steel">New</dt>
             <dd class="price text-sm font-bold text-night">
-              {kit.market_new_cents === null ? "—" : euro(kit.market_new_cents)}
+              {#if kit.market_new_cents !== null}
+                {euro(kit.market_new_cents)}
+              {:else if kit.market_fetched_at}
+                <span
+                  class="text-xs font-semibold text-steel"
+                  title="No source returned a New / Sealed quote for this set"
+                >Unknown</span>
+              {:else}
+                —
+              {/if}
             </dd>
           </div>
           <div class="inline-flex items-baseline gap-1.5">
             <dt class="text-xs font-semibold text-steel">Used</dt>
             <dd class="price text-sm font-bold text-night">
-              {kit.market_used_cents === null ? "—" : euro(kit.market_used_cents)}
+              {#if kit.market_used_cents !== null}
+                {euro(kit.market_used_cents)}
+              {:else if kit.market_fetched_at}
+                <span
+                  class="text-xs font-semibold text-steel"
+                  title="No source returned a Used / Opened quote for this set"
+                >Unknown</span>
+              {:else}
+                —
+              {/if}
             </dd>
           </div>
         </dl>

@@ -123,4 +123,37 @@ describe("KitDetail prices", () => {
     expect(text).toContain("Update price");
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/kits/30/prices")).toBe(true);
   });
+
+  it("shows Unknown and 'not quoted' when a fetched snapshot lacks one condition", async () => {
+    const partial = {
+      ...kit,
+      market_new_cents: null,
+      history: [
+        {
+          ...history.history[0],
+          unopened_cents: null,
+          sealed_sources: [],
+          opened_sources: [{ source: "brickowl-api", label: "BrickOwl", cents: 39500 }],
+        },
+      ],
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/kits/30") return json({ ...kit, market_new_cents: null });
+      if (url === "/api/kits/30/copies") return json([]);
+      if (url === "/api/kits/30/prices") return json({ kit_id: 30, set_number: "10305", history: partial.history });
+      return json({ error: { code: "not_found", message: "no route" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    app = mount(KitDetail, { target, props: { id: 30 } });
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+
+    const text = (target.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("New Unknown");
+    expect(text).toContain("New not quoted · Used BrickOwl");
+    expect(text).toContain("€395.00");
+  });
 });

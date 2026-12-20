@@ -207,6 +207,11 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Missing market conditions read as unknown, not blank** — once a price
+  snapshot has been fetched, a missing New or Used figure now shows **Unknown**
+  with an explanatory tooltip, and the history source line says **New not
+  quoted** / **Used not quoted** so a one-sided quote is not mistaken for a
+  failed fetch.
 - **BrickOwl keyed prices parse the real availability shape** — BrickOwl's
   coarse `con` is only `new`/`used`; the set condition lives in `lot_condition`
   (`news`, `newc`, ...). The kinds now identify `New (Sealed)` and `New
