@@ -164,6 +164,9 @@ pub struct CopyRow {
     pub purchase_price_cents: i64,
     /// True when `purchase_price_cents` was explicitly entered (`0` is valid).
     pub purchase_price_recorded: bool,
+    /// True when this copy was received as a gift. Gifts use the set's retail
+    /// price as their cost basis for gain instead of an explicit €0 paid.
+    pub is_gift: bool,
     pub purchase_date: Option<String>,
     pub value_cents: Option<i64>,
     pub storage_location: String,
@@ -188,11 +191,11 @@ pub struct CopyOut {
     /// Per-copy value: manual appraisal, else the latest collected market
     /// estimate for the copy's condition, else the set's retail price.
     pub effective_value_cents: Option<i64>,
-    /// Per-copy paid amount: the recorded purchase price, else the set's RRP
-    /// when no purchase price was recorded.
+    /// Per-copy cost basis: the set's retail price for a gift, otherwise the
+    /// recorded purchase price, else the set's RRP when none was recorded.
     pub effective_paid_cents: Option<i64>,
-    /// Where `effective_paid_cents` came from: `"recorded"`, `"retail"` or
-    /// `"none"`.
+    /// Where `effective_paid_cents` came from: `"gift"`, `"recorded"`,
+    /// `"retail"` or `"none"`.
     pub paid_source: String,
     /// Where `effective_value_cents` came from: `"manual"`, `"market"`,
     /// `"retail"` or `"none"`.
@@ -214,6 +217,10 @@ pub struct CopyIn {
     /// is an explicit "paid nothing".
     #[serde(default)]
     pub purchase_price_cents: Option<i64>,
+    /// True when the copy is a gift: the set's retail price is used as its
+    /// cost basis for gain instead of a purchase price.
+    #[serde(default)]
+    pub is_gift: bool,
     #[serde(default)]
     pub purchase_date: Option<String>,
     #[serde(default)]

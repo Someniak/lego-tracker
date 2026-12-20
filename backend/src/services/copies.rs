@@ -72,6 +72,11 @@ fn validate_copy(mut input: CopyIn) -> ApiResult<CopyIn> {
             "Prices cannot be negative.",
         ));
     }
+    if input.is_gift {
+        // A gift's cost basis is the set's retail price; never keep an entered
+        // purchase price alongside the gift flag.
+        input.purchase_price_cents = None;
+    }
     if let Some(value) = input.value_cents {
         if value < 0 {
             return Err(ServiceError::bad_request(

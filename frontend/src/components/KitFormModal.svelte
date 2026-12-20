@@ -62,6 +62,7 @@
   let copyCondition = $state<Condition>("sealed");
   let copyQuantity = $state("1");
   let copyPaid = $state("");
+  let copyGift = $state(false);
   let copyPurchased = $state("");
   let copyLocation = $state("");
   let copyNotes = $state("");
@@ -108,6 +109,7 @@
       copyCondition = "sealed";
       copyQuantity = "1";
       copyPaid = "";
+      copyGift = false;
       copyPurchased = "";
       copyLocation = "";
       copyNotes = "";
@@ -186,7 +188,7 @@
     // leave a kit behind whose copy the user then has to clean up.
     let copyPayload: CopyInput | null = null;
     if (!kit && withCopy) {
-      const paidBlank = copyPaid.trim() === "";
+      const paidBlank = copyGift || copyPaid.trim() === "";
       const paidCents = paidBlank ? null : parseEuroToCents(copyPaid);
       if (!paidBlank && paidCents === null) {
         error = "The copy's purchase price is not a valid amount.";
@@ -196,6 +198,7 @@
         condition: copyCondition,
         quantity: copyQty(),
         purchase_price_cents: paidCents,
+        is_gift: copyGift,
         purchase_date: copyPurchased.trim() === "" ? null : copyPurchased,
         value_cents: null,
         storage_location: copyLocation.trim(),
@@ -525,13 +528,19 @@
                       <label class="label" for="kit-copy-paid">Paid each (€)</label>
                       <input
                         id="kit-copy-paid"
-                        class="field"
+                        class="field disabled:opacity-50"
                         inputmode="decimal"
                         bind:value={copyPaid}
-                        placeholder={retail || "299.99"}
+                        disabled={copyGift}
+                        placeholder={copyGift ? "Gift" : retail || "299.99"}
                       />
                     </div>
                   </div>
+
+                  <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-night">
+                    <input type="checkbox" class="h-4 w-4 accent-brick" bind:checked={copyGift} />
+                    Received as a gift
+                  </label>
 
                   <button
                     type="button"

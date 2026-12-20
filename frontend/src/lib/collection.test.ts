@@ -92,6 +92,7 @@ describe("copiesForKit", () => {
       quantity: 1,
       purchase_price_cents: 0,
       purchase_price_recorded: false,
+      is_gift: false,
       purchase_date: null,
       value_cents: null,
       storage_location: "",

@@ -22,13 +22,15 @@ pub async fn kit_totals(
               NULLIF(k.retail_price_cents, 0)
           )), 0),
           COALESCE(SUM(c.quantity * COALESCE(
-              CASE WHEN c.purchase_price_recorded = 1
+              CASE WHEN c.is_gift = 1
+                   THEN NULLIF(k.retail_price_cents, 0)
+                   WHEN c.purchase_price_recorded = 1
                    THEN c.purchase_price_cents END,
               NULLIF(k.retail_price_cents, 0),
               0
           )), 0),
-          COALESCE(MAX(CASE WHEN c.purchase_price_recorded = 1
-                            OR k.retail_price_cents > 0
+          COALESCE(MAX(CASE WHEN k.retail_price_cents > 0
+                            OR (c.is_gift = 0 AND c.purchase_price_recorded = 1)
                        THEN 1 ELSE 0 END), 0)
           FROM copies c
           JOIN kits k ON k.id = c.kit_id
@@ -107,13 +109,15 @@ pub async fn condition_totals(
                    NULLIF(k.retail_price_cents, 0)
                )), 0),
                COALESCE(SUM(c.quantity * COALESCE(
-                   CASE WHEN c.purchase_price_recorded = 1
+                   CASE WHEN c.is_gift = 1
+                        THEN NULLIF(k.retail_price_cents, 0)
+                        WHEN c.purchase_price_recorded = 1
                         THEN c.purchase_price_cents END,
                    NULLIF(k.retail_price_cents, 0),
                    0
                )), 0),
-               COALESCE(MAX(CASE WHEN c.purchase_price_recorded = 1
-                                  OR k.retail_price_cents > 0
+               COALESCE(MAX(CASE WHEN k.retail_price_cents > 0
+                                  OR (c.is_gift = 0 AND c.purchase_price_recorded = 1)
                              THEN 1 ELSE 0 END), 0)
           FROM copies c
           JOIN kits k ON k.id = c.kit_id

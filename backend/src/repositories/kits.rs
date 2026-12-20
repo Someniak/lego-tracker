@@ -40,13 +40,15 @@ SELECT k.id, k.set_number, k.name, k.theme, k.release_year,
                      NULLIF(k2.retail_price_cents, 0)
                  ))                                                   AS value,
              SUM(c.quantity * COALESCE(
-                     CASE WHEN c.purchase_price_recorded = 1
+                     CASE WHEN c.is_gift = 1
+                          THEN NULLIF(k2.retail_price_cents, 0)
+                          WHEN c.purchase_price_recorded = 1
                           THEN c.purchase_price_cents END,
                      NULLIF(k2.retail_price_cents, 0),
                      0
                  ))                                                   AS spent,
-             MAX(CASE WHEN c.purchase_price_recorded = 1
-                            OR k2.retail_price_cents > 0
+             MAX(CASE WHEN k2.retail_price_cents > 0
+                            OR (c.is_gift = 0 AND c.purchase_price_recorded = 1)
                       THEN 1 ELSE 0 END)                             AS paid_known,
              MIN(CASE c.condition
                      WHEN 'complete'   THEN 0

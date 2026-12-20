@@ -6,7 +6,7 @@ use crate::models::{CopyIn, CopyOut, CopyRow, KitId, OwnerId};
 
 const COPY_SELECT: &str = r#"
 SELECT c.id, c.kit_id, c.condition, c.quantity, c.purchase_price_cents,
-       c.purchase_price_recorded,
+       c.purchase_price_recorded, c.is_gift,
        c.purchase_date, c.value_cents, c.storage_location, c.notes,
        c.sold_at, c.sold_price_cents, c.created_at, c.updated_at,
        k.name       AS kit_name,
@@ -32,10 +32,14 @@ SELECT c.id, c.kit_id, c.condition, c.quantity, c.purchase_price_cents,
                           ELSE k.market_used_cents END,
                      NULLIF(k.retail_price_cents, 0)
                  ) END                                             AS total_value_cents,
-       CASE WHEN c.purchase_price_recorded = 1 THEN c.purchase_price_cents
+       CASE WHEN c.is_gift = 1 AND k.retail_price_cents > 0 THEN k.retail_price_cents
+            WHEN c.is_gift = 1 THEN NULL
+            WHEN c.purchase_price_recorded = 1 THEN c.purchase_price_cents
             WHEN k.retail_price_cents > 0 THEN k.retail_price_cents
             ELSE NULL END                                          AS effective_paid_cents,
-       CASE WHEN c.purchase_price_recorded = 1 THEN 'recorded'
+       CASE WHEN c.is_gift = 1 AND k.retail_price_cents > 0 THEN 'gift'
+            WHEN c.is_gift = 1 THEN 'none'
+            WHEN c.purchase_price_recorded = 1 THEN 'recorded'
             WHEN k.retail_price_cents > 0 THEN 'retail'
             ELSE 'none' END                                        AS paid_source,
        CASE WHEN c.value_cents IS NOT NULL THEN 'manual'
@@ -63,6 +67,7 @@ struct CopyOutRow {
     quantity: i64,
     purchase_price_cents: i64,
     purchase_price_recorded: i64,
+    is_gift: i64,
     purchase_date: Option<String>,
     value_cents: Option<i64>,
     storage_location: String,
@@ -92,6 +97,7 @@ impl From<CopyOutRow> for CopyOut {
                 quantity: r.quantity,
                 purchase_price_cents: r.purchase_price_cents,
                 purchase_price_recorded: r.purchase_price_recorded != 0,
+                is_gift: r.is_gift != 0,
                 purchase_date: r.purchase_date,
                 value_cents: r.value_cents,
                 storage_location: r.storage_location,
@@ -175,9 +181,9 @@ pub async fn insert_copy(
 ) -> ApiResult<i64> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO copies (kit_id, owner_id, condition, quantity, purchase_price_cents,
-                             purchase_price_recorded, purchase_date, value_cents,
+                             purchase_price_recorded, is_gift, purchase_date, value_cents,
                              storage_location, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id",
     )
     .bind(kit_id.get())
@@ -186,6 +192,7 @@ pub async fn insert_copy(
     .bind(input.quantity)
     .bind(input.purchase_price_cents.unwrap_or(0))
     .bind(i64::from(input.purchase_price_cents.is_some()))
+    .bind(i64::from(input.is_gift))
     .bind(input.purchase_date.as_deref().filter(|s| !s.is_empty()))
     .bind(input.value_cents)
     .bind(input.storage_location.trim())
@@ -207,7 +214,7 @@ pub async fn update_copy(
     let affected = sqlx::query(
         "UPDATE copies
             SET condition = ?, quantity = ?, purchase_price_cents = ?,
-                purchase_price_recorded = ?, purchase_date = ?,
+                purchase_price_recorded = ?, is_gift = ?, purchase_date = ?,
                 value_cents = ?, storage_location = ?, notes = ?, updated_at = ?
           WHERE id = ? AND owner_id = ? AND is_deleted = 0
             AND EXISTS (
@@ -221,6 +228,7 @@ pub async fn update_copy(
     .bind(input.quantity)
     .bind(input.purchase_price_cents.unwrap_or(0))
     .bind(i64::from(input.purchase_price_cents.is_some()))
+    .bind(i64::from(input.is_gift))
     .bind(input.purchase_date.as_deref().filter(|s| !s.is_empty()))
     .bind(input.value_cents)
     .bind(input.storage_location.trim())

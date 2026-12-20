@@ -67,6 +67,8 @@ export type Copy = {
   purchase_price_cents: number;
   /** True when purchase_price_cents was explicitly entered (0 is valid). */
   purchase_price_recorded: boolean;
+  /** True when received as a gift: retail price is the cost basis for gain. */
+  is_gift: boolean;
   purchase_date: string | null;
   value_cents: number | null;
   storage_location: string;
@@ -84,7 +86,7 @@ export type Copy = {
   /** Recorded purchase price, else the set's RRP when unrecorded. */
   effective_paid_cents: number | null;
   /** Where effective_paid_cents came from. */
-  paid_source: "recorded" | "retail" | "none";
+  paid_source: "recorded" | "retail" | "gift" | "none";
   /** Where effective_value_cents came from. */
   value_source: "manual" | "market" | "retail" | "none";
   /** When the market snapshot behind a "market" value was collected. */
@@ -141,6 +143,8 @@ export type CopyInput = {
   quantity: number;
   /** `null` means unrecorded (fall back to RRP); `0` is an explicit free copy. */
   purchase_price_cents: number | null;
+  /** Gift copies ignore purchase_price_cents and use the set's retail price. */
+  is_gift: boolean;
   purchase_date: string | null;
   value_cents: number | null;
   storage_location: string;

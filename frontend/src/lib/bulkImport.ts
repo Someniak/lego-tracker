@@ -156,6 +156,7 @@ export function importCopy(condition: Condition) {
     condition,
     quantity: 1,
     purchase_price_cents: null,
+    is_gift: false,
     purchase_date: null,
     value_cents: null,
     storage_location: "",

@@ -2,7 +2,7 @@
   import { fade, scale } from "svelte/transition";
   import { ApiError, api } from "../lib/api";
   import { flash, refresh } from "../lib/stores";
-  import { centsToInput, parseEuroToCents, shortDate } from "../lib/format";
+  import { centsToInput, euro, parseEuroToCents, shortDate } from "../lib/format";
   import { CONDITIONS, type Condition, type Copy, type CopyInput, type Kit } from "../lib/types";
 
   // Add or edit one physical box. This is where the purchase facts are recorded:
@@ -24,6 +24,7 @@
   let condition = $state<Condition>("sealed");
   let quantity = $state("1");
   let paid = $state("");
+  let gift = $state(false);
   let purchased = $state("");
   let location = $state("");
   let notes = $state("");
@@ -45,7 +46,8 @@
     if (copy) {
       condition = copy.condition;
       quantity = String(copy.quantity);
-      paid = copy.purchase_price_recorded ? centsToInput(copy.purchase_price_cents) : "";
+      gift = copy.is_gift;
+      paid = copy.purchase_price_recorded && !copy.is_gift ? centsToInput(copy.purchase_price_cents) : "";
       purchased = copy.purchase_date ?? "";
       location = copy.storage_location;
       notes = copy.notes;
@@ -53,6 +55,7 @@
       condition = "sealed";
       quantity = "1";
       paid = "";
+      gift = false;
       purchased = "";
       location = "";
       notes = "";
@@ -69,7 +72,7 @@
     if (busy || !kit) return;
     error = "";
 
-    const paidBlank = paid.trim() === "";
+    const paidBlank = gift || paid.trim() === "";
     const paidCents = paidBlank ? null : parseEuroToCents(paid);
     if (!paidBlank && paidCents === null) {
       error = "That purchase price is not a valid amount.";
@@ -79,6 +82,7 @@
       condition,
       quantity: Math.max(1, intOf(quantity, 1)),
       purchase_price_cents: paidCents,
+      is_gift: gift,
       purchase_date: purchased.trim() === "" ? null : purchased,
       // Worth is populated later by the market snapshot / price scan rather than
       // a manually typed appraisal.
@@ -159,15 +163,30 @@
               <label class="label" for="copy-paid">Paid (€)</label>
               <input
                 id="copy-paid"
-                class="field"
+                class="field disabled:opacity-50"
                 inputmode="decimal"
                 bind:value={paid}
-                placeholder={kit.retail_price_cents > 0 ? centsToInput(kit.retail_price_cents) : "299.99"}
+                disabled={gift}
+                placeholder={gift
+                  ? "Gift"
+                  : kit.retail_price_cents > 0
+                    ? centsToInput(kit.retail_price_cents)
+                    : "299.99"}
               />
             </div>
           </div>
+          <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-night">
+            <input type="checkbox" class="h-4 w-4 accent-brick" bind:checked={gift} />
+            Received as a gift
+          </label>
           <p class="-mt-1 text-xs text-steel">
-            Leave “paid” blank to use the set's retail price, or enter 0 if you paid nothing.
+            {#if gift}
+              A gift uses the set's retail price{kit.retail_price_cents > 0
+                ? ` (${euro(kit.retail_price_cents)})`
+                : ""} as its cost basis for gain instead of €0.
+            {:else}
+              Leave “paid” blank to use the set's retail price, pass 0 if you paid nothing, or mark it as a gift.
+            {/if}
             {#if kit.market_fetched_at}
               Market data as of {shortDate(kit.market_fetched_at)}{kit.market_is_stale ? " (stale)" : ""}.
             {/if}

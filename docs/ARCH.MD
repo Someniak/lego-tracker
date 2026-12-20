@@ -54,11 +54,14 @@ is not an optimisation: it is the difference between a list you maintain and a
 list you stop maintaining.
 
 A copy's **Paid** uses the recorded purchase price when present — including an
-explicit `0` for a free box (`purchase_price_recorded = 1`); a blank/unrecorded
-purchase price falls back to the set's RRP/retail price so imported or unpriced
-copies still show a meaningful baseline, and `—` when neither is known. The
-fallback is multiplied by the copy quantity and flows through the same
-aggregates as worth (list, kit detail, dashboard, export).
+explicit `0` for a free box (`purchase_price_recorded = 1`); a copy marked as a
+gift (`is_gift = 1`) ignores any purchase price and uses the set's RRP/retail
+price as its cost basis for gain, so a gift does not read as an artificial
+full-value gain against €0; a blank/unrecorded purchase price falls back to the
+set's RRP/retail price so imported or unpriced copies still show a meaningful
+baseline, and `—` when neither is known. The fallback is multiplied by the copy
+quantity and flows through the same aggregates as worth (list, kit detail,
+dashboard, export).
 
 The app tracks sets only; the former loose-parts table and part-catalog lookup
 were removed (migration `0011` drops their tables and cached part images).
@@ -175,7 +178,10 @@ wins. A copy's **Worth now** resolves in one order: an existing manual appraisal
 when set through the API, else the latest market snapshot for its condition
 (sealed → New, opened → Used), else the kit's retail price, else unknown (`null`,
 shown as `—`) — never a fabricated €0.00. The copy row reports where that value
-came from and whether the market snapshot is stale. Paid is always manual. The
+came from and whether the market snapshot is stale. Paid is manual, except that a
+copy marked **Received as a gift** ignores any purchase price and uses the set's
+retail price as its cost basis for gain (`paid_source = "gift"`, migration
+`0014` adds `copies.is_gift`); copy rows label it `gift (retail price €…)`. The
 Copy and Add-kit copy forms no longer expose a Worth now input; they submit
 `value_cents: null`, leaving worth to be filled later by catalog/price scans.
 
@@ -377,7 +383,7 @@ aggregate query so the dashboard and the list can never disagree:
 | A copy whose kit is soft-deleted is unreadable, unwritable and uncounted | `copies.rs`, `stats.rs` |
 | **Pieces** = Σ(copy qty × set pieces) | `stats.rs` |
 | A copy is worth its **appraised value, else latest market for its condition, else retail**, × qty | both |
-| **Paid** = recorded purchase price (0 included), else RRP/retail, × qty (or `null`/`—` if neither exists) | both |
+| **Paid** = recorded purchase price (0 included), gift uses retail, else RRP/retail, × qty (or `null`/`—` if neither exists) | both |
 | **Worth** = live kit copies | `stats.rs` |
 
 `sold_at IS NOT NULL` is what removes a copy from the worth without deleting its

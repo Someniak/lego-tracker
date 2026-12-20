@@ -95,6 +95,12 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Copies can be marked as gifts** — Add/Edit copy and the Add kit copy section
+  now offer **Received as a gift**. Gift copies ignore the Paid field and use
+  the set's retail price as their cost basis for gain (`paid_source = "gift"`)
+  instead of reading as an artificial full-value gain against €0; copy rows show
+  `gift (retail price €…)`. Migration `0014` adds `copies.is_gift` (existing
+  copies default to not gifted).
 - **Kit page shows the retail price** — the header stat tiles now include a
   **Retail price** tile showing the set's recorded retail price (or `—` when it
   has none), alongside You own, Pieces, Total value and Paid. The gain against

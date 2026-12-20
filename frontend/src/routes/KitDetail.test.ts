@@ -200,6 +200,7 @@ describe("KitDetail prices", () => {
       quantity: 2,
       purchase_price_cents: 3999,
       purchase_price_recorded: true,
+      is_gift: false,
       purchase_date: null,
       value_cents: null,
       storage_location: "",
@@ -243,6 +244,53 @@ describe("KitDetail prices", () => {
     expect(totalTile.textContent).toContain("-€1.88");
     expect(paidTile.textContent).toContain("€79.98");
     expect(paidTile.textContent).not.toContain("-€1.88");
+  });
+
+  it("labels a gift copy with its retail-price cost basis", async () => {
+    const copy: Copy = {
+      id: 2,
+      kit_id: 30,
+      condition: "sealed",
+      quantity: 1,
+      purchase_price_cents: 0,
+      purchase_price_recorded: false,
+      is_gift: true,
+      purchase_date: null,
+      value_cents: null,
+      storage_location: "",
+      notes: "",
+      sold_at: null,
+      sold_price_cents: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      kit_name: kit.name,
+      set_number: kit.set_number,
+      total_value_cents: 37000,
+      effective_value_cents: 37000,
+      effective_paid_cents: 39999,
+      paid_source: "gift",
+      value_source: "market",
+      value_fetched_at: null,
+      value_is_stale: false,
+      is_sold: false,
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/kits/30") return json(kit);
+      if (url === "/api/kits/30/copies") return json([copy]);
+      if (url === "/api/kits/30/prices") return json(history);
+      return json({ error: { code: "not_found", message: "no route" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    app = mount(KitDetail, { target, props: { id: 30 } });
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+
+    const text = (target.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("gift (retail price €399.99 each)");
+    expect(text).not.toContain("paid €399.99");
   });
 
   it("shows Unknown and 'not quoted' when a fetched snapshot lacks one condition", async () => {

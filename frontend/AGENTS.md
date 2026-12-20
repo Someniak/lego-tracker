@@ -112,6 +112,12 @@ form. Four rules there are deliberate, not accidents:
   lookup / price-scan market snapshot (fallback retail). Both `KitFormModal`
   (copy step) and `CopyFormModal` omit the field and submit `value_cents: null`;
   do not reintroduce a manual appraisal input.
+- **Gift copies use retail price as their cost basis.** Both copy forms offer a
+  **Received as a gift** checkbox (`is_gift`). It disables the Paid input and
+  clears `purchase_price_cents`; the backend then derives
+  `effective_paid_cents` from the set's retail price (`paid_source = "gift"`) so
+  gain is measured against retail instead of an artificial €0 baseline. Copy
+  rows label gifts `gift (retail price €…)`, never `paid €…`.
 - **Catalog facts are editable only when lookup recovers nothing.**
   In the add wizard's step 2, `KitFormModal` keeps name, theme, year, pieces,
   minifigs and retail `readonly` while lookup is available. `CatalogLookup`
