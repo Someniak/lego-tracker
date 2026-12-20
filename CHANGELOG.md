@@ -121,6 +121,12 @@ current work sits under **Unreleased**.
   official sold price guide in EUR for New and Used values and combines it with
   the other keyed price sources. The public BrickLink page is still never used
   for prices and remains an image-CDN fallback.
+- **Optional BrickEconomy API price source** — with `BRICKECONOMY_API_KEY`
+  set, the keyed BrickEconomy API (`GET /set/{number}?currency=EUR`, `x-apikey`
+  header) contributes current New/Used values and its EUR retail price as the
+  introduction price alongside the other keyed price providers. Non-EUR
+  responses are rejected, a rejected key or API error is reported as a refused
+  source, and without the key the provider is unconfigured.
 - **Optional Brickset API is back for catalog facts and launch RRP** —
   `BRICKSET_API_KEY` enables the keyed Brickset API (`getSets`) for set facts and
   RRP, preferred ahead of the Rebrickable API and the public Brickset page;

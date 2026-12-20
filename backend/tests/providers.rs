@@ -7,6 +7,7 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use lego_tracker::integrations::brickeconomy::BrickEconomyApi;
 use lego_tracker::integrations::bricklink::public::BrickLinkPublic;
 use lego_tracker::integrations::brickowl::BrickOwlApi;
 use lego_tracker::integrations::brickset::{BricksetApi, BricksetPublic};
@@ -296,6 +297,82 @@ fn keyed_providers_start_unconfigured_without_a_key() {
     let brickowl = BrickOwlApi::new("", "http://127.0.0.1:1");
     assert!(brickowl.requires_credentials());
     assert!(!brickowl.configured());
+
+    let brickeconomy = BrickEconomyApi::new("", "http://127.0.0.1:1");
+    assert!(brickeconomy.requires_credentials());
+    assert!(!brickeconomy.configured());
+}
+
+#[test]
+fn brickeconomy_api_prices_in_eur_and_sends_the_key() {
+    let fake = start_fake(vec![(
+        "/set/10305-1?currency=EUR",
+        200,
+        "application/json",
+        serde_json::json!({
+            "data": {
+                "set_number": "10305-1",
+                "name": "Lion Knights' Castle",
+                "currency": "EUR",
+                "current_value_new": "362.00",
+                "current_value_used": 387.0,
+                "retail_price_eu": "399.99"
+            }
+        })
+        .to_string()
+        .into_bytes(),
+    )]);
+    let api = BrickEconomyApi::new("test-key", &fake.base_url).with_gap(0);
+    let quote = api
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect("BrickEconomy price quote");
+
+    assert_eq!(quote.sealed_cents, Some(36_200));
+    assert_eq!(quote.opened_cents, Some(38_700));
+    assert_eq!(quote.intro_cents, Some(39_999));
+    assert_eq!(quote.sealed_values[0].source.as_str(), "brickeconomy-api");
+    assert_eq!(quote.sealed_values[0].label_text(), "BrickEconomy");
+
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, "/set/10305-1?currency=EUR");
+    assert_eq!(
+        seen[0].1.get("x-apikey").map(String::as_str),
+        Some("test-key")
+    );
+}
+
+#[test]
+fn brickeconomy_api_rejects_non_eur_quotes() {
+    let fake = start_fake(vec![(
+        "/set/10305-1?currency=EUR",
+        200,
+        "application/json",
+        serde_json::json!({
+            "data": {
+                "currency": "USD",
+                "current_value_new": "362.00"
+            }
+        })
+        .to_string()
+        .into_bytes(),
+    )]);
+    let api = BrickEconomyApi::new("test-key", &fake.base_url).with_gap(0);
+    let err = api
+        .fetch_quote("10305-1", "Lion Knights' Castle")
+        .expect_err("a USD quote must not be stored as EUR");
+    assert_eq!(err.code(), "price_unavailable");
+    assert!(err.message().contains("non-EUR"));
+}
+
+#[test]
+fn brickeconomy_api_maps_404_to_not_found() {
+    let fake = start_fake(Vec::new());
+    let api = BrickEconomyApi::new("test-key", &fake.base_url).with_gap(0);
+    let err = api
+        .fetch_quote("99999-1", "Missing")
+        .expect_err("a missing set is not a quote");
+    assert_eq!(err.code(), "price_not_found");
 }
 
 #[test]

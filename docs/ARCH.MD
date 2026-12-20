@@ -78,12 +78,15 @@ External sources live in `backend/src/integrations/` behind one `Provider` inter
 flags and methods (`supports_catalog`, `supports_prices`, `supports_images`,
 `canonical_image_key`, `image_urls`).
 Each provider has one folder: `brickset/`, `rebrickable/`, `brickowl/`,
-`bricklink/`. `public` holds keyless pages and image CDNs; `brickset/`
-(catalog facts, RRP/introduction price), `rebrickable/` (catalog facts) and
-`brickowl/` (current market prices) additionally expose optional `keyed` API
-clients when their keys are set. The BrickLink folder keeps image-CDN access in
-`public/` and adds the optional OAuth 1.0a price-guide client in `keyed/`; the
-public page is never read for prices. When `BRICKOWL_API_KEY` is present,
+`bricklink/`, `brickeconomy/`. `public` holds keyless pages and image CDNs;
+`brickset/` (catalog facts, RRP/introduction price), `rebrickable/` (catalog
+facts), `brickowl/` (current market prices) and `brickeconomy/` (current
+New/Used values and retail price in EUR) additionally expose optional `keyed`
+API clients when their keys are set. The BrickLink folder keeps image-CDN access
+in `public/` and adds the optional OAuth 1.0a price-guide client in `keyed/`;
+the public page is never read for prices. `brickeconomy/`'s public provider is a
+capability-less placeholder because its API requires a key. When
+`BRICKOWL_API_KEY` is present,
 `BrickOwlPublic` disables its price capability so the keyed API remains the only
 BrickOwl price source and the mean does not count BrickOwl twice. When
 `BRICKSET_API_KEY` is present, `BricksetPublic` disables its price capability so
@@ -109,7 +112,7 @@ without hard-coding provider names.
 | Capability | Keyed API provider | Public fallback / scraper |
 | --- | --- | --- |
 | Set facts | Brickset API (optional key), then Rebrickable API (optional key) | Public Brickset page, then Rebrickable CDN |
-| Prices | BrickOwl API (market values, optional key); Brickset API (RRP, optional key); BrickLink API (sold price guide, optional OAuth) | Brickset and BrickOwl public pages |
+| Prices | BrickOwl API (market values, optional key); Brickset API (RRP, optional key); BrickLink API (sold price guide, optional OAuth); BrickEconomy API (New/Used EUR values and retail price, optional key) | Brickset and BrickOwl public pages |
 | Set pictures | — | Keyless image CDNs, stored as bytes |
 
 Keys are optional: an unset key marks that provider unconfigured and the registry
@@ -266,13 +269,19 @@ fallback) and only contributes EUR-priced lots because the API does not convert
 currencies. BrickLink's public page is never asked for prices; with all four
 OAuth 1.0a credentials set, the keyed BrickLink API contributes EUR sold
 price-guide averages for New and Used sets and is otherwise unconfigured. Its
-public provider supplies only the image CDN.
+public provider supplies only the image CDN. With `BRICKECONOMY_API_KEY` set,
+the optional keyed BrickEconomy API requests `/set/{set}?currency=EUR` with an
+`x-apikey` header and contributes `current_value_new` / `current_value_used` and
+`retail_price_eu` as the introduction price; non-EUR responses are rejected and
+its public provider is a capability-less placeholder unless a keyless fallback
+is added.
 
 | Priority | Source | Sealed | Opened | RRP |
 | --- | --- | --- | --- | --- |
 | Keyed | BrickOwl API (when keyed) | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | no |
 | Keyed | Brickset API (when keyed) | — | — | `LEGOCom` RRP |
 | Keyed | BrickLink API (when OAuth credentials set) | sold guide New avg | sold guide Used avg | — |
+| Keyed | BrickEconomy API (when keyed) | `current_value_new` | `current_value_used` | `retail_price_eu` |
 | Public fallback | Brickset public (keyless/no API key) | `Current value → New` | `Current value → Used` | yes |
 | Public fallback (no key) | BrickOwl public | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | no |
 
