@@ -37,9 +37,13 @@ impl BricksetPublic {
     }
 
     pub fn from_env() -> Self {
-        let api_configured = std::env::var("BRICKSET_API_KEY")
-            .map(|value| !value.trim().is_empty())
-            .unwrap_or(false);
+        let api_configured = ["BRICKSET_API_KEY", "BRICKSET_API_KEYS"]
+            .iter()
+            .any(|var| {
+                std::env::var(var)
+                    .map(|value| value.split(',').any(|key| !key.trim().is_empty()))
+                    .unwrap_or(false)
+            });
         let public_prices = std::env::var("BRICKSET_PUBLIC_PRICES")
             .map(|value| {
                 matches!(

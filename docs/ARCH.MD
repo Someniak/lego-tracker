@@ -84,7 +84,9 @@ Each provider has one folder: `brickset/`, `rebrickable/`, `brickowl/`,
 `bricklink/`. `public` holds keyless pages and image CDNs; `brickset/`
 (catalog facts, RRP/introduction price), `rebrickable/` (catalog facts) and
 `brickowl/` (current market prices) additionally expose optional `keyed` API
-clients when their keys are set. The BrickLink folder keeps image-CDN access in
+clients when their keys are set. The Brickset client pools comma-separated keys
+from `BRICKSET_API_KEY` and `BRICKSET_API_KEYS`, rotates requests across them,
+and cools down a key that hits its API limit for 60 minutes. The BrickLink folder keeps image-CDN access in
 `public/` and adds the optional OAuth 1.0a price-guide client in `keyed/`; the
 public page is never read for prices. When `BRICKOWL_API_KEY` is present,
 `BrickOwlPublic` disables its price capability so the keyed API remains the only

@@ -13,8 +13,9 @@ itself.
 Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
 
 Set details, prices and pictures work **with no account or API key** — enter
-`10305` and the form fills itself. Optional `BRICKSET_API_KEY` and
-`REBRICKABLE_API_KEY` make catalog lookups use those official APIs (Brickset
+`10305` and the form fills itself. Optional `BRICKSET_API_KEY` /
+`BRICKSET_API_KEYS` (comma-separated key pool) and `REBRICKABLE_API_KEY` make
+catalog lookups use those official APIs (Brickset
 first, then Rebrickable), with the public Brickset page still available as
 fallback; an optional `BRICKOWL_API_KEY` makes BrickOwl prices use its official
 API. Optional BrickLink API OAuth credentials add its official price guide for
@@ -200,8 +201,8 @@ newer one replaces it.
 Each set's own page (`/kit/:id`) shows its **3-day median** sealed and opened
 market prices (one latest-known close per day inside the window), each
 condition's source(s), the retained price history newest first with every
-source's own figure on its own line, and an **Update price** action for that
-set.
+source's own figure on its own line, and an **Actions** menu with **Refresh
+prices** and **Refresh set details** for that set.
 
 The market figures are a **snapshot**, not a live quote. `docs/OPS.MD` covers
 where they come from, what each source can and cannot supply, and the failure

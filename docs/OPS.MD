@@ -82,7 +82,8 @@ file the keyless public fallbacks are used. Production uses `prd.env` instead.
 | `SESSION_TTL_SECS` | `2592000` (30 days) | |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
 | `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and price-row introduction (replaces the public price fallback when set unless `BRICKSET_PUBLIC_PRICES=true`) |
-| `BRICKSET_PUBLIC_PRICES` | `false` when a Brickset API key is set, otherwise enabled | Re-enable the public Brickset price fallback for conditions missing from keyed sources |
+| `BRICKSET_API_KEYS` | unset | Optional comma-separated additional Brickset API keys, combined with `BRICKSET_API_KEY` into one round-robin pool; a key that hits its API limit is skipped for 60 minutes |
+| `BRICKSET_PUBLIC_PRICES` | `false` when Brickset API keys are set, otherwise enabled | Re-enable the public Brickset price fallback for conditions missing from keyed sources |
 | `BRICKSET_PUBLIC_GAP_MS` | `3000` | Minimum spacing between public Brickset requests; public page can still answer 429 |
 | `BRICKSET_API_BASE_URL` | `https://brickset.com/api/v3.asmx` | Dev-only override for a fixture or mock |
 | `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for set-fact lookup (fallback after Brickset API) |
@@ -123,11 +124,15 @@ curl -s http://localhost:5001/api/catalog/status
 The catalog uses one provider interface (`backend/src/integrations/`). Provider
 folders are discovered at build time (`build.rs`) and identify themselves by
 their own id and label, so swapping an integration needs no central provider
-list or enum edit. Set facts try the Brickset API when `BRICKSET_API_KEY` is
+list or enum edit. Set facts try the Brickset API when `BRICKSET_API_KEY` / `BRICKSET_API_KEYS` is
 set, then the Rebrickable API when `REBRICKABLE_API_KEY` is set, then the public
 Brickset set page (`brickset.com/sets/10305-1`, parsed as a `<dl>` of
 `<dt>`/`<dd>` pairs rather than as prose). Keys are optional; a missing or
-failing API provider falls through rather than blocking the form.
+failing API provider falls through rather than blocking the form. Multiple
+Brickset keys form one round-robin pool: requests rotate across keys, and a key
+answering `API limit exceeded` / HTTP 429 is parked for 60 minutes while the
+next key answers; when every key is cooled down the provider reports
+`catalog_rate_limited` until one is eligible again.
 
 If the first catalog provider has facts but no retail price (for example the
 Brickset API hit its quota and Rebrickable answered without an RRP), the
@@ -138,7 +143,9 @@ adding the public page's market figures to the mean. `POST
 /api/catalog/refresh-existing` walks every live kit, reusing cached catalog pages
 unless a cached page lacks an RRP the kit still needs, and updates set facts and
 missing retail prices while preserving recorded retail prices and notes; it
-returns `{"total","updated","unchanged","failed[]"}`.
+returns `{"total","updated","unchanged","failed[]"}`. `POST
+/api/kits/{id}/refresh-details` is the single-kit equivalent, always re-reading
+the catalog for that owned kit and returning `{"changed","kit"}`.
 
 Public scrapers are paced (750 ms between calls; the keyed API uses 100 ms) so
 bulk imports do not burst the sites. A rate-limited image is not cached as

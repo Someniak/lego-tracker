@@ -127,6 +127,124 @@ fn brickset_json() -> Vec<u8> {
     .into_bytes()
 }
 
+/// Fake Brickset API responding with `API limit exceeded` for keys listed in
+/// `limited_keys`, and `success_body` for any other key.
+fn start_brickset_key_fake(limited_keys: Vec<&'static str>, success_body: Vec<u8>) -> Fake {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let r = requests.clone();
+    let s = seen.clone();
+    let handle = std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).is_err() {
+                continue;
+            }
+            if request_line.contains("GET /__shutdown__") {
+                break;
+            }
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            r.fetch_add(1, Ordering::SeqCst);
+            let path = request_line
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or("/")
+                .to_string();
+            s.lock().unwrap().push((path.clone(), HashMap::new()));
+            let api_key = path
+                .split("apiKey=")
+                .nth(1)
+                .and_then(|rest| rest.split('&').next())
+                .unwrap_or("");
+            let (status, ctype, body) = if limited_keys.contains(&api_key) {
+                (
+                    200,
+                    "application/json",
+                    b"{\"status\":\"error\",\"message\":\"API limit exceeded\"}".to_vec(),
+                )
+            } else {
+                (200, "application/json", success_body.clone())
+            };
+            let header = format!(
+                "HTTP/1.1 {status} OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(&body);
+            let _ = stream.flush();
+        }
+    });
+    Fake {
+        base_url: format!("http://127.0.0.1:{port}"),
+        requests,
+        seen,
+        handle: Some(handle),
+    }
+}
+
+fn api_key_of(path: &str) -> String {
+    path.split("apiKey=")
+        .nth(1)
+        .and_then(|rest| rest.split('&').next())
+        .unwrap_or("")
+        .to_string()
+}
+
+#[test]
+fn brickset_key_pool_rotates_after_a_quota_error() {
+    let fake = start_brickset_key_fake(vec!["key1"], brickset_json());
+    let api = BricksetApi::with_keys(
+        vec!["key1".to_string(), "key2".to_string(), "key1".to_string()],
+        format!("{}/api/v3.asmx", fake.base_url),
+    )
+    .with_gap(0);
+
+    let page = api.fetch_set("10305").expect("second key answers");
+    assert_eq!(page.name, "Lion Knights' Castle");
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 2);
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(api_key_of(&seen[0].0), "key1");
+    assert_eq!(api_key_of(&seen[1].0), "key2");
+    drop(seen);
+
+    // The exhausted key is skipped on the next lookup.
+    api.fetch_set("10305").expect("second lookup");
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 3);
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(api_key_of(&seen[2].0), "key2");
+}
+
+#[test]
+fn brickset_key_pool_reports_rate_limit_when_every_key_is_exhausted() {
+    let fake = start_brickset_key_fake(vec!["key1", "key2"], brickset_json());
+    let api = BricksetApi::with_keys(
+        vec!["key1".to_string(), "key2".to_string()],
+        format!("{}/api/v3.asmx", fake.base_url),
+    )
+    .with_gap(0);
+
+    let err = api.fetch_set("10305").expect_err("all keys are limited");
+    assert_eq!(err.code(), "catalog_rate_limited");
+    assert_eq!(fake.requests.load(Ordering::SeqCst), 2);
+
+    let err = api.fetch_set("10305").expect_err("pool still cooling");
+    assert_eq!(err.code(), "catalog_rate_limited");
+    assert_eq!(
+        fake.requests.load(Ordering::SeqCst),
+        2,
+        "cooling keys must not keep spending requests"
+    );
+}
+
 #[test]
 fn brickset_api_maps_json_to_the_normalised_set_page() {
     let fake = start_fake(vec![(

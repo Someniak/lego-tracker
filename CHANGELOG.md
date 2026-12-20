@@ -95,6 +95,17 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Brickset API key pool** — `BRICKSET_API_KEYS` accepts a comma-separated list
+  of additional Brickset API keys combined with `BRICKSET_API_KEY`. Requests
+  rotate round-robin through the pool; a key that returns `API limit exceeded`
+  or HTTP 429 is skipped for 60 minutes while the next key answers, and when all
+  keys are cooling the catalog reports `catalog_rate_limited`. The public
+  Brickset price capability is disabled whenever any key is configured.
+- **Kit page actions menu** — the kit detail header now has an **Actions** menu
+  with **Refresh prices** and **Refresh set details**; the standalone Update
+  price button is removed from the Market prices header. Refresh set details
+  calls `POST /api/kits/{id}/refresh-details` to re-read the catalog and fill
+  missing facts/retail price while preserving recorded prices and notes.
 - **Missing retail prices fall back to public Brickset** — catalog lookups fill
   a missing RRP from the Brickset public page when the keyed API fails or returns
   no `LEGOCom` price, and price rescans fetch that standalone RRP for kits with
