@@ -270,13 +270,13 @@
   {#snippet historyRows(points: PriceHistoryPoint[])}
     <ul class="divide-y divide-plate">
       {#each points as point, index (point.fetched_at + ":" + index)}
-        <li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5 first:pt-0 last:pb-0">
-          <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs">
-            <span class="font-semibold text-night">{shortDateTime(point.fetched_at)}</span>
-            <span class="text-steel">{historySourceLine(point)}</span>
-            {#if point.is_stale}<span class="text-[0.7rem] font-semibold text-brick">stale</span>{/if}
-          </div>
-          <div class="flex shrink-0 items-baseline gap-3 text-xs">
+        <li class="py-2 first:pt-0 last:pb-0">
+          <p class="text-xs font-semibold text-night">
+            {shortDateTime(point.fetched_at)}
+            {#if point.is_stale}<span class="ml-1.5 text-[0.7rem] font-semibold text-brick">stale</span>{/if}
+          </p>
+          <p class="mt-0.5 text-[0.7rem] text-steel">{historySourceLine(point)}</p>
+          <div class="mt-0.5 flex flex-col gap-0.5 text-xs">
             <span class="text-steel">
               New
               {#if point.unopened_cents !== null}

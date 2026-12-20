@@ -94,6 +94,9 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Price history rows are stacked** — each snapshot now puts its date/time,
+  source(s), New value and Used value on separate lines instead of squeezing
+  date, sources and both prices onto one row.
 - **Opt-in public Brickset price fallback** — `BRICKSET_PUBLIC_PRICES=true`
   re-enables the public Brickset page for missing New/Used conditions even when
   `BRICKSET_API_KEY` is set. It is only asked when keyed providers leave a
