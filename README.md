@@ -18,8 +18,7 @@ Set details, prices and pictures work **with no account or API key** — enter
 first, then Rebrickable), with the public Brickset page still available as
 fallback; an optional `BRICKOWL_API_KEY` makes BrickOwl prices use its official
 API. Optional BrickLink API OAuth credentials add its official price guide for
-New/Used values, and an optional `BRICKECONOMY_API_KEY` adds BrickEconomy's
-current EUR New/Used values and retail price. See
+New/Used values. See
 [set details from the catalog](#set-details-from-the-catalog) and
 [current prices](#current-prices).
 
@@ -173,10 +172,8 @@ values. BrickOwl's public page answers `curl` but 403s a plain HTTP client — a
 WAF bot wall; `BRICKOWL_API_KEY` uses its official API for current market
 prices. With all four BrickLink API OAuth credentials set, the official
 BrickLink sold price guide adds New/Used EUR averages too; its public page is
-never scraped for prices. With `BRICKECONOMY_API_KEY` set, the keyed BrickEconomy
-API adds its current New/Used EUR values and retail price alongside the other
-keyed price sources; non-EUR responses are rejected. Any refusal is reported
-rather than hidden, so a one-source mean cannot be mistaken for a two-source one.
+never scraped for prices. Any refusal is reported rather than hidden, so a
+one-source mean cannot be mistaken for a two-source one.
 
 **Opening the Dashboard costs nothing.** The tiles are computed on the server
 with the rest of the collection totals, and the section only reads the price

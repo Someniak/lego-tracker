@@ -98,8 +98,6 @@ file the keyless public fallbacks are used. Production uses `prd.env` instead.
 | `BRICKLINK_TOKEN_VALUE` | unset | Optional BrickLink API OAuth token value |
 | `BRICKLINK_TOKEN_SECRET` | unset | Optional BrickLink API OAuth token secret |
 | `BRICKLINK_API_BASE_URL` | `https://api.bricklink.com/api/store/v1` | Dev-only override for a fixture or mock |
-| `BRICKECONOMY_API_KEY` | unset | Optional keyed BrickEconomy API for current New/Used EUR values and retail price (`x-apikey` header) |
-| `BRICKECONOMY_API_BASE_URL` | `https://www.brickeconomy.com/api/v1` | Dev-only override for a fixture or mock |
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
 | `RUST_LOG` | `info` | |
 
@@ -289,7 +287,6 @@ official BrickLink API adds its EUR sold price-guide averages for New/Used.
 | Keyed | BrickOwl API (when keyed) | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
 | Keyed | Brickset API (when keyed) | — | — | `LEGOCom` RRP |
 | Keyed | BrickLink API (when OAuth credentials set) | sold guide New avg | sold guide Used avg | — |
-| Keyed | BrickEconomy API (when keyed) | `current_value_new` | `current_value_used` | `retail_price_eu` |
 | Public fallback | Brickset | `Current value` → `New` | `Current value` → `Used` | `RRP`, else the retail price on your kit |
 | Public fallback (no key) | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
 
@@ -317,14 +314,6 @@ official BrickLink API provider supplies New and Used price-guide averages in
 EUR (`/items/SET/{set}/price`, sold guide) and is asked alongside the other
 keyed price providers. Without those credentials it is unconfigured and no
 BrickLink public page is queried for prices.
-
-With `BRICKECONOMY_API_KEY` set, the optional keyed BrickEconomy API requests
-`/set/{set}?currency=EUR` with an `x-apikey` header and contributes current
-New/Used values (`current_value_new` / `current_value_used`) plus its EUR retail
-price (`retail_price_eu`) as the introduction price alongside the other keyed
-providers. Non-EUR responses are rejected, a rejected key or API error is
-reported as a refused source, and without the key the provider is unconfigured;
-no BrickEconomy public page is scraped for prices.
 
 Brickset's public page can answer `429`. That provider then enters a 15-minute
 cooldown: later catalog/price lookups fail fast as `catalog_rate_limited` /
