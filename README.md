@@ -1,7 +1,14 @@
 # LEGO Tracker
 
+[![CI](https://github.com/Someniak/lego-tracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Someniak/lego-tracker/actions/workflows/ci.yml)
+[![Diagrams](https://github.com/Someniak/lego-tracker/actions/workflows/diagrams.yml/badge.svg?branch=main)](https://github.com/Someniak/lego-tracker/actions/workflows/diagrams.yml)
+[![Release image](https://github.com/Someniak/lego-tracker/actions/workflows/release.yml/badge.svg)](https://github.com/Someniak/lego-tracker/actions/workflows/release.yml)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](CHANGELOG.md)
+
 Track the LEGO kits you own, your pieces and what the collection is worth.
 Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
+
+![LEGO Tracker dashboard showing collection worth, current prices and breakdowns](docs/screenshots/dashboard.png)
 
 ## The short version
 
@@ -10,6 +17,37 @@ Rust (Axum + SQLite) backend, Svelte 5 SPA, shipped as a single container.
 - **Cached locally forever** — catalog pages, price history and image bytes live in SQLite, so a looked-up set works offline and never re-asks a CDN for its picture.
 - **Single-account and same-origin** — one collector, session cookies, no CORS, and write-only provider settings.
 - **Docker everywhere** — hot-reload dev stack, or a Caddy TLS production stack pulled from GHCR.
+
+## Run with Docker
+
+The published image runs directly with a single command:
+
+```bash
+docker run -d --name lego-tracker \
+  -p 8000:8000 \
+  -e DATABASE_URL=sqlite:///data/lego.db \
+  -e COOKIE_SECURE=false \
+  -e BOOTSTRAP_EMAIL=you@example.com \
+  -e BOOTSTRAP_PASSWORD='replace-with-a-long-random-password' \
+  -v lego-tracker-data:/data \
+  ghcr.io/someniak/lego-tracker:latest
+```
+
+Open <http://localhost:8000>. `COOKIE_SECURE=false` is for local HTTP only; for
+a public host use the Caddy TLS stack in [Run in production](#run-in-production).
+
+To build the image locally instead:
+
+```bash
+docker build -f docker/Dockerfile --target runtime -t lego-tracker:local .
+docker run -d --name lego-tracker -p 8000:8000 \
+  -e DATABASE_URL=sqlite:///data/lego.db \
+  -e COOKIE_SECURE=false \
+  -e BOOTSTRAP_EMAIL=you@example.com \
+  -e BOOTSTRAP_PASSWORD='replace-with-a-long-random-password' \
+  -v lego-tracker-data:/data \
+  lego-tracker:local
+```
 
 ## Run in dev
 
