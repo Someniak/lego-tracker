@@ -1,0 +1,26 @@
+flowchart LR
+    Collector([Collector])
+
+    subgraph Owned["Lego Tracker (self-hosted)"]
+        System["Lego Tracker<br/>Rust API + Svelte SPA"]
+    end
+
+    subgraph External["External / third-party (public internet)"]
+        Brickset["Brickset API and public page<br/>(Brickset)"]
+        Rebrickable["Rebrickable API and CDN<br/>(Rebrickable)"]
+        BrickOwl["BrickOwl API and public page<br/>(BrickOwl)"]
+        BrickLink["BrickLink API and image CDN<br/>(BrickLink)"]
+    end
+
+    Collector -->|"HTTPS (public)"| System
+    System -->|"HTTPS outbound, optional key"| Brickset
+    System -->|"HTTPS outbound, optional key"| Rebrickable
+    System -->|"HTTPS outbound, optional key"| BrickOwl
+    System -->|"HTTPS outbound, optional OAuth"| BrickLink
+
+    classDef actor fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef saas fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class Collector actor
+    class System internal
+    class Brickset,Rebrickable,BrickOwl,BrickLink saas

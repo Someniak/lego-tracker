@@ -1,0 +1,31 @@
+flowchart LR
+    Dev([Developer])
+
+    subgraph GH["GitHub"]
+        Repo["Repository<br/>main + feature branches"]
+        CI["CI workflow<br/>lint · test · audit · build"]
+        Release["Release workflow<br/>v* tags / workflow_dispatch"]
+        Strix["Strix workflow<br/>weekly + manual"]
+        Renovate["Renovate App<br/>dependency PRs"]
+        CodeScan["GitHub Code Scanning"]
+        GHCR["Container registry (GHCR)"]
+    end
+
+    Deploy["Deploy host<br/>make prod-up"]
+
+    Dev -->|"push / PR"| Repo
+    Repo --> CI
+    Repo -->|"v* tag"| Release
+    Repo -->|"schedule / manual"| Strix
+    Renovate -->|"PRs"| Repo
+    Release -->|"build docker/Dockerfile runtime"| GHCR
+    GHCR -->|"pull image"| Deploy
+    Strix -->|"filtered SARIF"| CodeScan
+
+    classDef actor fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef saas fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class Dev actor
+    class Repo,CI,Release,Strix,CodeScan internal
+    class Renovate,GHCR saas
+    class Deploy internal

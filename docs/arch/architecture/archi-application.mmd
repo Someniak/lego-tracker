@@ -1,0 +1,38 @@
+flowchart LR
+    subgraph Client["Client — browser"]
+        UI["Svelte 5 SPA"]
+        APIClient["API client (fetch /api)"]
+    end
+
+    subgraph App["Internal — lego-tracker container"]
+        Edge["Security middleware<br/>CSP · SameOrigin"]
+        AuthN["Authentication<br/>CurrentUser extractor"]
+        AuthZ["Authorization<br/>owner_id scoping"]
+        API["HTTP handlers<br/>api/"]
+        Services["Domain services<br/>kits · copies · catalog · pricing · settings"]
+        Repos["Repositories<br/>SQL only"]
+        Providers["Provider registry<br/>integrations/"]
+        Images["Image cache<br/>5 MiB cap"]
+    end
+
+    subgraph Data["Owned infrastructure"]
+        DB[(SQLite WAL<br/>/data/lego.db)]
+    end
+
+    subgraph External["External / third-party (outbound HTTPS)"]
+        ProvidersExt["Catalog and price APIs<br/>public pages"]
+        CDNs["Image CDNs"]
+    end
+
+    UI --> APIClient -->|"HTTPS same-origin"| Edge
+    Edge --> AuthN --> AuthZ --> API --> Services --> Repos --> DB
+    Services --> Providers -->|"HTTPS outbound"| ProvidersExt
+    Services --> Images -->|"HTTPS outbound"| CDNs
+    Images --> DB
+
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    classDef saas fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class UI,APIClient,Edge,AuthN,AuthZ,API,Services,Repos,Providers,Images internal
+    class DB infra
+    class ProvidersExt,CDNs saas

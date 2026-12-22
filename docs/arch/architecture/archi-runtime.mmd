@@ -1,0 +1,27 @@
+flowchart TB
+    subgraph Web["web container — single replica"]
+        Entry["lego-tracker binary"]
+        subgraph Runtime["Tokio runtime (one process)"]
+            HTTP["Axum HTTP server<br/>:8000"]
+            Blocking["spawn_blocking pool<br/>Argon2 · ureq · xlsx"]
+            Purge["Session purge task<br/>every 6 h, started once"]
+            Rescan["Price rescan tasks<br/>one per owner (RescanGuard)"]
+            State["In-memory state<br/>LoginLimiter · KeyedLocks · Registry · Sources"]
+        end
+    end
+
+    DB[(SQLite WAL<br/>/data/lego.db)]
+
+    Entry --> HTTP
+    Entry --> Purge
+    HTTP --> Blocking
+    HTTP --> State
+    HTTP --> Rescan
+    HTTP --> DB
+    Purge --> DB
+    Rescan --> DB
+
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    class Entry,HTTP,Blocking,Purge,Rescan,State internal
+    class DB infra

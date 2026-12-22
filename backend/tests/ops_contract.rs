@@ -124,6 +124,7 @@ fn workflow_actions_are_pinned_to_full_commit_shas() {
     for (workflow, expected) in [
         (".github/workflows/ci.yml", 4),
         (".github/workflows/release.yml", 5),
+        (".github/workflows/diagrams.yml", 1),
     ] {
         let text = read_repo_file(workflow);
         let uses_lines = assert_actions_pinned(workflow, &text);
@@ -222,6 +223,71 @@ fn make_lint_checks_formatting_and_clippy_and_gates_use_the_lockfile() {
         build.contains("build --release --locked"),
         "make build must use --locked like the Dockerfile and CI: {build}"
     );
+}
+
+#[test]
+fn architecture_diagrams_have_sources_and_rendered_exports() {
+    let arch = read_repo_file("docs/ARCH.MD");
+    let makefile = read_repo_file("Makefile");
+    let script = read_repo_file("scripts/render-diagrams.sh");
+
+    for needle in [
+        "## Architecture views",
+        "### System context",
+        "### Application architecture",
+        "### Runtime architecture",
+        "### Deployment architecture",
+        "### Delivery and CI/CD",
+        "### Observability",
+        "### Operations and backup",
+        "### Data model",
+        "### Key runtime flows",
+        "```mermaid",
+    ] {
+        assert!(
+            arch.contains(needle),
+            "docs/ARCH.MD should contain {needle:?}"
+        );
+    }
+    assert!(makefile.contains("diagrams:"));
+    assert!(makefile.contains("diagrams-check:"));
+    assert!(script.contains("minlag/mermaid-cli"));
+    assert!(script.contains("--check"));
+
+    for source in [
+        "archi-system-context",
+        "archi-application",
+        "archi-runtime",
+        "archi-deployment",
+        "archi-delivery",
+        "archi-observability",
+        "archi-operations",
+        "archi-data-model",
+    ] {
+        assert!(
+            repo_path(&format!("docs/arch/architecture/{source}.mmd")).is_file(),
+            "missing Mermaid source {source}.mmd"
+        );
+        assert!(
+            repo_path(&format!("docs/arch/exports/{source}.svg")).is_file(),
+            "missing rendered SVG {source}.svg"
+        );
+    }
+    for flow in [
+        "flows-overview",
+        "flows-auth-session",
+        "flows-catalog-lookup",
+        "flows-price-rescan",
+    ] {
+        assert!(
+            repo_path(&format!("docs/arch/flows/{flow}.mmd")).is_file(),
+            "missing Mermaid source {flow}.mmd"
+        );
+        assert!(
+            repo_path(&format!("docs/arch/exports/{flow}.svg")).is_file(),
+            "missing rendered SVG {flow}.svg"
+        );
+    }
 }
 
 #[test]

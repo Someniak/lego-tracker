@@ -1,0 +1,35 @@
+sequenceDiagram
+    box rgb(254,252,232) Users
+        actor Collector
+    end
+    box rgb(239,246,255) Internal — lego-tracker container
+        participant UI as Svelte SPA
+        participant API as Catalog API
+        participant Catalog as Catalog Service
+        participant Cache as Catalog Cache
+        participant Images as Image Cache
+        participant DB as SQLite
+    end
+    box rgb(254,242,242) External / third-party
+        participant Providers as Catalog providers
+        participant CDN as Image CDN
+    end
+
+    Collector->>UI: Enter set number 10305
+    UI->>API: GET /api/catalog/set/10305
+    API->>Catalog: lookup(10305)
+    Catalog->>Cache: read catalog:10305-1
+    alt cache hit
+        Cache-->>Catalog: SetPage + fetched_at
+    else cache miss
+        Catalog->>Providers: keyed API first, public page fallback
+        Providers-->>Catalog: SetPage JSON or HTML
+        Catalog->>Cache: store permanently
+    end
+    Catalog->>Images: get set image
+    Images->>CDN: fetch raster image (max 5 MiB)
+    CDN-->>Images: image bytes
+    Images->>DB: store bytes or cached miss
+    Catalog-->>API: ImportedKit
+    API-->>UI: facts + market snapshot + image URL
+    UI-->>Collector: Prefill kit form

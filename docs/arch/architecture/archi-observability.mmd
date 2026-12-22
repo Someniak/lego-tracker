@@ -1,0 +1,23 @@
+flowchart LR
+    App["Lego Tracker (web)"]
+    Logs["Container stdout/stderr<br/>json-file 10MB × 3"]
+    Health["Docker healthcheck<br/>/api/healthz"]
+    Probe["External uptime probe<br/>(inferred)"]
+    Agg["Log aggregation<br/>(inferred)"]
+    Alert["Alerting<br/>(inferred)"]
+    Strix["Strix workflow"]
+    Scan["GitHub Code Scanning"]
+
+    App -->|"tracing logs"| Logs
+    App -->|"GET /api/healthz"| Health
+    Health --> Probe
+    Logs -.-> Agg -.-> Alert
+    Probe -.-> Alert
+    Strix -->|"filtered SARIF"| Scan
+
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    classDef inferred fill:#fefce8,stroke:#ca8a04,color:#713f12
+    class App,Strix,Scan internal
+    class Logs,Health infra
+    class Probe,Agg,Alert inferred

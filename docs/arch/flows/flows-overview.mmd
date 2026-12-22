@@ -1,0 +1,24 @@
+flowchart LR
+    Collector([Collector])
+
+    subgraph Access["Account access"]
+        Login["Login and session"]
+        Password["Change password"]
+    end
+
+    subgraph CatalogPricing["Catalog and prices"]
+        Catalog["Catalog lookup"]
+        Rescan["Price rescan"]
+    end
+
+    Collector --> Login
+    Collector --> Catalog
+    Collector --> Rescan
+    Login --> Password
+    Login --> Catalog
+    Rescan --> Catalog
+
+    classDef actor fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    class Collector actor
+    class Login,Password,Catalog,Rescan internal

@@ -1,0 +1,33 @@
+sequenceDiagram
+    box rgb(254,252,232) Users
+        actor Collector
+    end
+    box rgb(239,246,255) Internal — lego-tracker container
+        participant UI as Svelte SPA
+        participant API as Auth API
+        participant Limiter as LoginLimiter
+        participant KDF as spawn_blocking pool
+        participant DB as SQLite
+    end
+
+    Collector->>UI: Enter email and password
+    UI->>API: POST /api/auth/login
+    API->>Limiter: begin(email)
+    Limiter-->>API: reserved slot or 429
+    API->>KDF: verify Argon2id off runtime
+    KDF->>DB: read user password hash
+    DB-->>KDF: hash
+    alt credentials valid
+        API->>Limiter: succeeded()
+        API->>DB: insert session with sha256(token)
+        API-->>UI: 200 + HttpOnly SameSite=Lax cookie
+        UI-->>Collector: Collection screen
+    else invalid
+        API->>Limiter: failed()
+        API-->>UI: 401 not_authenticated
+    end
+
+    Collector->>UI: Open collection
+    UI->>API: GET /api/kits with session cookie
+    API->>DB: lookup sha256(cookie), expires_at > now
+    API-->>UI: owner-scoped JSON

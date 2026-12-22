@@ -1,0 +1,68 @@
+erDiagram
+    USERS ||--o{ SESSIONS : owns
+    USERS ||--o{ KITS : owns
+    KITS ||--o{ COPIES : contains
+    USERS ||--o{ COPIES : owns
+
+    USERS {
+      int id PK
+      string email
+      string name
+      string password_hash
+    }
+    SESSIONS {
+      string token_hash PK
+      int user_id FK
+      int expires_at
+    }
+    KITS {
+      int id PK
+      int owner_id FK
+      string set_number
+      string name
+      int piece_count
+      int retail_price_cents
+      int market_new_cents
+      int market_used_cents
+      int is_deleted
+    }
+    COPIES {
+      int id PK
+      int kit_id FK
+      int owner_id FK
+      string condition
+      int quantity
+      int purchase_price_cents
+      int value_cents
+      string sold_at
+      int is_deleted
+    }
+    APP_SETTINGS {
+      string key PK
+      string value
+      string updated_at
+    }
+    CATALOG_CACHE {
+      string cache_key PK
+      string payload
+      string fetched_at
+    }
+    PRICE_CACHE {
+      string set_number PK
+      string payload
+      string fetched_at
+    }
+    PRICE_HISTORY {
+      int id PK
+      string set_number
+      string payload
+      string fetched_at
+    }
+    IMAGES {
+      string image_key PK
+      string kind
+      string content_type
+      blob bytes
+      int byte_size
+      int missing
+    }
