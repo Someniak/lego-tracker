@@ -296,7 +296,7 @@ fn write_copy_row(
                 .write_number_with_format(row, 4, money(cents), num)
                 .map_err(xlsx_err)?;
             sheet
-                .write_number_with_format(row, 5, money(cents * c.copy.quantity), num)
+                .write_number_with_format(row, 5, money(cents.saturating_mul(c.copy.quantity)), num)
                 .map_err(xlsx_err)?;
         }
         None => {

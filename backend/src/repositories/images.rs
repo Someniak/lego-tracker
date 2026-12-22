@@ -68,7 +68,8 @@ pub async fn save_missing_image(
 
 pub async fn stats(pool: &SqlitePool) -> ApiResult<(i64, i64)> {
     let row: (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*), COALESCE(SUM(byte_size), 0) FROM images WHERE missing = 0",
+        "SELECT COUNT(*), CAST(ROUND(COALESCE(TOTAL(byte_size), 0)) AS INTEGER)
+           FROM images WHERE missing = 0",
     )
     .fetch_one(pool)
     .await?;

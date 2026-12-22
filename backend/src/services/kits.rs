@@ -9,6 +9,7 @@ use sqlx::SqlitePool;
 use crate::error::{ApiResult, ServiceError};
 use crate::models::{KitId, KitIn, KitOut, OwnerId};
 use crate::repositories::kits as repo;
+use crate::services::limits::{MAX_MINIFIG_COUNT, MAX_MONEY_CENTS, MAX_PIECE_COUNT};
 use crate::services::market;
 
 fn with_market_status(mut kit: KitOut) -> KitOut {
@@ -68,6 +69,24 @@ fn validate_kit(input: &KitIn) -> ApiResult<()> {
         return Err(ServiceError::bad_request(
             "invalid_numbers",
             "Counts and prices cannot be negative.",
+        ));
+    }
+    if input.piece_count > MAX_PIECE_COUNT {
+        return Err(ServiceError::bad_request(
+            "invalid_numbers",
+            format!("Piece count cannot exceed {MAX_PIECE_COUNT}."),
+        ));
+    }
+    if input.minifig_count > MAX_MINIFIG_COUNT {
+        return Err(ServiceError::bad_request(
+            "invalid_numbers",
+            format!("Minifig count cannot exceed {MAX_MINIFIG_COUNT}."),
+        ));
+    }
+    if input.retail_price_cents > MAX_MONEY_CENTS {
+        return Err(ServiceError::bad_request(
+            "invalid_numbers",
+            "Retail price is above the allowed maximum.",
         ));
     }
     if let Some(year) = input.release_year {

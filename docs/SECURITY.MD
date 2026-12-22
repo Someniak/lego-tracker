@@ -3,7 +3,8 @@
 ## Sessions
 
 - Passwords are hashed with **Argon2id** (default parameters) and a per-password
-  random salt. Verification is constant-time.
+  random salt. Verification is constant-time. Passwords must be 8–128 Unicode
+  characters (both bounds count characters, not bytes).
 - The session cookie carries a 256-bit random token. The database stores only
   `sha256(token)`, so a database read — a backup, a stray log, a support dump —
   cannot be replayed as a live session.
@@ -32,6 +33,25 @@ through a warning or disabling verification. Do not expose the container's port
 Caddy data volume holds certificate/CA private keys and must be protected like
 `prd.env`.
 
+## HTTP headers and request guards
+
+Every response — SPA documents, static assets, API JSON, errors and cached
+images — carries a Content-Security-Policy (`default-src 'self'`,
+`script-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`,
+`base-uri 'self'`, `form-action 'self'`), `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin` and
+`X-Frame-Options: DENY`. HSTS is emitted by the TLS reverse proxy in production
+(see `docs/OPS.MD`).
+
+Routes whose GET can spend an outbound request or write permanent cache rows
+(`/api/catalog/set/{number}`, `/api/catalog/set/{number}/refresh`, the legacy
+`?refresh=true` GET and `/api/catalog/image/{kind}/{key}`) are guarded by a
+same-origin check: cross-site `Sec-Fetch-Site` values and mismatched `Origin` or
+`Referer` are rejected with `403 cross_site_request` before any fetch or cache
+write. The SPA refreshes through `POST /api/catalog/set/{number}/refresh`; the
+legacy GET stays available only for same-origin callers. Non-browser API clients
+that send none of those headers are still accepted.
+
 ## Ownership
 
 Every collection query filters on `owner_id`, taken from the session by the
@@ -55,9 +75,9 @@ The example placeholder password from `prd.env.example`
 account can be created; the dev default `bricks-bricks` remains valid for local
 development. Create the owner account before exposing a fresh production
 instance, or the first anonymous visitor could register it.
-Passwords are capped at 128 characters before Argon2 hashes them, and all account
-paths normalize email addresses through the same function used by the login
-throttle.
+Passwords must be 8–128 characters (character count, not bytes) before Argon2
+hashes them, and all account paths normalize email addresses through the same
+function used by the login throttle.
 
 ## Login enumeration
 
@@ -121,6 +141,24 @@ other active content are rejected rather than re-served from our origin.
 Responses carry `X-Content-Type-Options: nosniff`, and missing-image 404 responses
 carry `Cache-Control` so known misses are not re-requested on every page load.
 
+Image downloads are capped at **5 MiB** before storage, including
+gzip/deflate-expanded bodies: a declared `Content-Length` over the cap is
+rejected early, and the reader is bounded with `Read::take(limit + 1)`. An
+oversized image is a transient `image_unavailable` error, not a permanent miss,
+and is never written to SQLite.
+
+## Input bounds
+
+Accepted numeric values are capped far below arithmetic overflow: copy quantity
+≤ 10,000, piece count ≤ 1,000,000, minifig count ≤ 100,000, monetary fields
+(purchase, appraisal, sale, retail) ≤ 1,000,000,000 EUR in cents, and
+`brickset_public_gap_ms` 1–3,600,000 ms. Settings secrets are capped at 4,096
+characters (the Brickset key pool at 16 KiB with newline/comma/semicolon
+separators), optional text at 2,048 characters and BrickOwl country at 64; other
+control characters are rejected. Aggregate SQL uses SQLite `TOTAL()`/`ROUND()`
+casts and Rust arithmetic uses saturating operations so extreme values cannot
+panic or make collection reads fail with an overflow error.
+
 ## SQL
 
 Every value is bound. The single interpolated fragment in the codebase is the
@@ -172,4 +210,6 @@ copies encrypted and access-controlled. The Caddy data volume and
 
 Rust dependencies are pinned by `Cargo.lock`, which is committed. Also committed:
 `package-lock.json`. Update both with review — `cargo update` and `npm update`
-are not routine maintenance, they are code changes.
+are not routine maintenance, they are code changes. CI runs
+`rustsec/audit-check` (pinned action) against `backend/Cargo.lock` on every pull
+request and push to `main`, so an advisory-flagged crate fails the gate.

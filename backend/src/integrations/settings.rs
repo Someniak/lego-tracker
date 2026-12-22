@@ -1,6 +1,21 @@
 //! Effective provider settings loaded from the environment and the in-app
 //! settings table. Secrets are never formatted through `Debug`.
 
+/// Upper bound for the public Brickset pacing gap (one hour). Larger values
+/// would silently park every public lookup indefinitely.
+pub const MAX_BRICKSET_PUBLIC_GAP_MS: u64 = 3_600_000;
+pub const DEFAULT_BRICKSET_PUBLIC_GAP_MS: u64 = 3_000;
+
+/// Parse a public Brickset gap in milliseconds. Zero, non-numeric and
+/// out-of-range values are invalid; callers choose whether to fall back or
+/// reject the update.
+pub fn parse_public_gap_ms(raw: &str) -> Option<u64> {
+    raw.trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|ms| (1..=MAX_BRICKSET_PUBLIC_GAP_MS).contains(ms))
+}
+
 /// Provider credentials, options and optional endpoint overrides supplied to
 /// the provider constructors.
 #[derive(Clone)]
@@ -89,9 +104,8 @@ impl ProviderSettings {
         };
         let gap_ms = std::env::var("BRICKSET_PUBLIC_GAP_MS")
             .ok()
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .filter(|gap| *gap > 0)
-            .unwrap_or(3000);
+            .and_then(|value| parse_public_gap_ms(&value))
+            .unwrap_or(DEFAULT_BRICKSET_PUBLIC_GAP_MS);
         let country = std::env::var("BRICKOWL_COUNTRY")
             .ok()
             .map(|value| value.trim().to_string())

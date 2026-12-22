@@ -56,13 +56,14 @@ pub fn normalise_email(email: &str) -> String {
 /// Cap the password before it reaches Argon2. Without a maximum, an
 /// authenticated-free endpoint could be asked to hash megabytes of input.
 fn validate_password(password: &str) -> ApiResult<()> {
-    if password.chars().count() > MAX_PASSWORD_LEN {
+    let length = password.chars().count();
+    if length > MAX_PASSWORD_LEN {
         return Err(ServiceError::bad_request(
             "password_too_long",
             format!("Use at most {MAX_PASSWORD_LEN} characters."),
         ));
     }
-    if password.len() < MIN_PASSWORD_LEN {
+    if length < MIN_PASSWORD_LEN {
         return Err(ServiceError::bad_request(
             "weak_password",
             format!("Use at least {MIN_PASSWORD_LEN} characters."),

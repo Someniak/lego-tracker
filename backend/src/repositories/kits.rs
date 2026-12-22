@@ -17,9 +17,9 @@ SELECT k.id, k.set_number, k.name, k.theme, k.release_year,
        k.created_at, k.updated_at,
        k.market_new_cents, k.market_used_cents, k.market_fetched_at,
        COALESCE(agg.copies, 0)                        AS owned_count,
-       COALESCE(agg.copies, 0) * k.piece_count        AS owned_pieces,
-       COALESCE(agg.value, 0)                         AS owned_value_cents,
-       COALESCE(agg.spent, 0)                         AS spent_cents,
+       CAST(ROUND(COALESCE(agg.copies, 0) * k.piece_count) AS INTEGER) AS owned_pieces,
+       CAST(ROUND(COALESCE(agg.value, 0)) AS INTEGER) AS owned_value_cents,
+       CAST(ROUND(COALESCE(agg.spent, 0)) AS INTEGER) AS spent_cents,
        COALESCE(agg.paid_known, 0)                    AS paid_known,
        CASE COALESCE(agg.condition_rank, 9)
             WHEN 0 THEN 'complete'
@@ -31,22 +31,22 @@ SELECT k.id, k.set_number, k.name, k.theme, k.release_year,
   FROM kits k
   LEFT JOIN (
       SELECT c.kit_id,
-             SUM(c.quantity)                                          AS copies,
-             SUM(c.quantity * COALESCE(
+             CAST(ROUND(TOTAL(c.quantity)) AS INTEGER)                AS copies,
+             CAST(ROUND(TOTAL(c.quantity * COALESCE(
                      c.value_cents,
                      CASE WHEN c.condition = 'sealed'
                           THEN k2.market_new_cents
                           ELSE k2.market_used_cents END,
                      NULLIF(k2.retail_price_cents, 0)
-                 ))                                                   AS value,
-             SUM(c.quantity * COALESCE(
+                 ))) AS INTEGER)                                      AS value,
+             CAST(ROUND(TOTAL(c.quantity * COALESCE(
                      CASE WHEN c.is_gift = 1
                           THEN NULLIF(k2.retail_price_cents, 0)
                           WHEN c.purchase_price_recorded = 1
                           THEN c.purchase_price_cents END,
                      NULLIF(k2.retail_price_cents, 0),
                      0
-                 ))                                                   AS spent,
+                 ))) AS INTEGER)                                      AS spent,
              MAX(CASE WHEN k2.retail_price_cents > 0
                             OR (c.is_gift = 0 AND c.purchase_price_recorded = 1)
                       THEN 1 ELSE 0 END)                             AS paid_known,
@@ -148,7 +148,8 @@ async fn attach_conditions(
     }
     let rows: Vec<KitConditionRow> = sqlx::query_as(
         r#"
-        SELECT c.kit_id, c.condition, SUM(c.quantity) AS copies
+        SELECT c.kit_id, c.condition,
+               CAST(ROUND(COALESCE(TOTAL(c.quantity), 0)) AS INTEGER) AS copies
           FROM copies c
           JOIN kits k ON k.id = c.kit_id
          WHERE c.owner_id = ? AND c.is_deleted = 0 AND c.sold_at IS NULL

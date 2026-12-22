@@ -41,10 +41,10 @@
     error = "";
     result = null;
     try {
-      const query = refresh ? "?refresh=true" : "";
-      const found = await api.get<CatalogSet>(
-        `/catalog/set/${encodeSetNumber(setNumber)}${query}`,
-      );
+      const path = `/catalog/set/${encodeSetNumber(setNumber)}${refresh ? "/refresh" : ""}`;
+      const found = refresh
+        ? await api.post<CatalogSet>(path)
+        : await api.get<CatalogSet>(path);
       // A 200 with no set facts is still "recovered nothing": let the form
       // unlock manual entry rather than prefilling blanks.
       if (!found.kit?.name?.trim()) {

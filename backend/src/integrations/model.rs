@@ -224,7 +224,7 @@ impl Quote {
             self.intro_is_estimate = other.intro_is_estimate;
         }
         if let Some(count) = other.listings {
-            self.listings = Some(self.listings.unwrap_or(0) + count);
+            self.listings = Some(self.listings.unwrap_or(0).saturating_add(count));
         }
         self.recompute();
     }
@@ -286,10 +286,10 @@ pub fn parse_euro_cents(text: &str) -> Option<i64> {
     let euros: i64 = whole.parse().ok()?;
     let cents: i64 = match frac.len() {
         0 => 0,
-        1 => frac.parse::<i64>().ok()? * 10,
+        1 => frac.parse::<i64>().ok()?.checked_mul(10)?,
         _ => frac[..2].parse().ok()?,
     };
-    Some(euros * 100 + cents)
+    euros.checked_mul(100)?.checked_add(cents)
 }
 
 /// The rounded mean of some figures, or `None` when there are none.
@@ -300,7 +300,11 @@ pub fn mean_cents(values: &[SourceValue]) -> Option<i64> {
     if values.is_empty() {
         return None;
     }
-    let total: i64 = values.iter().map(|v| v.cents).sum();
+    // Saturating arithmetic keeps a pathological provider figure from panicking
+    // in debug builds or wrapping in release builds.
+    let total = values
+        .iter()
+        .fold(0i64, |acc, value| acc.saturating_add(value.cents));
     let count = values.len() as i64;
-    Some((total + count / 2) / count)
+    Some(total.saturating_add(count / 2) / count)
 }

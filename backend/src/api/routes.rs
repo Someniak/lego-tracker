@@ -1,9 +1,10 @@
 //! Route table wiring for the API and SPA fallback.
 use axum::Router;
+use axum::middleware;
 
 use crate::state::AppState;
 
-use super::{auth, catalog, copies, export, health, kits, pricing, settings, spa, stats};
+use super::{auth, catalog, copies, export, health, kits, pricing, security, settings, spa, stats};
 
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
@@ -21,5 +22,6 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .nest("/api", api)
         .fallback(spa::handler)
+        .layer(middleware::from_fn(security::security_headers))
         .with_state(state)
 }
