@@ -140,8 +140,8 @@ current work sits under **Unreleased**.
 
 ### Changed
 
-- **CI dependency audit** — CI now runs the pinned `rustsec/audit-check` action
-  against `backend/Cargo.lock`, failing the gate on advisory-flagged crates.
+- **CI dependency audit** — CI now installs pinned `cargo-audit` 0.22.1 and
+  audits `backend/Cargo.lock`, failing the gate on advisory-flagged crates.
 - **Hosted Renovate app** — removed the self-hosted
   `.github/workflows/renovate.yml` workflow and its `RENOVATE_TOKEN` setup;
   dependency updates now run through the GitHub-hosted Renovate App using the

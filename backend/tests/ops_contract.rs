@@ -122,7 +122,7 @@ fn assert_actions_pinned(workflow: &str, text: &str) -> usize {
 #[test]
 fn workflow_actions_are_pinned_to_full_commit_shas() {
     for (workflow, expected) in [
-        (".github/workflows/ci.yml", 5),
+        (".github/workflows/ci.yml", 4),
         (".github/workflows/release.yml", 5),
     ] {
         let text = read_repo_file(workflow);

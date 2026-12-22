@@ -220,6 +220,7 @@ copies encrypted and access-controlled. The Caddy data volume and
 
 Rust dependencies are pinned by `Cargo.lock`, which is committed. Also committed:
 `package-lock.json`. Update both with review — `cargo update` and `npm update`
-are not routine maintenance, they are code changes. CI runs
-`rustsec/audit-check` (pinned action) against `backend/Cargo.lock` on every pull
-request and push to `main`, so an advisory-flagged crate fails the gate.
+are not routine maintenance, they are code changes. CI installs pinned
+`cargo-audit` 0.22.1 (compatible with Rust 1.94) and runs it against
+`backend/Cargo.lock` on every pull request and push to `main`, so an
+advisory-flagged crate fails the gate.
