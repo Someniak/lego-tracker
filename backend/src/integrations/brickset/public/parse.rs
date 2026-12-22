@@ -33,7 +33,13 @@ pub fn parse_set_page(number: &str, html: &str) -> ApiResult<SetPage> {
         ));
     }
 
-    let rrp = fields.get("RRP").cloned().unwrap_or_default();
+    let (rrp, rrp_is_estimate) = if let Some(value) = fields.get("RRP") {
+        (value.clone(), value.to_ascii_lowercase().contains("inflated"))
+    } else if let Some(value) = fields.get("RRP (inflated)") {
+        (value.clone(), true)
+    } else {
+        (String::new(), false)
+    };
     let value = fields.get("Current value").cloned().unwrap_or_default();
 
     Ok(SetPage {
@@ -50,7 +56,7 @@ pub fn parse_set_page(number: &str, html: &str) -> ApiResult<SetPage> {
         retail_currency: "EUR".to_string(),
         value_new_cents: parse_labelled_eur(&value, "New"),
         value_used_cents: parse_labelled_eur(&value, "Used"),
-        retail_is_estimate: rrp.to_ascii_lowercase().contains("inflated"),
+        retail_is_estimate: rrp_is_estimate,
         image_url: find_image_url(html, number),
     })
 }

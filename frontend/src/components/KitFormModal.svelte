@@ -13,6 +13,7 @@
     type KitInput,
   } from "../lib/types";
   import CatalogLookup from "./CatalogLookup.svelte";
+  import CatalogResultCard from "./CatalogResultCard.svelte";
 
   // Add or edit a catalog entry. One component for both: the fields are identical
   // and the only difference is whether a row is created or replaced.
@@ -41,6 +42,15 @@
   // then the lookup panel is not shown, so an unreachable catalog never renders
   // a button that cannot work.
   let catalogReady = $state<boolean | null>(null);
+  // Add kit is a two-step wizard: lookup first, then details. Catalog facts stay
+  // read-only unless a Fetch details attempt recovers nothing; editing an
+  // existing kit stays directly editable.
+  let step = $state<"lookup" | "details">("lookup");
+  let manualDetails = $state(false);
+  let catalogMatch = $state<CatalogSet | null>(null);
+  let lookupPanel = $state<{ lookup: (refresh?: boolean) => Promise<void> } | null>(null);
+  const editing = $derived(!!kit);
+  const detailsLocked = $derived(!editing && catalogReady !== false && !manualDetails);
 
   // Optional first copy. Registering a set you own should not stop at the
   // catalog facts and send you to the kit page for the box; but a kit without a
@@ -49,15 +59,13 @@
   // the kit page when editing.
   let withCopy = $state(false);
   let copyDetails = $state(false);
-  let copyCondition = $state<Condition>("complete");
+  let copyCondition = $state<Condition>("sealed");
   let copyQuantity = $state("1");
   let copyPaid = $state("");
-  let copyWorth = $state("");
+  let copyGift = $state(false);
   let copyPurchased = $state("");
   let copyLocation = $state("");
   let copyNotes = $state("");
-
-  const editing = $derived(!!kit);
   // Say what the button will do: a kit plus its first copy is one action here,
   // even though it is two requests.
   const submitLabel = $derived(
@@ -69,6 +77,9 @@
   $effect(() => {
     if (!open) return;
     error = "";
+    manualDetails = false;
+    catalogMatch = null;
+    step = kit ? "details" : "lookup";
     if (catalogReady === null) {
       api
         .get<{ configured: boolean }>("/catalog/status")
@@ -95,10 +106,10 @@
       notes = "";
       withCopy = false;
       copyDetails = false;
-      copyCondition = "complete";
+      copyCondition = "sealed";
       copyQuantity = "1";
       copyPaid = "";
-      copyWorth = "";
+      copyGift = false;
       copyPurchased = "";
       copyLocation = "";
       copyNotes = "";
@@ -114,6 +125,9 @@
    * here, and the theme only fills in when the field is still empty.
    */
   function applyCatalog(result: CatalogSet) {
+    manualDetails = false;
+    catalogMatch = result;
+    step = "details";
     setNumber = result.kit.set_number;
     name = result.kit.name;
     pieceCount = String(result.kit.piece_count);
@@ -134,9 +148,22 @@
     return Number.isFinite(n) && n > 0 ? n : 0;
   }
 
+  /** Fetch the saved set's market quote; never fail the kit save because of it. */
+  async function refreshSetPrice(setNumber: string): Promise<string | null> {
+    try {
+      await api.post(`/pricing/${encodeURIComponent(setNumber)}/refresh`);
+      return null;
+    } catch (err) {
+      return err instanceof ApiError ? err.message : "Price update failed.";
+    }
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
+    // Enter in the lookup step must never submit an empty kit form; it triggers
+    // Fetch details from the input keydown instead.
+    if (!editing && step === "lookup") return;
     error = "";
 
     const price = parseEuroToCents(retail);
@@ -161,22 +188,19 @@
     // leave a kit behind whose copy the user then has to clean up.
     let copyPayload: CopyInput | null = null;
     if (!kit && withCopy) {
-      const paidCents = parseEuroToCents(copyPaid);
-      if (paidCents === null) {
+      const paidBlank = copyGift || copyPaid.trim() === "";
+      const paidCents = paidBlank ? null : parseEuroToCents(copyPaid);
+      if (!paidBlank && paidCents === null) {
         error = "The copy's purchase price is not a valid amount.";
-        return;
-      }
-      const worthCents = copyWorth.trim() === "" ? null : parseEuroToCents(copyWorth);
-      if (copyWorth.trim() !== "" && worthCents === null) {
-        error = "The copy's current value is not a valid amount.";
         return;
       }
       copyPayload = {
         condition: copyCondition,
         quantity: copyQty(),
         purchase_price_cents: paidCents,
+        is_gift: copyGift,
         purchase_date: copyPurchased.trim() === "" ? null : copyPurchased,
-        value_cents: worthCents,
+        value_cents: null,
         storage_location: copyLocation.trim(),
         notes: copyNotes.trim(),
       };
@@ -189,25 +213,28 @@
         flash(`Updated ${payload.set_number}.`);
       } else {
         const created = await api.post<Kit>("/kits", payload);
+        const priceRefresh = refreshSetPrice(created.set_number);
+        let notice = `Added ${payload.set_number} to your collection.`;
+        let kind: "ok" | "err" = "ok";
         if (copyPayload) {
           try {
             await api.post<Copy>(`/kits/${created.id}/copies`, copyPayload);
-            flash(
-              `Added ${payload.set_number} and ${copyPayload.quantity === 1 ? "a copy" : `${copyPayload.quantity} copies`}.`,
-            );
+            notice = `Added ${payload.set_number} and ${copyPayload.quantity === 1 ? "a copy" : `${copyPayload.quantity} copies`}.`;
           } catch (err) {
             // The kit is already saved, so do not imply the whole submit failed:
             // resubmitting would now collide with its set number.
-            flash(
-              `${payload.set_number} was added, but its copy was not: ${
-                err instanceof ApiError ? err.message : "unknown error"
-              } — add it from the kit page.`,
-              "err",
-            );
+            notice = `${payload.set_number} was added, but its copy was not: ${
+              err instanceof ApiError ? err.message : "unknown error"
+            } — add it from the kit page.`;
+            kind = "err";
           }
-        } else {
-          flash(`Added ${payload.set_number} to your collection.`);
         }
+        const priceError = await priceRefresh;
+        if (priceError) {
+          notice += ` Price update failed: ${priceError}`;
+          kind = "err";
+        }
+        flash(notice, kind);
       }
       await refresh();
       onclose();
@@ -225,6 +252,52 @@
   }
 </script>
 
+{#snippet setNumberSearch()}
+  <div>
+    <label class="label" for="kit-number">Set number</label>
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+      <div class="relative min-w-0">
+        <svg
+          viewBox="0 0 24 24"
+          class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-steel"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="7" />
+          <path d="m16 16 4.5 4.5" stroke-linecap="round" />
+        </svg>
+        <input
+          id="kit-number"
+          class="field font-mono pl-9 text-base"
+          bind:value={setNumber}
+          placeholder="e.g. 10305"
+          autocomplete="off"
+          spellcheck="false"
+          onkeydown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              if (setNumber.trim()) void lookupPanel?.lookup();
+            }
+          }}
+        />
+      </div>
+
+      {#if catalogReady}
+        <CatalogLookup
+          bind:this={lookupPanel}
+          {setNumber}
+          disabled={busy}
+          prominent
+          onapply={applyCatalog}
+          onempty={() => (manualDetails = true)}
+        />
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
 {#if open}
   <div class="fixed inset-0 z-[60] overflow-y-auto">
     <button
@@ -239,98 +312,194 @@
         role="dialog"
         aria-modal="true"
         aria-labelledby="kit-form-title"
-        class="relative my-auto w-full max-w-lg rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
+        class="relative my-auto w-full max-w-md rounded-stud border-2 border-plate bg-white p-5 shadow-crisp"
         in:scale={{ duration: 140, start: 0.96, opacity: 0 }}
         out:fade={{ duration: 110 }}
       >
         <h2 id="kit-form-title" class="text-xl">{editing ? "Edit kit" : "Add a kit"}</h2>
-        <p class="mt-0.5 text-sm text-steel">
-          {editing
-            ? "Changing the piece count or retail price changes the collection's totals."
-            : "The set's own facts. What you paid and what it's worth go on the copy you own."}
-        </p>
+        {#if editing}
+          <p class="mt-0.5 text-sm text-steel">
+            Changing the piece count or retail price changes the collection's totals.
+          </p>
+        {:else}
+          <ol class="mt-3 flex items-center gap-2 text-xs font-semibold" aria-label="Add kit steps">
+            <li
+              class="flex items-center gap-1.5 {step === 'lookup' ? 'text-brick' : 'text-steel'}"
+              aria-current={step === "lookup" ? "step" : undefined}
+            >
+              <span
+                class="flex h-5 w-5 shrink-0 items-center justify-center rounded-stud border-2 text-[0.65rem]
+                       {step === 'lookup'
+                  ? 'border-brick bg-brick text-white'
+                  : 'border-plate bg-white text-steel'}"
+              >
+                1
+              </span>
+              Find set
+            </li>
+            <span class="h-px min-w-4 flex-1 bg-plate" aria-hidden="true"></span>
+            <li
+              class="flex items-center gap-1.5 {step === 'details' ? 'text-brick' : 'text-steel'}"
+              aria-current={step === "details" ? "step" : undefined}
+            >
+              <span
+                class="flex h-5 w-5 shrink-0 items-center justify-center rounded-stud border-2 text-[0.65rem]
+                       {step === 'details'
+                  ? 'border-brick bg-brick text-white'
+                  : 'border-plate bg-white text-steel'}"
+              >
+                2
+              </span>
+              Details
+            </li>
+          </ol>
+        {/if}
 
-        <form onsubmit={submit} class="mt-4 space-y-3">
-          <!-- Set number + name share a row: a set is identified by its number. -->
-          <div class="grid grid-cols-[7rem_1fr] gap-3">
-            <div>
-              <label class="label" for="kit-number">Set number</label>
-              <input
-                id="kit-number"
-                class="field font-mono"
-                bind:value={setNumber}
-                placeholder="10305"
-                required
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="label" for="kit-name">Name</label>
-              <input id="kit-name" class="field" bind:value={name} placeholder="Lion Knights' Castle" required />
-            </div>
-          </div>
+        <form onsubmit={submit} class="mt-4 space-y-4 border-t border-plate pt-4">
+          {#if !editing && step === "lookup"}
+            <!-- Wizard step 1: just identify the set, let the catalog fetch its facts. -->
+            <div class="space-y-3">
+              {@render setNumberSearch()}
 
-          {#if catalogReady}
-            <CatalogLookup {setNumber} disabled={busy} onapply={applyCatalog} />
-          {/if}
+              {#if manualDetails || catalogReady === false}
+                <button
+                  type="button"
+                  class="btn-primary w-full"
+                  onclick={() => {
+                    error = "";
+                    step = "details";
+                  }}
+                >
+                  Enter details manually
+                </button>
+              {/if}
 
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="label" for="kit-theme">Theme</label>
-              <input id="kit-theme" class="field" bind:value={theme} placeholder="Icons" list="theme-suggestions" />
             </div>
-            <div>
-              <label class="label" for="kit-year">Release year</label>
-              <input
-                id="kit-year"
-                class="field"
-                type="number"
-                min="1949"
-                max="2100"
-                bind:value={releaseYear}
-                placeholder="2022"
-              />
-            </div>
-          </div>
+          {:else}
+            {#if editing}
+              {@render setNumberSearch()}
+            {/if}
 
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="label" for="kit-pieces">Pieces</label>
-              <input id="kit-pieces" class="field" type="number" min="0" bind:value={pieceCount} placeholder="4514" />
-            </div>
-            <div>
-              <label class="label" for="kit-minifigs">Minifigs</label>
-              <input id="kit-minifigs" class="field" type="number" min="0" bind:value={minifigCount} placeholder="22" />
-            </div>
-            <div>
-              <label class="label" for="kit-retail">Retail (€)</label>
-              <input id="kit-retail" class="field" inputmode="decimal" bind:value={retail} placeholder="399.99" />
-            </div>
-          </div>
+            {#if !editing && detailsLocked && catalogMatch}
+              <CatalogResultCard result={catalogMatch} />
 
-          <div>
-            <label class="label" for="kit-notes">Notes</label>
-            <textarea id="kit-notes" class="field resize-none" rows="2" bind:value={notes}></textarea>
-          </div>
+              <section class="rounded-stud border-2 border-plate bg-white p-3.5">
+                <label class="label" for="kit-notes">Notes</label>
+                <textarea id="kit-notes" class="field resize-none" rows="2" bind:value={notes}></textarea>
+              </section>
+            {:else}
+              <section class="rounded-stud border-2 border-plate bg-white p-3.5">
+                {#if !editing}
+                  <p class="border-b border-plate pb-2.5 text-xs text-steel">
+                    Set number
+                    <span class="font-mono text-sm font-semibold text-night">{setNumber}</span>
+                  </p>
 
-          <!-- Optional, and only on create: editing stops at the kit's facts and
-               the kit page owns the copies. The three fields that matter at
-               registration are visible; the rest stay behind a disclosure so
-               the form does not double in length. -->
-          {#if !editing}
-            <div class="rounded-stud border-2 border-plate bg-stud/60 p-3">
-              <label class="flex cursor-pointer items-start gap-3">
-                <input type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-brick" bind:checked={withCopy} />
-                <span class="min-w-0">
-                  <span class="block text-sm font-semibold text-night">Add a copy now</span>
-                  <span class="block text-xs text-steel">
-                    Optional. Record the box you own — you can add more copies later from the kit page.
-                  </span>
-                </span>
-              </label>
+                  {#if manualDetails && catalogReady !== false}
+                    <p
+                      class="mt-2.5 rounded-stud border border-condBuilt/30 bg-condBuilt/10 px-2.5 py-1.5 text-xs font-medium text-condBuilt"
+                      role="status"
+                    >
+                      The catalog had no details for that set — enter them manually below.
+                    </p>
+                  {/if}
+                {/if}
 
-              {#if withCopy}
-                <div class="mt-3 space-y-3 border-t border-plate pt-3">
+                <div class={editing ? "" : "mt-3"}>
+                  <label class="label" for="kit-name">Name</label>
+                  <input
+                    id="kit-name"
+                    class="field"
+                    bind:value={name}
+                    placeholder="Lion Knights' Castle"
+                    required
+                  />
+                </div>
+
+                <div class="mt-3 grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="label" for="kit-theme">Theme</label>
+                    <input
+                      id="kit-theme"
+                      class="field"
+                      bind:value={theme}
+                      placeholder="Icons"
+                      list="theme-suggestions"
+                    />
+                  </div>
+                  <div>
+                    <label class="label" for="kit-year">Release year</label>
+                    <input
+                      id="kit-year"
+                      class="field"
+                      type="number"
+                      min="1949"
+                      max="2100"
+                      bind:value={releaseYear}
+                      placeholder="2022"
+                    />
+                  </div>
+                </div>
+
+                <div class="mt-3 grid grid-cols-3 gap-3">
+                  <div>
+                    <label class="label" for="kit-pieces">Pieces</label>
+                    <input
+                      id="kit-pieces"
+                      class="field"
+                      type="number"
+                      min="0"
+                      bind:value={pieceCount}
+                      placeholder="4514"
+                    />
+                  </div>
+                  <div>
+                    <label class="label" for="kit-minifigs">Minifigs</label>
+                    <input
+                      id="kit-minifigs"
+                      class="field"
+                      type="number"
+                      min="0"
+                      bind:value={minifigCount}
+                      placeholder="22"
+                    />
+                  </div>
+                  <div>
+                    <label class="label" for="kit-retail">Retail (€)</label>
+                    <input
+                      id="kit-retail"
+                      class="field"
+                      inputmode="decimal"
+                      bind:value={retail}
+                      placeholder="399.99"
+                    />
+                  </div>
+                </div>
+
+                <div class="mt-3 border-t border-plate pt-3">
+                  <label class="label" for="kit-notes">Notes</label>
+                  <textarea id="kit-notes" class="field resize-none" rows="2" bind:value={notes}></textarea>
+                </div>
+              </section>
+            {/if}
+
+            <!-- Optional, and only on create: editing stops at the kit's facts and
+                 the kit page owns the copies. The three fields that matter at
+                 registration are visible; the rest stay behind a disclosure so
+                 the form does not double in length. -->
+            {#if !editing}
+              <section class="rounded-stud border-2 border-plate bg-stud/40 p-3.5">
+                <label class="flex cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 shrink-0 accent-brick"
+                    bind:checked={withCopy}
+                  />
+                  <span class="text-sm font-semibold text-night">Add a copy now</span>
+                </label>
+
+                {#if withCopy}
+                  <div id="kit-copy-fields" class="mt-3 space-y-3 border-t border-plate pt-3">
                   <div>
                     <span id="kit-copy-condition" class="label">Condition</span>
                     <div class="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-labelledby="kit-copy-condition">
@@ -359,13 +528,19 @@
                       <label class="label" for="kit-copy-paid">Paid each (€)</label>
                       <input
                         id="kit-copy-paid"
-                        class="field"
+                        class="field disabled:opacity-50"
                         inputmode="decimal"
                         bind:value={copyPaid}
-                        placeholder="299.99"
+                        disabled={copyGift}
+                        placeholder={copyGift ? "Gift" : retail || "299.99"}
                       />
                     </div>
                   </div>
+
+                  <label class="flex cursor-pointer items-center gap-2 text-xs font-semibold text-night">
+                    <input type="checkbox" class="h-4 w-4 accent-brick" bind:checked={copyGift} />
+                    Received as a gift
+                  </label>
 
                   <button
                     type="button"
@@ -379,43 +554,29 @@
                   {#if copyDetails}
                     <div class="grid grid-cols-2 gap-3">
                       <div>
-                        <label class="label" for="kit-copy-worth">Worth now (€)</label>
-                        <input
-                          id="kit-copy-worth"
-                          class="field"
-                          inputmode="decimal"
-                          bind:value={copyWorth}
-                          placeholder={retail || "Retail"}
-                        />
-                      </div>
-                      <div>
                         <label class="label" for="kit-copy-date">Purchased on</label>
                         <input id="kit-copy-date" class="field" type="date" bind:value={copyPurchased} />
                       </div>
-                    </div>
-                    <div>
-                      <label class="label" for="kit-copy-location">Stored in</label>
-                      <input
-                        id="kit-copy-location"
-                        class="field"
-                        bind:value={copyLocation}
-                        placeholder="Attic shelf B"
-                        list="storage-suggestions"
-                        autocomplete="off"
-                      />
+                      <div>
+                        <label class="label" for="kit-copy-location">Stored in</label>
+                        <input
+                          id="kit-copy-location"
+                          class="field"
+                          bind:value={copyLocation}
+                          placeholder="Attic shelf B"
+                          autocomplete="off"
+                        />
+                      </div>
                     </div>
                     <div>
                       <label class="label" for="kit-copy-notes">Copy notes</label>
                       <textarea id="kit-copy-notes" class="field resize-none" rows="2" bind:value={copyNotes}></textarea>
                     </div>
                   {/if}
-
-                  <p class="text-xs text-steel">
-                    Leave “worth now” blank to value the copy at the set's retail price.
-                  </p>
-                </div>
-              {/if}
-            </div>
+                  </div>
+                {/if}
+              </section>
+            {/if}
           {/if}
 
           {#if error}
@@ -424,11 +585,30 @@
             </p>
           {/if}
 
-          <div class="flex justify-end gap-2 pt-1">
+          <div class="flex flex-wrap items-center justify-end gap-2 border-t border-plate pt-3">
+            {#if !editing && step === "details"}
+              <button
+                type="button"
+                class="btn-ghost mr-auto"
+                disabled={busy}
+                onclick={() => {
+                  error = "";
+                  step = "lookup";
+                }}
+              >
+                Back
+              </button>
+            {/if}
             <button type="button" class="btn-ghost" disabled={busy} onclick={onclose}>Cancel</button>
-            <button type="submit" class="btn-primary" disabled={busy}>
-              {busy ? "Saving…" : submitLabel}
-            </button>
+            {#if editing || step === "details"}
+              <button
+                type="submit"
+                class="btn-primary"
+                disabled={busy || (detailsLocked && !name.trim())}
+              >
+                {busy ? "Saving…" : submitLabel}
+              </button>
+            {/if}
           </div>
         </form>
       </div>

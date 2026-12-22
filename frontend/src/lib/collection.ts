@@ -1,6 +1,7 @@
 /** Pure helpers over the collection. Kept out of components so they are
  * testable without a DOM and so the same rule is not written twice.
  */
+import { euro, shortDate } from "./format";
 import type { Condition, Copy, Kit } from "./types";
 
 /** Human labels for the condition enum; the wire value never reaches the UI. */
@@ -34,6 +35,48 @@ export function conditionClasses(condition: string): string {
 /** What the user paid versus what it is worth, as a signed difference. */
 export function gain(cents: number, spent: number): number {
   return cents - spent;
+}
+
+export type ValueChange = {
+  deltaCents: number;
+  /** Signed whole percent against Paid; null when Paid is zero or unknown. */
+  pct: number | null;
+  tone: "up" | "down" | "flat";
+};
+
+/** How a kit's total value has moved against what its live sets cost (Paid). */
+export function ownedValueChange(
+  kit: Pick<Kit, "owned_value_cents" | "spent_cents" | "paid_known">,
+): ValueChange | null {
+  if (!kit.paid_known || kit.owned_value_cents <= 0) return null;
+  const deltaCents = kit.owned_value_cents - kit.spent_cents;
+  const tone = deltaCents > 0 ? "up" : deltaCents < 0 ? "down" : "flat";
+  const pct = kit.spent_cents > 0 ? Math.round((deltaCents / kit.spent_cents) * 100) : null;
+  return { deltaCents, pct, tone };
+}
+
+/** One line saying where a copy's current worth came from, never pretending an
+ * unknown value is €0.00. */
+export function copyValueCaption(
+  copy: Pick<
+    Copy,
+    "value_source" | "value_cents" | "effective_value_cents" | "value_fetched_at" | "value_is_stale"
+  >,
+): string {
+  switch (copy.value_source) {
+    case "manual":
+      return `Valued at ${euro(copy.value_cents ?? 0)} each by you`;
+    case "market": {
+      const parts = [`Market estimate ${euro(copy.effective_value_cents ?? 0)} each`];
+      if (copy.value_fetched_at) parts.push(`as of ${shortDate(copy.value_fetched_at)}`);
+      if (copy.value_is_stale) parts.push("stale");
+      return parts.join(" · ");
+    }
+    case "retail":
+      return `Valued at retail (${euro(copy.effective_value_cents ?? 0)} each)`;
+    default:
+      return "Not valued yet — no market data";
+  }
 }
 
 /**

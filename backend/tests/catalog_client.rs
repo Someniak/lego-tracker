@@ -261,6 +261,64 @@ async fn the_cache_survives_a_restart() {
 }
 
 #[tokio::test]
+async fn a_cache_hit_reports_the_stored_fetched_at_not_now() {
+    let fake = start_fake(vec![("/10305-1", 200, "text/html", set_page_html())]);
+    let source = BricksetPublic::new(&fake.base_url);
+    let (pool, _dir) = temp_pool().await;
+    let owner = lego_tracker::models::OwnerId::new(1);
+
+    let live = lego_tracker::services::catalog::lookup(&pool, &source, owner, "10305", None, false)
+        .await
+        .expect("live lookup");
+    assert!(!live.from_cache);
+    let (stored_at,): (String,) = sqlx::query_as("SELECT fetched_at FROM catalog_cache")
+        .fetch_one(&pool)
+        .await
+        .expect("catalog cache row");
+    assert_eq!(
+        live.fetched_at, stored_at,
+        "a live lookup must report the timestamp it stored"
+    );
+
+    let old = "2024-01-02T03:04:05+00:00";
+    sqlx::query("UPDATE catalog_cache SET fetched_at = ? WHERE cache_key = 'catalog:10305-1'")
+        .bind(old)
+        .execute(&pool)
+        .await
+        .expect("rewrite timestamp");
+
+    let cached =
+        lego_tracker::services::catalog::lookup(&pool, &source, owner, "10305-1", None, false)
+            .await
+            .expect("cached lookup");
+    assert!(cached.from_cache);
+    assert_eq!(
+        cached.fetched_at, old,
+        "a cache hit must report when the catalog was actually read"
+    );
+    assert_eq!(
+        fake.requests.load(Ordering::SeqCst),
+        1,
+        "the cache hit must not touch the network"
+    );
+
+    let refreshed =
+        lego_tracker::services::catalog::lookup(&pool, &source, owner, "10305", None, true)
+            .await
+            .expect("refresh");
+    assert!(!refreshed.from_cache);
+    assert_ne!(refreshed.fetched_at, old);
+    let (new_stored,): (String,) = sqlx::query_as("SELECT fetched_at FROM catalog_cache")
+        .fetch_one(&pool)
+        .await
+        .expect("catalog cache row");
+    assert_eq!(
+        refreshed.fetched_at, new_stored,
+        "refresh must report the timestamp it just stored"
+    );
+}
+
+#[tokio::test]
 async fn an_unknown_set_is_a_404_not_an_empty_kit() {
     let fake = start_fake(vec![]); // everything 404s
     let source = BricksetPublic::new(&fake.base_url);
@@ -313,6 +371,39 @@ async fn an_image_is_stored_once_and_served_from_sqlite_afterwards() {
 }
 
 #[tokio::test]
+async fn an_svg_image_is_rejected_and_never_cached_as_a_picture() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+    let fake = start_fake(vec![(
+        "/sets/images/10305-1.jpg",
+        200,
+        "image/svg+xml",
+        svg.to_vec(),
+    )]);
+    let sources = images::Sources::fixed(&fake.base_url);
+    let (pool, _dir) = temp_pool().await;
+
+    let stored = images::fetch_and_store(&pool, &sources, images::Kind::Set, "10305-1")
+        .await
+        .expect("fetch");
+    assert!(stored.is_none(), "SVG must not be stored or returned");
+    assert!(
+        fake.requests.load(Ordering::SeqCst) > 0,
+        "the SVG response was seen and rejected"
+    );
+
+    let (count, bytes) = images::stats(&pool).await.expect("stats");
+    assert_eq!(count, 0, "an SVG must not count as a cached image");
+    assert_eq!(bytes, 0);
+
+    // It is remembered as a miss so the rejected response is not retried.
+    let cached = images::read(&pool, images::Kind::Set, "10305-1")
+        .await
+        .expect("read")
+        .expect("known miss row");
+    assert!(cached.is_none());
+}
+
+#[tokio::test]
 async fn a_rate_limited_image_is_not_remembered_as_permanently_missing() {
     let fake = start_fake(vec![(
         "/sets/images/10305-1.jpg",
@@ -343,13 +434,13 @@ async fn a_missing_image_is_remembered_so_it_is_not_retried() {
     let sources = images::Sources::fixed(&fake.base_url);
     let (pool, _dir) = temp_pool().await;
 
-    let first = images::fetch_and_store(&pool, &sources, images::Kind::Part, "9999:Red")
+    let first = images::fetch_and_store(&pool, &sources, images::Kind::Set, "99999")
         .await
         .expect("fetch");
-    assert!(first.is_none(), "no source has this part");
+    assert!(first.is_none(), "no source has this set");
 
     // The miss is recorded: "known to have no image", distinct from "unknown".
-    let second = images::read(&pool, images::Kind::Part, "9999:Red")
+    let second = images::read(&pool, images::Kind::Set, "99999")
         .await
         .expect("read")
         .expect("a row must exist");

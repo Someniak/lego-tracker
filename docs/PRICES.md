@@ -1,10 +1,19 @@
-# The Prices screen, in pictures
+# Current prices, in pictures
 
 Screenshots of the price estimator, taken against the live public sources with a
-small seeded collection (eight sets, one sealed and one complete box each). They
-exist because the numbers on this screen are only trustworthy if you can see what
-they are made of — and because "the price is the mean of every source" is easier
-to check against a picture than against a paragraph.
+small seeded collection (eight sets, one sealed and one complete box each). The
+tiles now live on the Dashboard, with **Update prices** starting a scan from
+the Collection header's Actions menu.
+These pictures exist because the numbers it shows are only trustworthy if you
+can see what they are made of — and because "the price is the mean of every
+contributing public source" is easier to check against a picture than against a
+paragraph.
+
+> The panel stays a compact Grafana-style summary: two price columns (sealed and
+> opened), update status and report. The combined value is shown once in the
+> Dashboard stat strip rather than repeated here. Some screenshots below show the
+> earlier summary that compared against introduction price; those pictures are
+> retained for reference.
 
 Set the scene: **7 of 8 sets carry a price.** The eighth is a retired set whose
 Brickset page publishes an RRP but no market block at all, so it reads as "no
@@ -14,8 +23,10 @@ price" rather than €0. That gap is deliberate and is what the captions are for
 
 ![The three headline cards: sealed today, opened today, and sealed plus opened, each with an up or down amount and percentage](screenshots/prices-headline.png)
 
-Three figures, each with its own movement against what the same boxes cost at
-introduction:
+The screenshot above shows the earlier three figures, each with its own movement
+against what the same boxes cost at introduction. In the current Dashboard the
+same three figures show movement against **Paid**, and the combined figure
+equals Collection worth. They cover:
 
 | Card | What it covers |
 | --- | --- |
@@ -23,19 +34,21 @@ introduction:
 | **Opened today** | each opened mean × the **opened** boxes you own |
 | **Sealed + opened** | the two added: the collection sold both ways |
 
-The captions say *"7 of 8 sealed boxes priced"* rather than "8 boxes at the new
-price", because a figure covering seven boxes must not be captioned as if it
-covered all eight. The percentage on each card divides by the introduction price
-of **the same boxes the figure covers** — never the whole collection's, which
-would compare different boxes and make the percentage a fiction.
+The earlier captions said *"7 of 8 sealed boxes priced"*; the current columns
+caption the boxes they cover. In both versions a box with no market figure is
+not captioned as if it were priced: the percentage divides by the baseline of
+the boxes the figure actually covers, never the whole collection's.
 
 ## Where the figures come from
 
-![The source panel, listing each source in the order it is asked and how many sets it priced](screenshots/prices-sources.png)
+![The earlier source panel, listing each source in the order it is asked and how many sets it priced](screenshots/prices-sources.png)
 
-Every source is asked, not just the first to answer. This lists them in the order
-they are queried and what each actually contributed — so a source that priced
-nothing is visible as such, instead of being quietly absent.
+Price providers are tried keyed-first: with `BRICKOWL_API_KEY` set, the keyed
+BrickOwl API supplies the per-set estimate and public pages are not queried
+while it answers. Without a keyed figure, every public source is asked and each
+per-set estimate is the mean of the sources that answered it. The earlier source
+panel screenshot above is retained for reference — the Dashboard section no
+longer expands that list.
 
 ## The mean, with its workings
 
@@ -49,17 +62,19 @@ numbers are kept: a mean with no workings behind it is a number from nowhere.
 
 ![The table sorted by sealed value, most valuable first](screenshots/prices-sorted.png)
 
-Rows with no price sort last in every direction: they are the ones that need
-action, and burying them under a euro column is how "why is my estimate low?"
-gets asked.
+The screenshot shows the earlier embedded per-set table. In the current UI those
+per-set values are in the Collection list (whose sort menu still sorts by Worth),
+and sets with no price stay `—` there rather than reading as €0.
 
 ## A rescan, and what it refused to hide
 
 ![The rescan-all progress state](screenshots/prices-rescan-running.png)
 
-A full rescan walks the collection sequentially, 400 ms between sets and 250 ms
-between sources, because a parallel burst is how a free public page starts
-answering 429 to everybody.
+A full rescan runs up to 12 set lookups concurrently while each provider keeps
+its own request pacing, so different APIs and network waits overlap without
+bursting one host. Every market quote is also retained in `price_history`,
+newest first, so older prices stay visible on each kit's page
+(`GET /api/kits/{id}/prices`).
 
 ![The rescan report naming the sources that refused, with set counts](screenshots/prices-rescan-report.png)
 
@@ -73,7 +88,7 @@ claims a total its rows do not support:
 And it **names the sources that refused**. That line is the important one. A
 blocked source contributes nothing to the mean, so without it the average quietly
 covers fewer figures than the source list implies, and a one-source mean is
-indistinguishable from a three-source one. In these screenshots it reports
+indistinguishable from a two-source one. In these screenshots it reports
 BrickOwl refusing every set: BrickOwl serves `curl` a 200 with real euro lot
 prices but answers `403` to the app's HTTP client — TLS-fingerprint/WAF bot
 filtering, not rate limiting. The client is deliberately not tuned to impersonate
@@ -82,7 +97,7 @@ a browser to get past it; the refusal is reported instead. See
 
 ## On a phone
 
-![The Prices screen at phone width: the three headline cards stacked](screenshots/prices-phone.png)
+![The current prices tiles at phone width: the three headline cards stacked](screenshots/prices-phone.png)
 
 The three headline cards stack, still carrying their own movement.
 

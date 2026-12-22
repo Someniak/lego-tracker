@@ -9,6 +9,12 @@ use sqlx::SqlitePool;
 use crate::error::{ApiResult, ServiceError};
 use crate::models::{CopyIn, CopyOut, KitId, OwnerId, SellIn};
 use crate::repositories::copies as repo;
+use crate::services::market;
+
+fn with_market_status(mut copy: CopyOut) -> CopyOut {
+    copy.value_is_stale = market::is_stale_now(copy.value_fetched_at.as_deref());
+    copy
+}
 
 /// Conditions the schema accepts. Kept as a list so a typo is a 400 instead of a
 /// condition nothing filters on.
@@ -23,12 +29,14 @@ pub async fn list_copies(
     include_sold: bool,
     include_removed: bool,
 ) -> ApiResult<Vec<CopyOut>> {
-    repo::list_copies(pool, owner_id, kit_id, include_sold, include_removed).await
+    let copies = repo::list_copies(pool, owner_id, kit_id, include_sold, include_removed).await?;
+    Ok(copies.into_iter().map(with_market_status).collect())
 }
 
 pub async fn get_copy(pool: &SqlitePool, owner_id: OwnerId, copy_id: i64) -> ApiResult<CopyOut> {
     repo::find_copy(pool, owner_id, copy_id)
         .await?
+        .map(with_market_status)
         .ok_or_else(|| ServiceError::not_found("copy_not_found", "No such copy."))
 }
 
@@ -58,19 +66,24 @@ fn validate_copy(mut input: CopyIn) -> ApiResult<CopyIn> {
             "A copy needs at least one box.",
         ));
     }
-    if input.purchase_price_cents < 0 {
+    if input.purchase_price_cents.is_some_and(|price| price < 0) {
         return Err(ServiceError::bad_request(
             "invalid_numbers",
             "Prices cannot be negative.",
         ));
     }
-    if let Some(value) = input.value_cents {
-        if value < 0 {
-            return Err(ServiceError::bad_request(
-                "invalid_numbers",
-                "Prices cannot be negative.",
-            ));
-        }
+    if input.is_gift {
+        // A gift's cost basis is the set's retail price; never keep an entered
+        // purchase price alongside the gift flag.
+        input.purchase_price_cents = None;
+    }
+    if let Some(value) = input.value_cents
+        && value < 0
+    {
+        return Err(ServiceError::bad_request(
+            "invalid_numbers",
+            "Prices cannot be negative.",
+        ));
     }
     if !CONDITIONS.contains(&input.condition.as_str()) {
         return Err(ServiceError::bad_request(

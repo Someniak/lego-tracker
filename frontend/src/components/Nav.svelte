@@ -2,16 +2,15 @@
   import { me, logout } from "../lib/stores";
   import { link, path } from "../lib/router";
 
-  // Primary navigation. The collection screen is the home; the dashboard is the
-  // worth/pieces view; parts is the bulk inventory.
+  // Primary navigation. Dashboard leads as the overview of worth, pieces and
+  // current prices; Collection is the home list of kits.
   //
   // Labels are literal rather than i18n keys: the app is English-only, and a
   // translation layer nobody uses is one more thing to keep in sync.
   const links = [
-    { href: "/", label: "Collection" },
     { href: "/dashboard", label: "Dashboard" },
-    { href: "/prices", label: "Prices" },
-    { href: "/parts", label: "Loose parts" },
+    { href: "/", label: "Collection" },
+    { href: "/settings", label: "Settings" },
   ] as const;
 
   // Which link is current, derived from the path so every route (including a
@@ -19,11 +18,9 @@
   const activeHref = $derived(
     $path === "/dashboard" || $path.startsWith("/dashboard")
       ? "/dashboard"
-      : $path === "/prices" || $path.startsWith("/prices")
-        ? "/prices"
-        : $path === "/parts" || $path.startsWith("/parts")
-          ? "/parts"
-          : "/",
+      : $path === "/settings" || $path.startsWith("/settings")
+        ? "/settings"
+        : "/",
   );
 </script>
 

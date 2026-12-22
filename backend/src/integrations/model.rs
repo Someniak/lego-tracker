@@ -28,38 +28,6 @@ pub fn normalize_set_number(raw: &str) -> Option<String> {
     }
 }
 
-/// Validate a catalog part number before it is used in a lookup.
-///
-/// Preserves case: Rebrickable's parts list writes `973c26h01pr0391` and
-/// `3062b`, and the CSV lookup key matches the file byte for byte. This is not
-/// the same as image part numbering, which lowercases for the LDraw CDN.
-pub fn normalize_part_number(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 64 {
-        return None;
-    }
-    let ok = trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    ok.then(|| trimmed.to_string())
-}
-
-/// Validate a part number for an image CDN URL (LDraw namespace).
-///
-/// The CDN is case-sensitive and `3062B` is a 404 where `3062b` is not, so this
-/// lowercases. It also rejects anything outside URL-safe characters, which
-/// doubles as a path-traversal guard.
-pub fn normalize_image_part_number(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > 32 {
-        return None;
-    }
-    let ok = trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    ok.then(|| trimmed.to_ascii_lowercase())
-}
-
 /// A set as a catalog provider describes it.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SetPage {
@@ -91,21 +59,19 @@ pub struct SetPage {
     pub image_url: Option<String>,
 }
 
-/// One row from a parts provider.
+/// A retail price for one set, reported separately from a market quote.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartRecord {
-    /// The part number exactly as the catalog writes it.
-    pub part_number: String,
-    pub name: String,
-    pub material: String,
+pub struct RetailPrice {
+    pub cents: i64,
+    /// True when the source only has an inflated/aftermarket estimate.
+    pub is_estimate: bool,
 }
 
 /// What an image request refers to. Providers that host a CDN implement
-/// `canonical_image_key` and/or `image_urls` for the kinds they support.
+/// `canonical_image_key` and/or `image_urls`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageKind {
     Set,
-    Part,
 }
 
 /// A provider-supplied source identifier. The value comes from the provider's

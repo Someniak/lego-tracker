@@ -104,7 +104,8 @@ describe("importCopy", () => {
     expect(importCopy("sealed")).toEqual({
       condition: "sealed",
       quantity: 1,
-      purchase_price_cents: 0,
+      purchase_price_cents: null,
+      is_gift: false,
       purchase_date: null,
       value_cents: null,
       storage_location: "",

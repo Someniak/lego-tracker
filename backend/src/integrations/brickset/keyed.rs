@@ -4,39 +4,79 @@
 //! HTML-parser fragility for set facts. Current New/Used market values still
 //! come from the public price sources/service providers; this provider only
 //! supplies catalog facts.
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::http::BROWSER_UA;
-use crate::integrations::model::{SetPage, normalize_set_number};
+use crate::integrations::http::{BROWSER_UA, redact_url, transport_kind};
+use crate::integrations::model::{Quote, SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 const DEFAULT_BASE_URL: &str = "https://brickset.com/api/v3.asmx";
-const BASE_URL_ENV: &str = "BRICKSET_API_BASE_URL";
-const API_KEY_ENV: &str = "BRICKSET_API_KEY";
+/// A key that hit its API limit is skipped for a while before being retried.
+const KEY_LIMIT_COOLDOWN: Duration = Duration::from_secs(60 * 60);
+
+struct KeySlot {
+    key: String,
+    cooling_until: Option<Instant>,
+}
+
+struct KeyPoolState {
+    next: usize,
+    slots: Vec<KeySlot>,
+}
 
 #[derive(Clone)]
 pub struct BricksetApi {
-    api_key: String,
+    pool: Arc<Mutex<KeyPoolState>>,
     base_url: String,
     pacer: Pacer,
 }
 
 impl BricksetApi {
     pub fn from_env() -> Self {
-        Self::new(
-            std::env::var(API_KEY_ENV).unwrap_or_default().trim(),
-            std::env::var(BASE_URL_ENV).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string()),
+        Self::from_settings(&ProviderSettings::from_env())
+    }
+
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
+        Self::with_keys(
+            settings.brickset_api_keys.clone(),
+            settings
+                .brickset_api_base_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
         )
     }
 
     pub fn new(api_key: impl Into<String>, base_url: impl Into<String>) -> Self {
+        Self::with_keys([api_key.into()], base_url)
+    }
+
+    /// Build a client pooling several Brickset API keys. Empty and duplicate
+    /// keys are ignored; requests rotate through the pool and skip a key that
+    /// reached its API limit.
+    pub fn with_keys(
+        keys: impl IntoIterator<Item = String>,
+        base_url: impl Into<String>,
+    ) -> Self {
+        let mut slots: Vec<KeySlot> = Vec::new();
+        for key in keys {
+            let key = key.trim().to_string();
+            if key.is_empty() || slots.iter().any(|slot| slot.key == key) {
+                continue;
+            }
+            slots.push(KeySlot {
+                key,
+                cooling_until: None,
+            });
+        }
         Self {
-            api_key: api_key.into().trim().to_string(),
+            pool: Arc::new(Mutex::new(KeyPoolState { next: 0, slots })),
             base_url: base_url.into().trim_end_matches('/').to_string(),
             pacer: Pacer::new(100),
         }
@@ -47,6 +87,47 @@ impl BricksetApi {
         self
     }
 
+    fn pool_len(&self) -> usize {
+        self.pool
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .slots
+            .len()
+    }
+
+    fn next_key(&self) -> Option<(usize, String)> {
+        let mut state = self
+            .pool
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let len = state.slots.len();
+        if len == 0 {
+            return None;
+        }
+        let now = Instant::now();
+        for offset in 0..len {
+            let index = (state.next + offset) % len;
+            let cooling = state.slots[index]
+                .cooling_until
+                .is_some_and(|until| until > now);
+            if !cooling {
+                state.next = (index + 1) % len;
+                return Some((index, state.slots[index].key.clone()));
+            }
+        }
+        None
+    }
+
+    fn cool_key(&self, index: usize) {
+        let mut state = self
+            .pool
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(slot) = state.slots.get_mut(index) {
+            slot.cooling_until = Some(Instant::now() + KEY_LIMIT_COOLDOWN);
+        }
+    }
+
     fn fetch_sets(&self, bare_number: &str) -> ApiResult<Value> {
         if !self.configured() {
             return Err(ServiceError::domain(
@@ -55,90 +136,133 @@ impl BricksetApi {
                 axum::http::StatusCode::BAD_GATEWAY,
             ));
         }
-        self.pacer.wait();
         let params = json!({ "setNumber": bare_number }).to_string();
         let encode = |s: &str| utf8_percent_encode(s, NON_ALPHANUMERIC).to_string();
-        let url = format!(
-            "{}/getSets?apiKey={}&userHash=&params={}",
-            self.base_url,
-            encode(&self.api_key),
-            encode(&params)
-        );
+        let attempts = self.pool_len();
+        let mut last_error: Option<ServiceError> = None;
 
-        let response = ureq::get(&url)
-            .set("Accept", "application/json")
-            .set("User-Agent", BROWSER_UA)
-            .timeout(Duration::from_secs(20))
-            .call();
+        for _ in 0..attempts {
+            let Some((slot_index, api_key)) = self.next_key() else {
+                break;
+            };
+            self.pacer.wait();
+            let url = format!(
+                "{}/getSets?apiKey={}&userHash=&params={}",
+                self.base_url,
+                encode(&api_key),
+                encode(&params)
+            );
 
-        let response = match response {
-            Ok(res) => res,
-            Err(ureq::Error::Status(401 | 403, _)) => {
-                tracing::warn!("Brickset rejected the API key");
-                return Err(ServiceError::domain(
-                    "catalog_unavailable",
-                    "The Brickset API key was rejected; check BRICKSET_API_KEY.",
-                    axum::http::StatusCode::BAD_GATEWAY,
-                ));
-            }
-            Err(ureq::Error::Status(429, _)) => {
-                tracing::warn!("Brickset API rate-limited the request");
-                return Err(ServiceError::domain(
-                    "catalog_rate_limited",
-                    "Brickset is rate-limiting lookups. Try again shortly.",
-                    axum::http::StatusCode::TOO_MANY_REQUESTS,
-                ));
-            }
-            Err(ureq::Error::Status(code, _)) => {
-                tracing::warn!(status = code, "Brickset API answered with an error");
-                return Err(ServiceError::domain(
-                    "catalog_unavailable",
-                    "The Brickset API could not be reached.",
-                    axum::http::StatusCode::BAD_GATEWAY,
-                ));
-            }
-            Err(err) => {
-                tracing::warn!(error = %err, "Brickset API unreachable");
-                return Err(ServiceError::domain(
-                    "catalog_unreachable",
-                    "The Brickset API could not be reached.",
-                    axum::http::StatusCode::BAD_GATEWAY,
-                ));
-            }
-        };
+            let response = match ureq::get(&url)
+                .set("Accept", "application/json")
+                .set("User-Agent", BROWSER_UA)
+                .timeout(Duration::from_secs(20))
+                .call()
+            {
+                Ok(res) => res,
+                Err(ureq::Error::Status(401 | 403, _)) => {
+                    self.cool_key(slot_index);
+                    tracing::warn!("Brickset rejected a pooled API key; trying next");
+                    last_error = Some(ServiceError::domain(
+                        "catalog_unavailable",
+                        "The Brickset API keys were rejected; check BRICKSET_API_KEY / BRICKSET_API_KEYS.",
+                        axum::http::StatusCode::BAD_GATEWAY,
+                    ));
+                    continue;
+                }
+                Err(ureq::Error::Status(429, _)) => {
+                    self.cool_key(slot_index);
+                    tracing::warn!("Brickset API key rate-limited; trying next pooled key");
+                    last_error = Some(rate_limited_error());
+                    continue;
+                }
+                Err(ureq::Error::Status(code, _)) => {
+                    tracing::warn!(status = code, "Brickset API answered with an error");
+                    return Err(ServiceError::domain(
+                        "catalog_unavailable",
+                        "The Brickset API could not be reached.",
+                        axum::http::StatusCode::BAD_GATEWAY,
+                    ));
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        error = %transport_kind(&err),
+                        url = %redact_url(&url),
+                        "Brickset API unreachable"
+                    );
+                    return Err(ServiceError::domain(
+                        "catalog_unreachable",
+                        "The Brickset API could not be reached.",
+                        axum::http::StatusCode::BAD_GATEWAY,
+                    ));
+                }
+            };
 
-        let body = response.into_string().map_err(|err| {
-            tracing::warn!(error = %err, "Brickset API returned unreadable text");
-            ServiceError::domain(
-                "catalog_bad_response",
-                "The Brickset API returned an unreadable response.",
-                axum::http::StatusCode::BAD_GATEWAY,
-            )
-        })?;
-        let value: Value = serde_json::from_str(&body).map_err(|err| {
-            tracing::warn!(error = %err, "Brickset API returned invalid JSON");
-            ServiceError::domain(
-                "catalog_bad_response",
-                "The Brickset API returned an unreadable response.",
-                axum::http::StatusCode::BAD_GATEWAY,
-            )
-        })?;
-
-        if let Some(status) = value.get("status").and_then(Value::as_str) {
-            if !status.eq_ignore_ascii_case("success") {
-                let message = value
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Brickset API request failed");
-                return Err(ServiceError::domain(
-                    "catalog_unavailable",
-                    format!("Brickset API: {message}"),
+            let body = response.into_string().map_err(|err| {
+                tracing::warn!(error = %err, "Brickset API returned unreadable text");
+                ServiceError::domain(
+                    "catalog_bad_response",
+                    "The Brickset API returned an unreadable response.",
                     axum::http::StatusCode::BAD_GATEWAY,
-                ));
-            }
+                )
+            })?;
+            let value: Value = serde_json::from_str(&body).map_err(|err| {
+                tracing::warn!(error = %err, "Brickset API returned invalid JSON");
+                ServiceError::domain(
+                    "catalog_bad_response",
+                    "The Brickset API returned an unreadable response.",
+                    axum::http::StatusCode::BAD_GATEWAY,
+                )
+            })?;
+
+            if let Some(status) = value.get("status").and_then(Value::as_str)
+                && !status.eq_ignore_ascii_case("success") {
+                    let message = value
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Brickset API request failed");
+                    let lower = message.to_ascii_lowercase();
+                    if lower.contains("limit")
+                        || lower.contains("quota")
+                        || lower.contains("exceeded")
+                    {
+                        self.cool_key(slot_index);
+                        tracing::warn!("Brickset API key reached its limit; trying next pooled key");
+                        last_error = Some(rate_limited_error());
+                        continue;
+                    }
+                    if lower.contains("key")
+                        || lower.contains("auth")
+                        || lower.contains("token")
+                    {
+                        self.cool_key(slot_index);
+                        tracing::warn!("Brickset API rejected a pooled key; trying next");
+                        last_error = Some(ServiceError::domain(
+                            "catalog_unavailable",
+                            "The Brickset API keys were rejected; check BRICKSET_API_KEY / BRICKSET_API_KEYS.",
+                            axum::http::StatusCode::BAD_GATEWAY,
+                        ));
+                        continue;
+                    }
+                    return Err(ServiceError::domain(
+                        "catalog_unavailable",
+                        format!("Brickset API: {message}"),
+                        axum::http::StatusCode::BAD_GATEWAY,
+                    ));
+                }
+            return Ok(value);
         }
-        Ok(value)
+
+        Err(last_error.unwrap_or_else(rate_limited_error))
     }
+}
+
+fn rate_limited_error() -> ServiceError {
+    ServiceError::domain(
+        "catalog_rate_limited",
+        "All Brickset API keys have reached their API limit. Try again later.",
+        axum::http::StatusCode::TOO_MANY_REQUESTS,
+    )
 }
 
 fn as_i64(value: &Value) -> Option<i64> {
@@ -164,11 +288,10 @@ fn rrp_cents(item: &Value) -> Option<i64> {
         let euros = price
             .as_f64()
             .or_else(|| price.as_str().and_then(|s| s.trim().parse().ok()));
-        if let Some(euros) = euros {
-            if euros > 0.0 {
+        if let Some(euros) = euros
+            && euros > 0.0 {
                 return Some((euros * 100.0).round() as i64);
             }
-        }
     }
     None
 }
@@ -255,7 +378,7 @@ impl Provider for BricksetApi {
     }
 
     fn configured(&self) -> bool {
-        !self.api_key.is_empty()
+        self.pool_len() > 0
     }
 
     fn requires_credentials(&self) -> bool {
@@ -266,6 +389,36 @@ impl Provider for BricksetApi {
         true
     }
 
+    fn supports_prices(&self) -> bool {
+        true
+    }
+
+    fn fetch_quote(&self, normalized_set_number: &str, _set_name: &str) -> ApiResult<Quote> {
+        // The keyed API carries set facts and launch RRP (LEGOCom), not current
+        // New/Used market values; that is still the introduction part of a
+        // price quote, and it keeps the public Brickset page out of price
+        // rescans.
+        let page = self.fetch_set(normalized_set_number)?;
+        Ok(Quote {
+            intro_cents: page.retail_price_cents,
+            intro_is_estimate: page.retail_is_estimate,
+            ..Quote::default()
+        })
+    }
+
+    fn fetch_retail_price(
+        &self,
+        normalized_set_number: &str,
+    ) -> ApiResult<Option<crate::integrations::model::RetailPrice>> {
+        let page = self.fetch_set(normalized_set_number)?;
+        Ok(page
+            .retail_price_cents
+            .map(|cents| crate::integrations::model::RetailPrice {
+                cents,
+                is_estimate: page.retail_is_estimate,
+            }))
+    }
+
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
         let normalized = normalize_set_number(normalized_set_number).ok_or_else(|| {
             ServiceError::bad_request(
@@ -273,15 +426,13 @@ impl Provider for BricksetApi {
                 "A set number is letters and digits, like 10305.",
             )
         })?;
-        let bare = normalized
-            .split_once('-')
-            .map(|(base, _)| base)
-            .unwrap_or(&normalized);
         let requested_variant = normalized
             .split_once('-')
             .and_then(|(_, v)| v.parse::<i64>().ok());
 
-        let root = self.fetch_sets(bare)?;
+        // Brickset's API keys `setNumber` on the variant form (`10305-1`); the
+        // bare number returns zero matches.
+        let root = self.fetch_sets(&normalized)?;
         let sets = root
             .get("sets")
             .and_then(Value::as_array)
@@ -319,7 +470,7 @@ impl Provider for BricksetApi {
                 sets.iter().find(|item| {
                     item.get("number")
                         .and_then(as_string)
-                        .is_some_and(|n| n.eq_ignore_ascii_case(bare))
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&normalized))
                         && requested_variant.is_none_or(|v| {
                             item.get("numberVariant").and_then(as_i64).unwrap_or(1) == v
                         })

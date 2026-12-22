@@ -6,8 +6,141 @@
  * without a DOM. Money stays integer cents throughout; formatting happens in the
  * component, at the edge.
  */
-import { euro } from "./format";
-import type { PriceRow, PriceTotals, RefusedSource, RescanReport, SourceValue } from "./types";
+import { count, euro } from "./format";
+import type {
+  PriceHistoryPoint,
+  PriceRow,
+  PriceTotals,
+  RefusedSource,
+  RescanReport,
+  RescanStatus,
+  SourceValue,
+} from "./types";
+
+/**
+ * The window used for the kit page's typical price: median of the latest
+ * daily closes inside the most recent `TYPICAL_WINDOW_DAYS` calendar days,
+ * anchored to the newest snapshot rather than wall-clock time so old cached
+ * kits still show a value.
+ */
+export const TYPICAL_WINDOW_DAYS = 3;
+
+export type TypicalCondition = {
+  cents: number | null;
+  /** Distinct source labels behind the daily closes used for this median. */
+  sources: string[];
+  /** Number of days that had a known value for this condition. */
+  sampleDays: number;
+};
+
+export type TypicalPrices = {
+  new: TypicalCondition;
+  used: TypicalCondition;
+  /** Number of calendar days covered, including the latest snapshot day. */
+  windowDays: number;
+  /** Newest snapshot time, or null when there is no history. */
+  latestAt: string | null;
+  /** Snapshots inside the window. */
+  snapshots: number;
+};
+
+function dayKey(timestamp: string): string | null {
+  const ms = Date.parse(timestamp);
+  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null;
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid];
+  return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function sourceLabels(values: SourceValue[]): string[] {
+  const names: string[] = [];
+  for (const value of values) {
+    const name = labelFor(value.source, value.label);
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Typical New/Used prices: collapse snapshots to one daily close per
+ * condition (the newest known value that day), then take the median over the
+ * latest `windowDays` calendar days. Repeated rescans on one day therefore do
+ * not weight that day more, and one outlier day does not set the headline.
+ */
+export function typicalPrices(
+  points: PriceHistoryPoint[],
+  windowDays = TYPICAL_WINDOW_DAYS,
+): TypicalPrices {
+  const dated = points
+    .map((point) => ({ point, ms: Date.parse(point.fetched_at), day: dayKey(point.fetched_at) }))
+    .filter((entry): entry is { point: PriceHistoryPoint; ms: number; day: string } =>
+      Number.isFinite(entry.ms) && entry.day !== null,
+    )
+    .sort((a, b) => b.ms - a.ms);
+
+  if (dated.length === 0) {
+    return {
+      new: { cents: null, sources: [], sampleDays: 0 },
+      used: { cents: null, sources: [], sampleDays: 0 },
+      windowDays,
+      latestAt: null,
+      snapshots: 0,
+    };
+  }
+
+  const latestDay = dated[0].day;
+  const cutoff = new Date(Date.parse(`${latestDay}T00:00:00Z`) - (windowDays - 1) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const inWindow = dated.filter((entry) => entry.day >= cutoff);
+
+  const condition = (
+    valueOf: (point: PriceHistoryPoint) => number | null,
+    sourcesOf: (point: PriceHistoryPoint) => SourceValue[],
+  ): TypicalCondition => {
+    const daily = new Map<string, { cents: number; sources: string[] }>();
+    for (const entry of inWindow) {
+      if (daily.has(entry.day)) continue;
+      const cents = valueOf(entry.point);
+      if (cents === null) continue;
+      daily.set(entry.day, {
+        cents,
+        sources: sourceLabels(sourcesOf(entry.point)),
+      });
+    }
+    const closes = [...daily.values()];
+    const sources: string[] = [];
+    for (const close of closes) {
+      for (const source of close.sources) {
+        if (!sources.includes(source)) sources.push(source);
+      }
+    }
+    return {
+      cents: median(closes.map((close) => close.cents)),
+      sources,
+      sampleDays: closes.length,
+    };
+  };
+
+  return {
+    new: condition(
+      (point) => point.unopened_cents,
+      (point) => point.sealed_sources,
+    ),
+    used: condition(
+      (point) => point.opened_cents,
+      (point) => point.opened_sources,
+    ),
+    windowDays,
+    latestAt: dated[0].point.fetched_at,
+    snapshots: inWindow.length,
+  };
+}
 
 /**
  * How a source is named on screen.
@@ -86,6 +219,23 @@ export function rescanSummary(report: RescanReport): string {
   if (report.unpriced > 0) parts.push(`${report.unpriced} had no price`);
   if (report.failed.length > 0) parts.push(`${report.failed.length} failed`);
   return `${parts.join(" · ")}.`;
+}
+
+/** A determinate percentage for the live scan bar, or null while preparing. */
+export function scanProgressPct(status: RescanStatus | null): number | null {
+  if (!status || !status.running || status.total <= 0) return null;
+  return Math.min(100, Math.max(0, Math.round((status.completed / status.total) * 100)));
+}
+
+/** One live-status line for the price update, naming the current set when known. */
+export function scanStatusLabel(status: RescanStatus | null): string {
+  if (!status || !status.running) return "Preparing price update…";
+  if (status.total <= 0) return "Preparing price update…";
+  const base = `Scanning ${count(status.completed)} of ${count(status.total)} sets`;
+  const active = status.active_sets?.length ?? 0;
+  if (active > 1) return `${base} · ${active} in flight`;
+  if (active === 0 && status.current_set) return `${base} · ${status.current_set}`;
+  return base;
 }
 
 /**

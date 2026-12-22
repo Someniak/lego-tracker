@@ -58,6 +58,29 @@ pub struct PriceRow {
     pub refused_sources: Vec<RefusedSource>,
 }
 
+/// One historical price snapshot kept for a set.
+#[derive(Debug, serde::Serialize)]
+pub struct PriceHistoryPoint {
+    pub fetched_at: String,
+    pub intro_cents: Option<i64>,
+    pub unopened_cents: Option<i64>,
+    pub opened_cents: Option<i64>,
+    pub sealed_sources: Vec<SourceValue>,
+    pub opened_sources: Vec<SourceValue>,
+    pub market_sources: Vec<String>,
+    pub market_listings: Option<i64>,
+    /// True when this historical snapshot is older than `STALE_AFTER_DAYS`.
+    pub is_stale: bool,
+}
+
+/// A set's retained price history, newest first, for its individual page.
+#[derive(Debug, serde::Serialize)]
+pub struct KitPriceHistory {
+    pub kit_id: i64,
+    pub set_number: String,
+    pub history: Vec<PriceHistoryPoint>,
+}
+
 /// The whole screen in one response, totals included, so the table and its
 /// headline can never disagree.
 #[derive(Debug, serde::Serialize)]
@@ -181,6 +204,44 @@ pub struct RescanReport {
     /// otherwise invisible: it contributes nothing to the mean, and the screen
     /// would report an average taken over fewer figures than expected.
     pub refused: Vec<RefusedSource>,
+}
+
+/// Live activity for one price source during a full rescan.
+#[derive(Debug, serde::Serialize)]
+pub struct SourceProgress {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Set lookups querying this source right now.
+    pub active: i64,
+    /// Set-source lookups started for this source in the current run.
+    pub queried: i64,
+}
+
+/// One set currently being queried in a full rescan.
+#[derive(Debug, serde::Serialize)]
+pub struct ActiveSetProgress {
+    pub set_number: String,
+    pub name: String,
+}
+
+/// A full rescan's live progress for the owner that started it.
+///
+/// Idle status is all zeros with empty lists; while running, `total` is the
+/// number of owned sets to walk and `completed` is how many already have an
+/// outcome (so `refreshed + unpriced + failed == completed`). `active_sets`
+/// carries each in-flight set's code and title, and `sources` shows which APIs
+/// were queried with how many lookups are active.
+#[derive(Debug, serde::Serialize)]
+pub struct RefreshStatus {
+    pub running: bool,
+    pub total: i64,
+    pub completed: i64,
+    pub refreshed: i64,
+    pub unpriced: i64,
+    pub failed: i64,
+    pub current_set: Option<String>,
+    pub active_sets: Vec<ActiveSetProgress>,
+    pub sources: Vec<SourceProgress>,
 }
 
 /// A source that refused requests during a rescan.

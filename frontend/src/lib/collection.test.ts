@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { copiesForKit, conditionLabel, filterKits, gain, themeShares } from "./collection";
+import {
+  copiesForKit,
+  conditionLabel,
+  copyValueCaption,
+  filterKits,
+  gain,
+  ownedValueChange,
+  themeShares,
+} from "./collection";
 import type { Copy, Kit } from "./types";
 
 function kit(overrides: Partial<Kit>): Kit {
@@ -19,7 +27,13 @@ function kit(overrides: Partial<Kit>): Kit {
     owned_pieces: 4514,
     owned_value_cents: 39999,
     spent_cents: 30000,
+    paid_known: true,
     condition: "complete",
+    conditions: [{ condition: "complete", copies: 1 }],
+    market_new_cents: null,
+    market_used_cents: null,
+    market_fetched_at: null,
+    market_is_stale: false,
     ...overrides,
   };
 }
@@ -77,6 +91,8 @@ describe("copiesForKit", () => {
       condition: "complete",
       quantity: 1,
       purchase_price_cents: 0,
+      purchase_price_recorded: false,
+      is_gift: false,
       purchase_date: null,
       value_cents: null,
       storage_location: "",
@@ -87,8 +103,13 @@ describe("copiesForKit", () => {
       updated_at: "",
       kit_name: "",
       set_number: "",
-      total_value_cents: 0,
-      effective_value_cents: 0,
+      total_value_cents: null,
+      effective_value_cents: null,
+      effective_paid_cents: null,
+      paid_source: "none",
+      value_source: "none",
+      value_fetched_at: null,
+      value_is_stale: false,
     }) as Copy;
 
   it("returns only that kit's copies", () => {
@@ -99,6 +120,80 @@ describe("copiesForKit", () => {
   it("puts live copies before sold ones", () => {
     const out = copiesForKit([copy(1, 10, true), copy(2, 10, false)], 10);
     expect(out.map((c) => c.is_sold)).toEqual([false, true]);
+  });
+});
+
+describe("copyValueCaption", () => {
+  it("names manual, market, retail and unknown sources without faking zero", () => {
+    expect(
+      copyValueCaption({
+        value_source: "manual",
+        value_cents: 60000,
+        effective_value_cents: 60000,
+        value_fetched_at: null,
+        value_is_stale: false,
+      }),
+    ).toBe("Valued at €600.00 each by you");
+    const market = copyValueCaption({
+      value_source: "market",
+      value_cents: null,
+      effective_value_cents: 50000,
+      value_fetched_at: "2026-12-01T00:00:00Z",
+      value_is_stale: true,
+    });
+    expect(market).toContain("Market estimate €500.00 each");
+    expect(market).toContain("as of 1 Dec 2026");
+    expect(market).toContain("stale");
+    expect(
+      copyValueCaption({
+        value_source: "retail",
+        value_cents: null,
+        effective_value_cents: 30000,
+        value_fetched_at: null,
+        value_is_stale: false,
+      }),
+    ).toBe("Valued at retail (€300.00 each)");
+    expect(
+      copyValueCaption({
+        value_source: "none",
+        value_cents: null,
+        effective_value_cents: null,
+        value_fetched_at: null,
+        value_is_stale: false,
+      }),
+    ).toBe("Not valued yet — no market data");
+  });
+});
+
+describe("ownedValueChange", () => {
+  const base = {
+    owned_value_cents: 50_000,
+    spent_cents: 30_000,
+    paid_known: true,
+  };
+
+  it("reports a signed percent and direction against Paid", () => {
+    expect(ownedValueChange(base)).toEqual({ deltaCents: 20_000, pct: 67, tone: "up" });
+    expect(ownedValueChange({ ...base, owned_value_cents: 18_000 })).toEqual({
+      deltaCents: -12_000,
+      pct: -40,
+      tone: "down",
+    });
+    expect(ownedValueChange({ ...base, owned_value_cents: 30_000 })).toEqual({
+      deltaCents: 0,
+      pct: 0,
+      tone: "flat",
+    });
+  });
+
+  it("leaves the percent null when Paid is zero, and hides the comparison when unknown", () => {
+    expect(ownedValueChange({ ...base, spent_cents: 0 })).toEqual({
+      deltaCents: 50_000,
+      pct: null,
+      tone: "up",
+    });
+    expect(ownedValueChange({ ...base, paid_known: false })).toBeNull();
+    expect(ownedValueChange({ ...base, owned_value_cents: 0 })).toBeNull();
   });
 });
 

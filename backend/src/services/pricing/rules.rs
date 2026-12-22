@@ -183,18 +183,18 @@ pub fn totals_of(rows: &[PriceRow]) -> PriceTotals {
         }
 
         // A gain is only meaningful where both numbers exist for the same boxes.
-        if let (Some(intro), Some(unopened)) = (row.intro_cents, row.unopened_cents) {
-            if sealed_boxes > 0 {
-                totals.compared_sets += 1;
-                totals.unopened_gain_cents += (unopened - intro) * sealed_boxes;
-                unopened_base += intro * sealed_boxes;
-            }
+        if let (Some(intro), Some(unopened)) = (row.intro_cents, row.unopened_cents)
+            && sealed_boxes > 0
+        {
+            totals.compared_sets += 1;
+            totals.unopened_gain_cents += (unopened - intro) * sealed_boxes;
+            unopened_base += intro * sealed_boxes;
         }
-        if let (Some(intro), Some(opened)) = (row.intro_cents, row.opened_cents) {
-            if opened_boxes > 0 {
-                totals.opened_gain_cents += (opened - intro) * opened_boxes;
-                opened_base += intro * opened_boxes;
-            }
+        if let (Some(intro), Some(opened)) = (row.intro_cents, row.opened_cents)
+            && opened_boxes > 0
+        {
+            totals.opened_gain_cents += (opened - intro) * opened_boxes;
+            opened_base += intro * opened_boxes;
         }
     }
 

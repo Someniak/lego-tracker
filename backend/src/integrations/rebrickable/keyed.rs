@@ -1,23 +1,20 @@
-//! Rebrickable's keyed API: set fallback facts and part lookups.
+//! Rebrickable's keyed API: catalog set facts.
 //!
 //! Rebrickable needs an API key, sent as `Authorization: key <key>`. The key is
 //! optional: when it is absent this provider reports `configured = false` and
-//! the registry falls back to the public Brickset page / parts CSV.
+//! the registry falls back to the public Brickset page.
 use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::http::BROWSER_UA;
-use crate::integrations::model::{
-    PartRecord, SetPage, normalize_part_number, normalize_set_number,
-};
+use crate::integrations::http::{BROWSER_UA, redact_url, transport_kind};
+use crate::integrations::model::{SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 const DEFAULT_BASE_URL: &str = "https://rebrickable.com/api/v3";
-const BASE_URL_ENV: &str = "REBRICKABLE_BASE_URL";
-const API_KEY_ENV: &str = "REBRICKABLE_API_KEY";
 
 #[derive(Clone)]
 pub struct Rebrickable {
@@ -28,9 +25,16 @@ pub struct Rebrickable {
 
 impl Rebrickable {
     pub fn from_env() -> Self {
+        Self::from_settings(&ProviderSettings::from_env())
+    }
+
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
         Self::new(
-            std::env::var(API_KEY_ENV).unwrap_or_default().trim(),
-            std::env::var(BASE_URL_ENV).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string()),
+            settings.rebrickable_api_key.clone(),
+            settings
+                .rebrickable_api_base_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
         )
     }
 
@@ -38,8 +42,8 @@ impl Rebrickable {
         Self {
             api_key: api_key.into().trim().to_string(),
             base_url: base_url.into().trim_end_matches('/').to_string(),
-            // Keyed API calls are cheap but still paced; bulk import no longer
-            // fires fifty of them in the same millisecond.
+            // Keyed API calls are cheap but still paced so one lookup's theme
+            // and minifig calls do not fire at the same instant.
             pacer: Pacer::new(100),
         }
     }
@@ -63,6 +67,7 @@ impl Rebrickable {
         }
         self.pacer.wait();
         let url = format!("{}{}", self.base_url, path);
+        let safe_url = redact_url(&url);
         let response = ureq::get(&url)
             .set("Authorization", &format!("key {}", self.api_key))
             .set("Accept", "application/json")
@@ -74,7 +79,7 @@ impl Rebrickable {
             Ok(res) => res,
             Err(ureq::Error::Status(404, _)) => return Ok(None),
             Err(ureq::Error::Status(401 | 403, _)) => {
-                tracing::warn!(%url, "Rebrickable rejected the API key");
+                tracing::warn!(%safe_url, "Rebrickable rejected the API key");
                 return Err(ServiceError::domain(
                     "catalog_unavailable",
                     "The Rebrickable API key was rejected; check REBRICKABLE_API_KEY.",
@@ -82,7 +87,7 @@ impl Rebrickable {
                 ));
             }
             Err(ureq::Error::Status(429, _)) => {
-                tracing::warn!(%url, "Rebrickable rate-limited the request");
+                tracing::warn!(%safe_url, "Rebrickable rate-limited the request");
                 return Err(ServiceError::domain(
                     "catalog_rate_limited",
                     "Rebrickable is rate-limiting lookups. Try again shortly.",
@@ -90,7 +95,7 @@ impl Rebrickable {
                 ));
             }
             Err(ureq::Error::Status(code, _)) => {
-                tracing::warn!(status = code, %url, "Rebrickable answered with an error");
+                tracing::warn!(status = code, %safe_url, "Rebrickable answered with an error");
                 return Err(ServiceError::domain(
                     "catalog_unavailable",
                     "The Rebrickable catalog could not be reached.",
@@ -98,7 +103,11 @@ impl Rebrickable {
                 ));
             }
             Err(err) => {
-                tracing::warn!(error = %err, %url, "Rebrickable unreachable");
+                tracing::warn!(
+                    error = %transport_kind(&err),
+                    %safe_url,
+                    "Rebrickable unreachable"
+                );
                 return Err(ServiceError::domain(
                     "catalog_unreachable",
                     "The Rebrickable catalog could not be reached.",
@@ -108,7 +117,7 @@ impl Rebrickable {
         };
 
         let body = response.into_string().map_err(|err| {
-            tracing::warn!(error = %err, %url, "Rebrickable returned unreadable text");
+            tracing::warn!(error = %err, %safe_url, "Rebrickable returned unreadable text");
             ServiceError::domain(
                 "catalog_bad_response",
                 "The Rebrickable catalog returned an unreadable response.",
@@ -116,7 +125,7 @@ impl Rebrickable {
             )
         })?;
         let value: Value = serde_json::from_str(&body).map_err(|err| {
-            tracing::warn!(error = %err, %url, "Rebrickable returned invalid JSON");
+            tracing::warn!(error = %err, %safe_url, "Rebrickable returned invalid JSON");
             ServiceError::domain(
                 "catalog_bad_response",
                 "The Rebrickable catalog returned an unreadable response.",
@@ -190,10 +199,6 @@ impl Provider for Rebrickable {
         true
     }
 
-    fn supports_parts(&self) -> bool {
-        true
-    }
-
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
         let number = normalize_set_number(normalized_set_number).ok_or_else(|| {
             ServiceError::bad_request(
@@ -248,40 +253,5 @@ impl Provider for Rebrickable {
                 .and_then(Value::as_str)
                 .map(str::to_string),
         })
-    }
-
-    fn fetch_part(&self, part_number: &str) -> ApiResult<Option<PartRecord>> {
-        let number = normalize_part_number(part_number).ok_or_else(|| {
-            ServiceError::bad_request(
-                "invalid_part_number",
-                "A part number is letters and digits, like 3001.",
-            )
-        })?;
-        let Some(value) = self.get_json(&format!("/lego/parts/{number}/"))? else {
-            return Ok(None);
-        };
-        let name = match value.get("name").and_then(Value::as_str) {
-            Some(name) if !name.is_empty() => name.to_string(),
-            _ => {
-                return Err(ServiceError::domain(
-                    "catalog_bad_response",
-                    "The Rebrickable catalog returned a part without a name.",
-                    axum::http::StatusCode::BAD_GATEWAY,
-                ));
-            }
-        };
-        Ok(Some(PartRecord {
-            part_number: value
-                .get("part_num")
-                .and_then(Value::as_str)
-                .unwrap_or(&number)
-                .to_string(),
-            name,
-            material: value
-                .get("part_material")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-        }))
     }
 }

@@ -12,11 +12,15 @@ import {
   priceDeltaPct,
   refusedLine,
   rescanSummary,
+  scanProgressPct,
+  scanStatusLabel,
   signedPct,
   sortPrices,
   sourceList,
+  TYPICAL_WINDOW_DAYS,
+  typicalPrices,
 } from "./pricing";
-import type { PriceRow, PriceTotals, RescanReport } from "./types";
+import type { PriceHistoryPoint, PriceRow, PriceTotals, RescanReport, RescanStatus } from "./types";
 
 function row(over: Partial<PriceRow> = {}): PriceRow {
   return {
@@ -304,6 +308,133 @@ describe("rescanSummary", () => {
   });
 });
 
+describe("scan progress helpers", () => {
+  const status = (over: Partial<RescanStatus> = {}): RescanStatus => ({
+    running: true,
+    total: 27,
+    completed: 5,
+    refreshed: 3,
+    unpriced: 1,
+    failed: 1,
+    current_set: "75192",
+    active_sets: [{ set_number: "75192", name: "Millennium Falcon" }],
+    sources: [],
+    ...over,
+  });
+
+  it("is indeterminate while preparing and determinate once the total is known", () => {
+    expect(scanProgressPct(null)).toBeNull();
+    expect(scanProgressPct(status({ total: 0, completed: 0 }))).toBeNull();
+    expect(scanProgressPct(status())).toBe(19);
+    expect(scanProgressPct(status({ running: false }))).toBeNull();
+  });
+
+  it("names the current set while scanning", () => {
+    expect(scanStatusLabel(status())).toBe("Scanning 5 of 27 sets");
+    expect(scanStatusLabel(status({ active_sets: [], current_set: "75192" }))).toBe(
+      "Scanning 5 of 27 sets · 75192",
+    );
+    expect(scanStatusLabel(status({ active_sets: [], current_set: null }))).toBe(
+      "Scanning 5 of 27 sets",
+    );
+    expect(scanStatusLabel(status({ total: 0 }))).toBe("Preparing price update…");
+    expect(scanStatusLabel(status({ running: false }))).toBe("Preparing price update…");
+  });
+
+  it("shows how many sets are in flight when concurrent", () => {
+    expect(
+      scanStatusLabel(
+        status({
+          active_sets: [
+            { set_number: "75192", name: "Millennium Falcon" },
+            { set_number: "10305", name: "Lion Knights' Castle" },
+            { set_number: "10276", name: "Colosseum" },
+          ],
+        }),
+      ),
+    ).toBe("Scanning 5 of 27 sets · 3 in flight");
+  });
+});
+
+describe("typicalPrices", () => {
+  function historyPoint(
+    fetched_at: string,
+    unopened_cents: number | null,
+    opened_cents: number | null,
+    sealed_sources: PriceHistoryPoint["sealed_sources"] = [],
+    opened_sources: PriceHistoryPoint["opened_sources"] = [],
+  ): PriceHistoryPoint {
+    return {
+      fetched_at,
+      intro_cents: null,
+      unopened_cents,
+      opened_cents,
+      sealed_sources,
+      opened_sources,
+      market_sources: [],
+      market_listings: null,
+      is_stale: false,
+    };
+  }
+
+  it("takes the median of the latest three daily closes and ignores older days", () => {
+    const source = (id: string, label: string, cents: number) => ({ source: id, label, cents });
+    const typical = typicalPrices([
+      historyPoint(
+        "2026-12-20T16:00:00Z",
+        3000,
+        5000,
+        [source("brickowl-api", "BrickOwl", 3000)],
+        [source("brickowl-api", "BrickOwl", 5000)],
+      ),
+      // An earlier rescan on the same day must not weight that day.
+      historyPoint(
+        "2026-12-20T10:00:00Z",
+        9000,
+        6000,
+        [source("brickowl-api", "BrickOwl", 9000)],
+        [source("brickset", "Brickset", 6000)],
+      ),
+      historyPoint(
+        "2026-12-19T10:00:00Z",
+        1000,
+        7000,
+        [source("brickset", "Brickset", 1000)],
+        [source("brickset", "Brickset", 7000)],
+      ),
+      historyPoint(
+        "2026-12-18T10:00:00Z",
+        2000,
+        null,
+        [source("brickowl-api", "BrickOwl", 2000)],
+      ),
+      historyPoint("2026-12-17T10:00:00Z", 9999, 9999),
+    ]);
+
+    expect(typical.windowDays).toBe(TYPICAL_WINDOW_DAYS);
+    expect(typical.latestAt).toBe("2026-12-20T16:00:00Z");
+    expect(typical.snapshots).toBe(4);
+    expect(typical.new.cents).toBe(2000);
+    expect(typical.new.sampleDays).toBe(3);
+    expect(typical.new.sources).toEqual(["BrickOwl", "Brickset"]);
+    // Used has only two daily closes: mean of the middle two (5000, 7000).
+    expect(typical.used.cents).toBe(6000);
+    expect(typical.used.sampleDays).toBe(2);
+    expect(typical.used.sources).toEqual(["BrickOwl", "Brickset"]);
+  });
+
+  it("uses the single daily close when only one day exists, and null when all values are missing", () => {
+    const one = typicalPrices([historyPoint("2026-12-20T10:00:00Z", 4200, null)]);
+    expect(one.new.cents).toBe(4200);
+    expect(one.used.cents).toBeNull();
+    expect(one.new.sampleDays).toBe(1);
+
+    const empty = typicalPrices([]);
+    expect(empty.new.cents).toBeNull();
+    expect(empty.latestAt).toBeNull();
+  });
+});
+
 describe("refusedLine", () => {
   it("is empty when every source answered", () => {
     expect(refusedLine([])).toBe("");
@@ -322,8 +453,8 @@ describe("refusedLine", () => {
     expect(
       refusedLine([
         { id: "brickowl", label: "BrickOwl", sets: 2 },
-        { id: "bricklink", label: "BrickLink", sets: 1 },
+        { id: "brickset", label: "Brickset", sets: 1 },
       ]),
-    ).toBe("BrickOwl refused 2 sets; BrickLink refused 1 set");
+    ).toBe("BrickOwl refused 2 sets; Brickset refused 1 set");
   });
 });

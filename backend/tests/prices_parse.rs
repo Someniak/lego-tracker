@@ -1,5 +1,4 @@
 //! Public price parser and aggregation tests.
-use lego_tracker::integrations::bricklink::public::parse_bricklink;
 use lego_tracker::integrations::brickowl::public::{
     bare_set_number, collapse_markup, parse_brickowl, slugify,
 };
@@ -126,30 +125,6 @@ fn a_condition_split_by_markup_is_still_recognised() {
     assert_eq!(collapse_markup("New\n  (Sealed)"), "New (Sealed)");
 }
 
-/// BrickLink's page has no prices today. The parser must say so rather than
-/// returning a zero, which would read as "worthless".
-#[test]
-fn bricklink_reports_no_prices_rather_than_zero() {
-    let html = "<html><body>227 Lots For Sale [%mDisplaySalePrice%]</body></html>";
-    let quote = parse_bricklink(html);
-    assert_eq!(quote.sealed_cents, None);
-    assert_eq!(quote.opened_cents, None);
-    assert!(!quote.has_market());
-}
-
-/// If BrickLink ever server-renders a guide table, this is already able to
-/// read it — which is what makes promoting the source a one-line change.
-#[test]
-fn bricklink_reads_a_guide_table_if_one_appears() {
-    let html = r#"
-        <table><tr><th>Used</th><td>€388.00</td></tr>
-               <tr><th>New</th><td>€359.00</td></tr></table>"#;
-    let quote = parse_bricklink(html);
-    assert_eq!(quote.opened_cents, Some(38_800));
-    assert_eq!(quote.sealed_cents, Some(35_900));
-    assert!(quote.has_market());
-}
-
 // ----------------------------------------------------- mean aggregation
 
 /// The mean is over every figure discovered, rounded half-up. This is the
@@ -184,8 +159,8 @@ fn the_mean_is_rounded_half_up_over_every_figure() {
             cents: 100,
         },
         SourceValue {
-            source: SourceId::new("bricklink"),
-            label: "BrickLink".into(),
+            source: SourceId::new("other"),
+            label: "Other".into(),
             cents: 100,
         },
     ];
@@ -245,7 +220,7 @@ fn listing_counts_accumulate_across_sources() {
 
 #[test]
 fn source_ids_serialise_as_transparent_dynamic_strings() {
-    for id in ["brickset", "brickowl", "bricklink", "custom-source"] {
+    for id in ["brickset", "brickowl", "custom-source"] {
         let source = SourceId::new(id);
         assert_eq!(source.as_str(), id);
         // The serialised form must agree with `as_str()`, so the SPA and the

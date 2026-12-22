@@ -2,7 +2,7 @@
 
 # Base images are parameterised so a CI mirror can route them; the defaults are
 # the public images, which is what a local build uses unchanged.
-ARG RUST_IMAGE=rust:1.90-slim
+ARG RUST_IMAGE=rust:1.94-slim
 ARG NODE_IMAGE=node:22-slim
 ARG DEBIAN_IMAGE=debian:bookworm-slim
 
@@ -31,13 +31,19 @@ COPY backend/Cargo.toml backend/Cargo.lock* ./
 RUN mkdir -p src migrations \
     && echo "fn main() {}" > src/main.rs \
     && echo "" > src/lib.rs \
-    && cargo build --release \
+    && cargo build --release --locked \
     && rm -rf src target/release/deps/lego_tracker* target/release/lego-tracker*
 
 FROM backend-deps AS backend
+# sqlite3 backs the dev database targets (`make db-shell`, `make db-backup`),
+# which exec into this stage. Install it before the source copy so it stays
+# cached when backend/ changes.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends sqlite3 \
+    && rm -rf /var/lib/apt/lists/*
 COPY backend/ ./
 # Touch main.rs so cargo relinks our binary rather than reusing the stub above.
-RUN touch src/main.rs src/lib.rs && cargo build --release
+RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 
 # ---- stage 3: the runtime image ----
 # One container: the binary serves the built SPA from the same origin, which is
@@ -45,9 +51,10 @@ RUN touch src/main.rs src/lib.rs && cargo build --release
 FROM ${DEBIAN_IMAGE} AS runtime
 
 # ca-certificates for outbound TLS (there is none today, but the image should not
-# be a trap the day one is added); curl backs the healthcheck.
+# be a trap the day one is added); curl backs the healthcheck; sqlite3 backs the
+# documented `.backup` commands in docs/OPS.MD.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

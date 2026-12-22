@@ -3,8 +3,8 @@
  * One `AppState` is cloned into every handler (it is `Arc`-backed internally),
  * so nothing reaches for a global.
  */
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use axum_extra::extract::cookie::SameSite;
+use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
@@ -27,7 +28,7 @@ pub struct AppState {
     /// Keyed API providers with keyless public fallbacks, running through one
     /// registry. A fresh install with no keys still uses the public routes.
     pub providers: Registry,
-    /// Where set and part pictures come from. Keyless CDNs.
+    /// Where set pictures come from. Keyless CDNs.
     pub images: images::Sources,
     /// Single-flight locks for cacheable external lookups, so two concurrent
     /// requests for the same cold key do not both hit the upstream.
@@ -65,10 +66,53 @@ impl KeyedLocks {
     }
 }
 
-/// Tracks which owners currently have a full rescan in flight.
+/// One price source's in-flight and cumulative activity during a full rescan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveSource {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// How many set lookups are querying this source right now.
+    pub active: usize,
+    /// How many set-source lookups have been started in this run.
+    pub queried: usize,
+}
+
+/// One set currently in flight during a full rescan, with its display title.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveSet {
+    pub set_number: String,
+    pub name: String,
+}
+
+/// Snapshot of one owner's full rescan: how far it is and how its finished sets
+/// were classified, plus the sets/sources currently in flight.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RescanProgress {
+    pub total: i64,
+    pub completed: i64,
+    pub refreshed: i64,
+    pub unpriced: i64,
+    pub failed: i64,
+    /// First active set's number in launch order, kept for compatibility.
+    pub current_set: Option<String>,
+    /// Every set currently being looked up, in launch order, with its title.
+    pub active_sets: Vec<ActiveSet>,
+    /// Sources queried in this run so far, with how many are active now.
+    pub sources: Vec<ActiveSource>,
+}
+
+/// How one finished set in a full rescan is counted toward progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RescanOutcome {
+    Refreshed,
+    Unpriced,
+    Failed,
+}
+
+/// Tracks which owners currently have a full rescan in flight, and its progress.
 #[derive(Clone, Default)]
 pub struct RescanGuard {
-    active: Arc<Mutex<HashSet<OwnerId>>>,
+    active: Arc<Mutex<HashMap<OwnerId, RescanProgress>>>,
 }
 
 impl RescanGuard {
@@ -78,18 +122,166 @@ impl RescanGuard {
             .active
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        active.insert(owner_id).then(|| RescanPermit {
+        if active.contains_key(&owner_id) {
+            return None;
+        }
+        active.insert(owner_id, RescanProgress::default());
+        Some(RescanPermit {
             guard: self.clone(),
             owner_id,
+            tracker: RescanTracker {
+                guard: self.clone(),
+                owner_id,
+            },
         })
+    }
+
+    /// The owner's in-flight rescan progress, or `None` when none is running.
+    pub fn progress(&self, owner_id: OwnerId) -> Option<RescanProgress> {
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.get(&owner_id).cloned()
     }
 }
 
-/// Releases the rescan slot when dropped, including on early return or panic.
+/// Cloneable progress handle carried into concurrent rescan tasks.
+///
+/// Unlike [`RescanPermit`], dropping a tracker never releases the owner's slot;
+/// the permit owns that lifetime.
+#[derive(Clone)]
+pub struct RescanTracker {
+    guard: RescanGuard,
+    owner_id: OwnerId,
+}
+
+impl RescanTracker {
+    /// Record how many owned sets the run will walk.
+    pub fn set_total(&self, total: i64) {
+        self.update(|progress| progress.total = total);
+    }
+
+    /// Mark a set — with its title — as in flight.
+    pub fn begin_set(&self, set_number: &str, name: &str) {
+        self.update(|progress| {
+            if !progress
+                .active_sets
+                .iter()
+                .any(|seen| seen.set_number == set_number)
+            {
+                progress.active_sets.push(ActiveSet {
+                    set_number: set_number.to_string(),
+                    name: name.to_string(),
+                });
+            }
+            progress.current_set = progress
+                .active_sets
+                .first()
+                .map(|seen| seen.set_number.clone());
+        });
+    }
+
+    /// Count one finished set and remove it from the in-flight list.
+    pub fn finish_set(&self, set_number: &str, outcome: RescanOutcome) {
+        self.update(|progress| {
+            progress
+                .active_sets
+                .retain(|seen| seen.set_number != set_number);
+            progress.current_set = progress
+                .active_sets
+                .first()
+                .map(|seen| seen.set_number.clone());
+            progress.completed += 1;
+            match outcome {
+                RescanOutcome::Refreshed => progress.refreshed += 1,
+                RescanOutcome::Unpriced => progress.unpriced += 1,
+                RescanOutcome::Failed => progress.failed += 1,
+            }
+        });
+    }
+
+    /// Mark one source lookup as active until the returned guard drops.
+    pub fn enter_source(&self, id: &'static str, label: &'static str) -> ActiveSourceGuard {
+        self.update(|progress| {
+            if let Some(source) = progress.sources.iter_mut().find(|seen| seen.id == id) {
+                source.active += 1;
+                source.queried += 1;
+            } else {
+                progress.sources.push(ActiveSource {
+                    id,
+                    label,
+                    active: 1,
+                    queried: 1,
+                });
+            }
+        });
+        ActiveSourceGuard {
+            tracker: self.clone(),
+            id,
+        }
+    }
+
+    fn leave_source(&self, id: &'static str) {
+        self.update(|progress| {
+            if let Some(source) = progress.sources.iter_mut().find(|seen| seen.id == id) {
+                source.active = source.active.saturating_sub(1);
+            }
+        });
+    }
+
+    fn update(&self, change: impl FnOnce(&mut RescanProgress)) {
+        let mut active = self
+            .guard
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(progress) = active.get_mut(&self.owner_id) {
+            change(progress);
+        }
+    }
+}
+
+/// Marks one source lookup active and decrements it on every exit path.
+pub struct ActiveSourceGuard {
+    tracker: RescanTracker,
+    id: &'static str,
+}
+
+impl Drop for ActiveSourceGuard {
+    fn drop(&mut self) {
+        self.tracker.leave_source(self.id);
+    }
+}
+
+/// Releasing the permit also removes its progress, including on early return or panic.
 #[must_use = "dropping the permit immediately releases the rescan slot"]
 pub struct RescanPermit {
     guard: RescanGuard,
     owner_id: OwnerId,
+    tracker: RescanTracker,
+}
+
+impl RescanPermit {
+    /// Cloneable progress handle for tasks doing the rescan's work.
+    pub fn tracker(&self) -> RescanTracker {
+        self.tracker.clone()
+    }
+
+    /// Record how many owned sets the run will walk.
+    pub fn set_total(&self, total: i64) {
+        self.tracker.set_total(total);
+    }
+
+    /// Mark a set — with its title — as in flight.
+    pub fn begin_set(&self, set_number: &str, name: &str) {
+        self.tracker.begin_set(set_number, name);
+    }
+
+    /// Count one finished set and remove it from the in-flight list.
+    pub fn finish_set(&self, set_number: &str, outcome: RescanOutcome) {
+        self.tracker.finish_set(set_number, outcome);
+    }
 }
 
 impl Drop for RescanPermit {
@@ -111,76 +303,160 @@ const LOGIN_MAX_KEYS: usize = 1024;
 ///
 /// Only failures are counted, so a valid login clears the counter. Kept in
 /// memory: a restart clears lockouts, which is preferable to a persisted table
-/// for a single-user tracker.
+/// for a single-user tracker. Keys are fixed-size SHA-256 digests rather than
+/// the raw email, so even a future caller passing an oversized string cannot
+/// grow the map by more than a constant per entry.
 #[derive(Clone, Default)]
 pub struct LoginLimiter {
-    attempts: Arc<Mutex<HashMap<String, Attempts>>>,
+    attempts: Arc<Mutex<HashMap<[u8; 32], Attempts>>>,
 }
 
 struct Attempts {
-    count: usize,
+    failures: usize,
+    in_flight: usize,
     first_at: Instant,
 }
 
+/// One admitted credential check. Admission reserves a slot atomically with the
+/// check so concurrent bursts cannot all pass `begin` before failures land.
+///
+/// Call [`LoginAttempt::succeeded`] on a valid login or
+/// [`LoginAttempt::failed`] on a credential mismatch. Dropping the guard without
+/// settling releases the reservation without consuming the quota, keeping
+/// database or validation errors out of the failure count.
+pub struct LoginAttempt {
+    limiter: LoginLimiter,
+    key: [u8; 32],
+    settled: bool,
+}
+
 impl LoginLimiter {
-    /// Reject a login before hashing if this address has exhausted its window.
-    pub fn check(&self, email: &str) -> ApiResult<()> {
+    /// Reserve an attempt before hashing if this address has quota left.
+    pub fn begin(&self, email: &str) -> ApiResult<LoginAttempt> {
         let now = Instant::now();
+        let key = login_key(email);
         let mut attempts = self
             .attempts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         prune_expired(&mut attempts, now);
         if attempts
-            .get(email)
-            .is_some_and(|entry| entry.count >= LOGIN_MAX_FAILURES)
+            .get(&key)
+            .is_some_and(|entry| entry.failures + entry.in_flight >= LOGIN_MAX_FAILURES)
         {
-            return Err(ServiceError::domain(
-                "too_many_attempts",
-                "Too many failed sign-in attempts. Try again shortly.",
-                StatusCode::TOO_MANY_REQUESTS,
-            ));
+            return Err(too_many_attempts());
         }
-        Ok(())
+        if !attempts.contains_key(&key) && attempts.len() >= LOGIN_MAX_KEYS {
+            evict_oldest(&mut attempts);
+        }
+        let entry = attempts.entry(key).or_insert(Attempts {
+            failures: 0,
+            in_flight: 0,
+            first_at: now,
+        });
+        entry.in_flight += 1;
+        Ok(LoginAttempt {
+            limiter: self.clone(),
+            key,
+            settled: false,
+        })
     }
 
-    /// Count one failed credential check.
-    pub fn record_failure(&self, email: &str) {
+    fn settle_success(&self, key: [u8; 32]) {
         let now = Instant::now();
         let mut attempts = self
             .attempts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        prune_expired(&mut attempts, now);
-        let entry = attempts.entry(email.to_string()).or_insert(Attempts {
-            count: 0,
-            first_at: now,
-        });
-        entry.count += 1;
+        if let Some(entry) = attempts.get_mut(&key) {
+            entry.in_flight = entry.in_flight.saturating_sub(1);
+            entry.failures = 0;
+            if entry.in_flight == 0 {
+                attempts.remove(&key);
+            } else {
+                entry.first_at = now;
+            }
+        }
     }
 
-    /// A successful login clears the failure window for that address.
-    pub fn reset(&self, email: &str) {
+    fn settle_failure(&self, key: [u8; 32]) {
+        let now = Instant::now();
         let mut attempts = self
             .attempts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        attempts.remove(email);
+        let entry = attempts.entry(key).or_insert(Attempts {
+            failures: 0,
+            in_flight: 0,
+            first_at: now,
+        });
+        entry.in_flight = entry.in_flight.saturating_sub(1);
+        entry.failures += 1;
+    }
+
+    fn release(&self, key: [u8; 32]) {
+        let mut attempts = self
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = attempts.get_mut(&key) {
+            entry.in_flight = entry.in_flight.saturating_sub(1);
+            if entry.failures == 0 && entry.in_flight == 0 {
+                attempts.remove(&key);
+            }
+        }
     }
 }
 
-fn prune_expired(attempts: &mut HashMap<String, Attempts>, now: Instant) {
-    if attempts.len() >= LOGIN_MAX_KEYS {
-        attempts.retain(|_, entry| now.duration_since(entry.first_at) < LOGIN_WINDOW);
+impl LoginAttempt {
+    /// The credential check passed: clear the failure window for this address.
+    pub fn succeeded(mut self) {
+        self.settled = true;
+        self.limiter.settle_success(self.key);
     }
-    // An entry whose window elapsed is stale even if the map is small.
-    let expired: Vec<String> = attempts
+
+    /// The credential check failed: keep the slot counted in the window.
+    pub fn failed(mut self) {
+        self.settled = true;
+        self.limiter.settle_failure(self.key);
+    }
+}
+
+impl Drop for LoginAttempt {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.limiter.release(self.key);
+        }
+    }
+}
+
+fn login_key(email: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(email.as_bytes());
+    hasher.finalize().into()
+}
+
+fn too_many_attempts() -> ServiceError {
+    ServiceError::domain(
+        "too_many_attempts",
+        "Too many failed sign-in attempts. Try again shortly.",
+        StatusCode::TOO_MANY_REQUESTS,
+    )
+}
+
+fn prune_expired(attempts: &mut HashMap<[u8; 32], Attempts>, now: Instant) {
+    // `retain` drops expired entries in place instead of cloning every key out
+    // first, so pruning cannot spike memory on a full map.
+    attempts.retain(|_, entry| now.duration_since(entry.first_at) < LOGIN_WINDOW);
+}
+
+fn evict_oldest(attempts: &mut HashMap<[u8; 32], Attempts>) {
+    if let Some(oldest) = attempts
         .iter()
-        .filter(|(_, entry)| now.duration_since(entry.first_at) >= LOGIN_WINDOW)
-        .map(|(email, _)| email.clone())
-        .collect();
-    for email in expired {
-        attempts.remove(&email);
+        .min_by_key(|(_, entry)| entry.first_at)
+        .map(|(key, _)| *key)
+    {
+        attempts.remove(&oldest);
     }
 }
 
@@ -250,4 +526,73 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool, ServiceError> {
         })?;
 
     Ok(pool)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limiter_bound_holds_under_many_live_keys() {
+        let limiter = LoginLimiter::default();
+        for index in 0..(LOGIN_MAX_KEYS + 200) {
+            let attempt = limiter
+                .begin(&format!("user{index}@example.com"))
+                .expect("quota available");
+            attempt.failed();
+        }
+        let attempts = limiter
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert_eq!(attempts.len(), LOGIN_MAX_KEYS);
+        assert!(attempts.keys().all(|key| key.len() == 32));
+    }
+
+    #[test]
+    fn oversized_email_is_bounded_to_one_fixed_size_key() {
+        let limiter = LoginLimiter::default();
+        let huge = "z".repeat(1_500_000);
+        let attempt = limiter.begin(&huge).expect("first attempt admitted");
+        attempt.failed();
+        let attempts = limiter
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert_eq!(attempts.len(), 1);
+        assert!(attempts.keys().all(|key| key.len() == 32));
+    }
+
+    #[test]
+    fn concurrent_attempts_reserve_slots_before_the_kdf_runs() {
+        let limiter = LoginLimiter::default();
+        let admitted: Vec<LoginAttempt> = (0..LOGIN_MAX_FAILURES)
+            .map(|_| limiter.begin("owner@example.com").expect("slot available"))
+            .collect();
+        let Err(err) = limiter.begin("owner@example.com") else {
+            panic!("sixth in-flight attempt must be refused");
+        };
+        assert_eq!(err.code(), "too_many_attempts");
+        for attempt in admitted {
+            attempt.failed();
+        }
+        let Err(err) = limiter.begin("owner@example.com") else {
+            panic!("five recorded failures must keep the window closed");
+        };
+        assert_eq!(err.code(), "too_many_attempts");
+    }
+
+    #[test]
+    fn non_credential_error_releases_reservation_without_counting() {
+        let limiter = LoginLimiter::default();
+        let attempt = limiter.begin("owner@example.com").expect("slot available");
+        drop(attempt);
+        let attempt = limiter.begin("owner@example.com").expect("slot released");
+        attempt.succeeded();
+        let attempts = limiter
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert!(attempts.is_empty());
+    }
 }

@@ -33,6 +33,10 @@ prd.env
 # --- local tooling state ---
 .opencode/
 
+# --- security scans ---
+# Strix pentest reports, findings, logs and run state stay local; this repo is public.
+strix_runs/
+
 # --- logs ---
 *.log
 npm-debug.log*

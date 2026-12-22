@@ -2,7 +2,7 @@
 name = "lego-tracker"
 version = "1.0.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.94"
 publish = false
 
 [lints.rust]
@@ -20,7 +20,7 @@ tower-http = { version = "0.6", features = ["fs", "trace"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 
 # Persistence
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",
     "sqlite",
     "chrono",
@@ -40,6 +40,9 @@ thiserror = "2"
 # runs inside a 2 GiB pod, so a heavyweight HTTP stack is a real cost. Calls
 # happen on `spawn_blocking`, never on the async reactor.
 ureq = { version = "2.12", features = ["json"] }
+hmac = "0.12"
+sha1 = "0.10"
+base64 = "0.22"
 percent-encoding = "2"
 
 # Auth (argon2 for passwords, sha2 for session-token hashes)
@@ -49,14 +52,12 @@ sha2 = "0.10"
 hex = "0.4"
 # Cookie ages are `time::Duration` in axum-extra; pin the same major it links.
 time = "0.3"
-# Rebrickable publishes its bulk CSVs gzipped and the CDN does not advertise a
-# Content-Encoding, so nothing inflates them for us. Already in the tree via
-# ureq's default `gzip` feature; declared because this crate now calls it.
-flate2 = "1.1"
 rust_xlsxwriter = "0.105.0"
 
 [dev-dependencies]
 http-body-util = "0.1"
+# Tests inflate deflated .xlsx zip entries.
+flate2 = "1.1"
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
 

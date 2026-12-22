@@ -3,10 +3,13 @@
 ## Deploy
 
 The image is built once and pulled; the host never compiles anything.
+CI (`.github/workflows/ci.yml`) runs the local lint and test gates plus the
+frontend build on every pull request and push to `main`, but does not build or
+publish a container image.
 
 ```bash
 cp prd.env.example prd.env      # set BOOTSTRAP_PASSWORD and WEB_PORT
-make build-image                # or let CI build and push to GHCR
+make build-image                # build the release image locally
 make prod-up
 ```
 
@@ -16,7 +19,7 @@ the host (default 5001).
 ## Memory
 
 Measured on the release binary, not estimated. A realistic collection (14 sets,
-15 copies, 10 loose-part rows, 24 cached images):
+15 copies, 24 cached images):
 
 | Stage | RSS | Peak RSS |
 | --- | --- | --- |
@@ -32,26 +35,17 @@ allocator policy keeps it. It is flat after that — six more logins, five faile
 ones, and eight simultaneous logins all sit at ~28 MB, so concurrency does not
 multiply it. Peak RSS returns to 8.4 MB only on restart.
 
-**The collection size is almost irrelevant.** 1,000 kits + 1,000 copies + 500
-parts (a 341 KB `/api/kits` payload) sat at 9.4 MB, against 8.8 MB for the small
-one. Memory tracks the *request*, not the row count: nothing is cached in RAM, and
-both permanent caches are bytes in SQLite.
-
-**One real spike, once, ever.** The first part lookup downloads a 5.8 MB CSV,
-gunzips it, and stores it whole:
-
-| | RSS |
-| --- | --- |
-| Before the first part lookup | 27.7 MB |
-| After it | **51.6 MB** |
-| A second, different part afterwards | 51.6 MB — flat |
+**The collection size is almost irrelevant.** 1,000 kits + 1,000 copies (a 341 KB
+`/api/kits` payload) sat at 9.4 MB, against 8.8 MB for the small one. Memory
+tracks the *request*, not the row count: nothing is cached in RAM, and the
+permanent caches are bytes in SQLite.
 
 Worst case observed: **68 MB** under 64 concurrent mixed requests with all 8 pool
 connections open and 23 threads. Virtual size reaches ~1.9 GB, but that is thread
 stacks and glibc arenas, not resident.
 
-So: **budget 128 MB, expect 9 MB**, and 52 MB after the parts catalog is used. A
-`mem_limit` of 128 MB on the `web` service would be generous and safe.
+So: **budget 128 MB, expect 9 MB**. A `mem_limit` of 128 MB on the `web` service
+would be generous and safe.
 
 ### What was tried, and what did not work
 
@@ -73,6 +67,11 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 
 ## Environment
 
+For local development, `dev.env` is optional and gitignored: copy
+`dev.env.example` to `dev.env`, and `make dev` / `make dev-up` load it through
+Compose's optional `env_file` while `make run-backend` sources it. Without the
+file the keyless public fallbacks are used. Production uses `prd.env` instead.
+
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite://data/lego.db` | Container uses `sqlite:///data/lego.db` on the volume |
@@ -82,76 +81,115 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 | `COOKIE_SECURE` | `false` | **Must be `true` in production** |
 | `SESSION_TTL_SECS` | `2592000` (30 days) | |
 | `BOOTSTRAP_EMAIL` / `BOOTSTRAP_PASSWORD` / `BOOTSTRAP_NAME` | unset | Creates the first account **once**, only when `users` is empty |
-| `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for part names and set-fact fallback |
-| `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and images |
-| `REBRICKABLE_BASE_URL` | `https://rebrickable.com/api/v3` | Dev-only override for a fixture or mock |
+| `BRICKSET_API_KEY` | unset | Optional keyed Brickset API for set facts, RRP and price-row introduction (replaces the public price fallback when set unless `BRICKSET_PUBLIC_PRICES=true`) |
+| `BRICKSET_API_KEYS` | unset | Optional comma-separated additional Brickset API keys, combined with `BRICKSET_API_KEY` into one round-robin pool; a key that hits its API limit is skipped for 60 minutes |
+| `BRICKSET_PUBLIC_PRICES` | `false` when Brickset API keys are set, otherwise enabled | Re-enable the public Brickset price fallback for conditions missing from keyed sources |
+| `BRICKSET_PUBLIC_GAP_MS` | `3000` | Minimum spacing between public Brickset requests; public page can still answer 429 |
 | `BRICKSET_API_BASE_URL` | `https://brickset.com/api/v3.asmx` | Dev-only override for a fixture or mock |
+| `REBRICKABLE_API_KEY` | unset | Optional keyed Rebrickable API for set-fact lookup (fallback after Brickset API) |
+| `REBRICKABLE_BASE_URL` | `https://rebrickable.com/api/v3` | Dev-only override for a fixture or mock |
+| `BRICKOWL_API_KEY` | unset | Optional keyed BrickOwl API for prices (replaces its public page when set) |
+| `BRICKOWL_API_BASE_URL` | `https://api.brickowl.com/v1` | Dev-only override for a fixture or mock |
+| `BRICKOWL_COUNTRY` | unset | Optional country sent to BrickOwl availability lookups |
+| `BRICKOWL_FX_URL` | `https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` | Dev-only override for the ECB daily GBP/EUR reference XML used to convert BrickOwl price history |
 | `CATALOG_BASE_URL` | `https://brickset.com/sets` | Only for local development against a saved page. The public Brickset fallback |
-| `BRICKOWL_BASE_URL` | `https://www.brickowl.com/catalog` | Only for local development. The second price source |
-| `BRICKLINK_BASE_URL` | BrickLink's catalog page | Only for local development. The third price source |
+| `BRICKOWL_BASE_URL` | `https://www.brickowl.com/catalog` | Only for local development. The public BrickOwl price fallback |
+| `BRICKLINK_CONSUMER_KEY` | unset | Optional BrickLink API OAuth 1.0a consumer key for the official price guide |
+| `BRICKLINK_CONSUMER_SECRET` | unset | Optional BrickLink API OAuth consumer secret |
+| `BRICKLINK_TOKEN_VALUE` | unset | Optional BrickLink API OAuth token value |
+| `BRICKLINK_TOKEN_SECRET` | unset | Optional BrickLink API OAuth token secret |
+| `BRICKLINK_API_BASE_URL` | `https://api.bricklink.com/api/store/v1` | Dev-only override for a fixture or mock |
 | `IMAGE_BASE_URL` | unset | Only for local development. Rewrites every image CDN host, keeping the path |
-| `PARTS_CSV_BASE_URL` | Rebrickable's `parts.csv.gz` | Only for local development against a saved file. The keyless part fallback |
 | `RUST_LOG` | `info` | |
+
+The provider credential, option and endpoint override variables above are
+environment defaults/fallbacks. All of them can be changed from the in-app
+**Settings** screen (`GET`/`PUT /api/settings`) and are marked optional there —
+nothing on the screen is required because keyless public fallbacks keep working.
+A value saved in the app overrides the environment value for the running process
+and is reloaded without a restart. Environment variables remain useful for the
+first boot and for deployments managed entirely by env files. Non-provider
+deployment variables (`DATABASE_URL`, `BIND_ADDR`, `STATIC_DIR`, session cookie
+settings, `BOOTSTRAP_*`, `RUST_LOG`) stay environment-only and need a restart.
+
+### In-app provider settings
+
+`GET /api/settings` returns only non-secret options and optional endpoint
+overrides plus, for each credential, a write-only status (`configured`,
+`source`: `app` / `environment` / `none`, and a `count` for the Brickset key
+pool). It never returns a secret value. `PUT /api/settings` accepts any subset
+of the settings fields; absent fields are unchanged, a non-empty credential
+replaces the saved secret, and an empty credential deletes the app override so
+the environment value (if any) is used again. Optional endpoint fields
+(`brickset_api_base_url`, `brickset_public_base_url`, `rebrickable_api_base_url`,
+`brickowl_api_base_url`, `brickowl_public_base_url`, `brickowl_fx_url`,
+`bricklink_api_base_url`, `image_base_url`) use `null` in GET when the default
+applies; a blank PUT clears the app override. Their defaults are the public
+provider URLs documented above (or `IMAGE_BASE_URL` for local fixtures).
+
+Saved values live in the SQLite `app_settings` table (migration
+`0015_app_settings.sql`), not in `dev.env` or `prd.env`. After a successful
+update, the backend rebuilds the discovered provider registry from the effective
+environment + database settings and reloads the image host override, so the new
+keys/toggles/timing/endpoints apply immediately to subsequent lookups; a zero
+`brickset_public_gap_ms` is rejected as `invalid_setting` before anything is
+written. Because saved provider secrets are stored in the database, protect the
+data volume and backups with the same care as the env files; see
+[SECURITY.MD](SECURITY.MD).
 
 `/api/healthz` answers `{"status":"ok"}` only after a real `SELECT 1`, so it
 reports a broken database rather than a live process. The image's `HEALTHCHECK`
 uses it.
 
-## The catalog (optional keys, permanently cached)
+## The catalog (optional key, permanently cached)
 
 No keys are required. Enter a set number and the app fills in the name, theme,
 pieces, minifigs, release year, RRP, current market value — and downloads the set
-picture. With `BRICKSET_API_KEY` / `REBRICKABLE_API_KEY` set, the keyed API
-providers are preferred and the public routes stay as fallbacks.
+picture. With `BRICKSET_API_KEY` and/or `REBRICKABLE_API_KEY` set, keyed catalog
+APIs are preferred (Brickset API first, then Rebrickable API) and the public
+Brickset page stays as the fallback.
 
 ```bash
 curl -s http://localhost:5001/api/catalog/status
 # {"configured":true,"source":"Brickset","cached_sets":2,"cached_images":3,"cached_image_bytes":240707}
 ```
 
-Part names need no keys either. With `REBRICKABLE_API_KEY` the lookup goes
-straight to the Rebrickable API; without it the public CSV fallback is used:
-
-```bash
-curl -s -b cookies.txt http://localhost:5001/api/catalog/part/3001
-# {"part_number":"3001","name":"Brick 2 x 4","material":"Plastic","found":true,"from_cache":false}
-```
-
-On the keyless path, the **first** part lookup downloads Rebrickable's parts list
-(1.0 MB gzipped, 5.5 MB of CSV) and stores it in the database; after that every
-lookup is local. Measured: the database grows from ~4 KB to ~5.7 MB on the first
-lookup, and the parts screen then works with no network. If you would rather not
-fetch it at all, set `REBRICKABLE_API_KEY` or do not press the button — nothing
-else in the app depends on it.
-
 ### Where the data comes from
 
 The catalog uses one provider interface (`backend/src/integrations/`). Provider
 folders are discovered at build time (`build.rs`) and identify themselves by
 their own id and label, so swapping an integration needs no central provider
-list or enum edit. Set facts prefer the Brickset API, then Rebrickable's API,
-then the public Brickset set page (`brickset.com/sets/10305-1`, parsed as a
-`<dl>` of `<dt>`/`<dd>` pairs rather than as prose). Part names prefer the
-Rebrickable API and fall back to its CSV list. Keys are optional; a missing or
-failing API provider falls through rather than blocking the form.
+list or enum edit. Set facts try the Brickset API when `BRICKSET_API_KEY` / `BRICKSET_API_KEYS` is
+set, then the Rebrickable API when `REBRICKABLE_API_KEY` is set, then the public
+Brickset set page (`brickset.com/sets/10305-1`, parsed as a `<dl>` of
+`<dt>`/`<dd>` pairs rather than as prose). Keys are optional; a missing or
+failing API provider falls through rather than blocking the form. Multiple
+Brickset keys form one round-robin pool: requests rotate across keys, and a key
+answering `API limit exceeded` / HTTP 429 is parked for 60 minutes while the
+next key answers; when every key is cooled down the provider reports
+`catalog_rate_limited` until one is eligible again.
 
-Public scrapers are paced (750 ms between calls; keyed APIs use 100 ms) so bulk
-imports do not burst the sites. A rate-limited image is not cached as permanently
-missing; only confirmed image misses are remembered.
+If the first catalog provider has facts but no retail price (for example the
+Brickset API hit its quota and Rebrickable answered without an RRP), the
+registry asks the remaining configured providers for a standalone RRP from the
+public Brickset page and merges only that price into the answer. The same
+standalone RRP fills a missing introduction price during a price rescan without
+adding the public page's market figures to the mean. `POST
+/api/catalog/refresh-existing` walks every live kit, reusing cached catalog pages
+unless a cached page lacks an RRP the kit still needs, and updates set facts and
+missing retail prices while preserving recorded retail prices and notes; it
+returns `{"total","updated","unchanged","failed[]"}`. `POST
+/api/kits/{id}/refresh-details` is the single-kit equivalent, always re-reading
+the catalog for that owned kit and returning `{"changed","kit"}`.
 
-Pictures come from whichever keyless CDN answers first, in this order:
-Brickset, Rebrickable, BrickLink.
+Public scrapers are paced (750 ms between calls; the keyed API uses 100 ms) so
+bulk imports do not burst the sites. A rate-limited image is not cached as
+permanently missing; only confirmed image misses are remembered.
 
-Part pictures are colour-aware, and deliberately use **only** Rebrickable's LDraw
-render (`media/parts/ldraw/{colour}/{part}.png`), keyed by colour *name* resolved
-through the table in `integrations::colours` (re-exported as
-`images::colour_id`). BrickLink's `ItemImage/PN/` is not asked
-at all: the two sites number colours differently (`4` is Orange on one and Red on
-the other), and because the bytes are kept forever, an id used in the wrong
-namespace would cache a real photo of the wrong colour *permanently*. An unknown
-colour falls back to the neutral `9999` render rather than a guess, and all
-unknown colours share one canonical cache key. Raw route keys are validated with
-`images::normalize_image_key` before any URL or cache write.
+Set pictures come from whichever keyless CDN answers first, in this order:
+Brickset, Rebrickable, BrickLink. Raw route keys are validated with
+`images::normalize_image_key` before any URL or cache write; only authenticated
+raster images are cached/served, and the image route requires a session.
 
 ### Caching, and why there is no expiry
 
@@ -171,8 +209,8 @@ no TTL, no background refresh, and no way for a cache miss to slow down a page
 you have visited before. The only thing that spends a request on a known set is
 the **Refresh** button.
 
-A **missing** image is cached too (`missing = 1`). Most obscure parts have no
-picture; re-asking three CDNs on every page load would be slow and rude.
+A **missing** image is cached too (`missing = 1`). Some obscure or promo sets
+have no picture; re-asking three CDNs on every page load would be slow and rude.
 
 ### Set numbers are normalised
 
@@ -217,13 +255,37 @@ Only two calls spend requests:
 # one set — must be in your collection, and is normalised to 10305-1
 curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/10305/refresh
 
-# every set — sequential, 400 ms between sets, 250 ms between sources
+# every set — concurrent (up to 12 in flight), with each provider's pacer still on
 curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/refresh
 # {"refreshed":57,"unpriced":3,"total":61,
 #  "failed":[{"set_number":"75192","code":"price_not_found",
 #             "message":"That set is not on this price source."}],
 #  "refused":[{"id":"brickowl","label":"BrickOwl","sets":61}]}
+
+# live progress of the caller's running full rescan (the Dashboard polls this)
+curl -s -b cookies.txt http://localhost:5001/api/pricing/refresh-status
+# {"running":true,"total":61,"completed":12,"refreshed":10,"unpriced":1,
+#  "failed":1,"current_set":"10305",
+#  "active_sets":[{"set_number":"10305","name":"Lion Knights' Castle"}],
+#  "sources":[{"id":"brickowl-api","label":"BrickOwl","active":2,"queried":12},...]}
+
+# retained price history for one owned set (newest first)
+curl -s -b cookies.txt http://localhost:5001/api/kits/30/prices
+# {"kit_id":30,"set_number":"10305","history":[{"fetched_at":"...",
+#  "unopened_cents":37000,"opened_cents":39500,...},...]}
 ```
+
+Every rescan that obtains a market figure appends the quote to `price_history`;
+an empty rescan does not overwrite the latest known `price_cache` quote. Each
+history point keeps the per-condition values and source labels at read time so
+older prices remain inspectable on the kit page.
+
+`refresh-status` is owner-scoped and costs no request. `active_sets` lists the
+sets currently in flight with their set number and title, and `sources` lists
+every API queried so far with how many lookups are active and how many have been
+queried. When no scan is running for that owner it answers `{"running":false,"total":0,"completed":0,"refreshed":0,
+"unpriced":0,"failed":0,"current_set":null,"active_sets":[],"sources":[]}`; after
+completion, errors or drop the permit's progress is removed.
 
 The counts mean different things and are reported separately, because collapsing
 them is how a screen claims a total its rows do not support:
@@ -239,15 +301,16 @@ them is how a screen claims a total its rows do not support:
 because it contributes nothing to the mean and the row simply names one source
 fewer. In this workspace it normally lists BrickOwl, which 403s the app's client.
 
-**Budget the time, not just the requests.** A full rescan is at least one fetch per
-set with a deliberate pause between them: 60 sets takes roughly 40–60 seconds. The
-SPA gives it a two-minute budget instead of the shared 30 s request timeout, which
-is why `requestWithTimeout` exists in `frontend/src/lib/api.ts`. A very large
-collection is better served by rescanning the stale rows individually.
+**Budget the time, not just the requests.** A full rescan runs up to 12 sets in
+flight, but each public provider still paces its own requests (750 ms), so 60
+sets takes roughly 45–60 seconds. The SPA gives it a two-minute budget instead of
+the shared 30 s request timeout, which is why `requestWithTimeout` exists in
+`frontend/src/lib/api.ts`. A very large collection is better served by rescanning
+the stale rows individually.
 
 Failure codes are the price sources' own (`price_not_found`, `price_rate_limited`,
-`price_unreachable`, `price_bad_response`, `price_no_slug`), plus `kit_not_found`
-when the set is not in your collection. In a full rescan they arrive in `failed[]`
+`price_unavailable`, `price_unreachable`, `price_bad_response`, `price_no_slug`),
+plus `kit_not_found` when the set is not in your collection. In a full rescan they arrive in `failed[]`
 with the run still finishing, rather than aborting it. A single-set refresh also
 returns `refused_sources` on the row, naming any source that refused so a narrowed
 mean is visible. Starting a second full rescan for the same owner while one is
@@ -260,34 +323,86 @@ long-running server does not accumulate dead rows.
 
 ### Where the prices come from
 
-The sources are **all asked**, and the figure shown is the **mean** of what they
-say. Every source is a public web page: no account, no API key.
+Price sources are tried in priority order: keyed providers first, public pages
+as fallbacks. With `BRICKOWL_API_KEY` set, BrickOwl's official API supplies the
+market figure and public pages are not queried while it answers. With
+`BRICKSET_API_KEY` set, the Brickset API supplies the launch RRP (there are no
+current New/Used values in that API) and replaces the public Brickset price
+fallback. Without a keyed figure, every configured public source is asked and
+the figure shown is the **mean** of what they say. Brickset's public page, and
+BrickOwl's public catalog page when unkeyed, are the keyless fallbacks. No
+account or seller registration is needed for those. BrickLink's public page is
+never asked for prices; with all four `BRICKLINK_*` OAuth credentials set, the
+official BrickLink API adds its EUR sold price-guide averages for New/Used.
 
-| Current order | Source | Sealed | Opened | Introduction |
+| Priority | Source | Sealed | Opened | Introduction |
 | --- | --- | --- | --- | --- |
-| 1 | Brickset | `Current value` → `New` | `Current value` → `Used` | `RRP`, else the retail price on your kit |
-| 2 | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
-| 3 | BrickLink | — | — | — |
+| Keyed | BrickOwl API (when keyed) | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
+| Keyed | Brickset API (when keyed) | — | — | `LEGOCom` RRP |
+| Keyed | BrickLink API (when OAuth credentials set) | sold guide New avg | sold guide Used avg | — |
+| Public fallback | Brickset | `Current value` → `New` | `Current value` → `Used` | `RRP`, else the retail price on your kit |
+| Public fallback (no key) | BrickOwl | cheapest `New (Sealed)` lot | cheapest `New (Complete)` lot | — |
 
-Measured on the live sites, which is why the order is what it is:
+With `BRICKOWL_API_KEY` set, BrickOwl's keyed provider
+(`catalog/id_lookup` then `catalog/availability`) wins when it has a market
+figure. BrickOwl's coarse `con` is only `new`/`used`, so the keyed parser reads
+the set condition from `lot_condition` (`news`, `newc`, ...). The API does not
+convert currencies, so non-EUR lots are ignored. If availability has no EUR lot
+for a condition, the provider falls back to `catalog/price_history`
+(`current_average_new/used`, GBP) and converts with the ECB daily GBP/EUR
+reference XML; that rate is cached for six hours. The country code only filters
+availability shipping destination and does not change price_history currency.
+The key needs BrickOwl catalog access — a key rejected for catalogue access is
+reported as a refused source.
+
+With `BRICKSET_API_KEY` set, the keyed Brickset API contributes the set's
+introduction price from `LEGOCom` RRP and the public Brickset page stops acting
+as a price source. The Brickset API response has no current New/Used market
+values; those come from the keyed BrickOwl API. When a kit has no recorded
+retail price and keyed providers leave the introduction price missing, the
+public Brickset page is asked for its standalone RRP only — its New/Used figures
+are not added to the mean. Public Brickset is keyless fallback only when
+`BRICKSET_API_KEY` is unset.
+
+With all four `BRICKLINK_CONSUMER_KEY` / `BRICKLINK_CONSUMER_SECRET` /
+`BRICKLINK_TOKEN_VALUE` / `BRICKLINK_TOKEN_SECRET` variables set, the optional
+official BrickLink API provider supplies New and Used price-guide averages in
+EUR (`/items/SET/{set}/price`, sold guide) and is asked alongside the other
+keyed price providers. Without those credentials it is unconfigured and no
+BrickLink public page is queried for prices.
+
+Brickset's public page can answer `429`. That provider then enters a 15-minute
+cooldown: later catalog/price lookups fail fast as `catalog_rate_limited` /
+`price_rate_limited` instead of spending more requests against the wall, while
+BrickOwl's keyed API can still price the set. To enable the public Brickset page
+even with `BRICKSET_API_KEY` set, opt in with `BRICKSET_PUBLIC_PRICES=true`; it
+is only asked for conditions missing from keyed sources, paced at 3000 ms
+(`BRICKSET_PUBLIC_GAP_MS`), and still reports refusals rather than evading the
+site's limits.
+
+Measured on the live keyless public pages, which is why the fallback order is
+what it is:
 
 | Source | Result |
 | --- | --- |
-| Brickset `/sets/10305-1` | 200, RRP + New + Used. **In practice the source that answers** |
-| BrickOwl `/catalog/lego-<slug>-set-10305` | `curl` gets 200 with real euro prices per lot (needs the **bare** set number — `…-set-10305-1` is a 404), but the app's own client gets **403** every time |
-| BrickLink `/v2/catalog/catalogitem.page?S=…` | 200 but **zero price characters**: the prices arrive by authenticated AJAX. Its price guide answers `202` with a zero-byte body to a non-browser client |
+| Brickset `/sets/10305-1` | 200, RRP + New + Used, but rate-limits bursts with HTTP 429. Used only as a public fallback |
+| BrickOwl `/catalog/lego-<slug>-set-10305` | Public page: `curl` gets 200 with real euro prices per lot (needs the **bare** set number — `…-set-10305-1` is a 404), but the app's own client gets **403** every time. With `BRICKOWL_API_KEY` set the keyed API replaces this page |
 
-BrickOwl's 403 is TLS-fingerprint / WAF bot filtering, not rate limiting: the
-same URL from `curl` succeeds seconds later, with the same headers and the same
-load. The client is deliberately **not** tuned to mimic a browser fingerprint —
-defeating a bot wall is evasion, and this app reads public pages politely instead.
-The consequence is honest and visible: BrickOwl contributes nothing, so the mean
-is Brickset's figure alone, and `refused` in the rescan report names BrickOwl and
-how many sets it refused.
+BrickLink's public catalog page carries no server-rendered prices — they arrive
+by authenticated AJAX — so the public page is not a price source and remains
+images only; prices for BrickLink require its official OAuth API if configured.
+
+BrickOwl's public-page 403 is TLS-fingerprint / WAF bot filtering, not rate
+limiting: the same URL from `curl` succeeds seconds later, with the same headers
+and the same load. The client is deliberately **not** tuned to mimic a browser
+fingerprint — defeating a bot wall is evasion, and this app reads public pages
+politely instead. Without `BRICKOWL_API_KEY` the consequence is honest and
+visible: BrickOwl contributes nothing, so the mean is Brickset's figure alone,
+and `refused` in the rescan report names BrickOwl and how many sets it refused.
 
 So a source with no figure contributes nothing to the mean, and the row names only
 the sources that did. The **introduction price is never averaged** — it is a fact,
-so the first source that publishes one wins. When either blocked source changes,
+so the first source that publishes one wins. When BrickOwl's public page changes,
 `price_probe` is how you find out:
 
 ```bash
@@ -298,7 +413,6 @@ cargo run --release --example price_probe -- 10305 "Lion Knights' Castle"
 #   opened figures: Brickset=38800
 # Brickset:  sealed=Some(35900) opened=Some(38800) intro=Some(39999) market=true
 # BrickOwl:  sealed=None     opened=None     market=false   (refused: 403)
-# BrickLink: sealed=None     opened=None     market=false
 ```
 
 When BrickOwl does answer — running the probe from a machine whose TLS stack it
@@ -322,10 +436,12 @@ feed.
 
 ### The headline figures
 
-The totals give sealed, opened and **sealed + opened**, each with a signed signal
-and a signed whole percentage against the same boxes at introduction. Each
-condition multiplies by its **own** box count, so a set held both ways is one box
-in each figure rather than two in both:
+These are the `GET /api/pricing` API totals; the Dashboard cards use
+`/api/stats` so they match Collection worth and Paid. The API totals give
+sealed, opened and **sealed + opened**, each with a signed signal and a signed
+whole percentage against the same boxes at introduction. Each condition
+multiplies by its **own** box count, so a set held both ways is one box in each
+figure rather than two in both:
 
 ```json
 "totals": {
@@ -370,29 +486,21 @@ docker run --rm -v "$PWD:/repo" -w /repo \
   ghcr.io/renovatebot/renovate:45 renovate-config-validator
 ```
 
-### It runs as a workflow, not the hosted app
+### Hosted GitHub App
 
-Hosted Renovate (the GitHub App) only covers **public** repositories and this one
-is private, so it runs from [`.github/workflows/renovate.yml`](../.github/workflows/renovate.yml):
-daily at 03:00 UTC, plus a manual run from the Actions tab.
-
-**One manual setup step is required, and Renovate will fail without it:**
-
-1. Create a fine-grained personal access token (or a bot account's classic token)
-   with `contents: write`, `pull_requests: write`, `issues: write` and
-   `workflows: write` on this repository. The `workflows` scope is not optional:
-   without it Renovate cannot push a branch that touches `.github/workflows/`,
-   which is exactly the case when it updates an action.
-2. Save it as the repository secret **`RENOVATE_TOKEN`**
-   (Settings → Secrets and variables → Actions).
-3. Run the workflow once by hand (Actions → Renovate → Run workflow). The first
-   run creates the Dependency Dashboard issue; nothing else happens until then.
+Renovate runs as the hosted GitHub App on this public repository, so there is
+no self-hosted workflow or `RENOVATE_TOKEN` secret to maintain. The app reads
+[`renovate.json`](../renovate.json); its schedule, Dependency Dashboard and PR
+grouping are configured there. The first run creates the Dependency Dashboard
+issue; approve toolchain minor/major bumps there when needed.
 
 ### What it will and will not do
 
-- **Nothing is automerged.** There is no CI in this repo, so Renovate has no
-  evidence that `cargo test`, clippy or `svelte-check` still pass. Every PR is a
-  proposal. If CI is added later, set `automerge` per group deliberately.
+- **Nothing is automerged.** CI (`.github/workflows/ci.yml`) runs lint, tests
+  and the frontend build on every pull request, but every dependency PR is still
+  reviewed and merged by hand: `renovate.json` sets no `automerge` rules. Merge
+  a PR only after its CI run is green (or after running `make test` and
+  `make lint` locally).
 - **Toolchain minor and major bumps need a click** on the dashboard first
   (`dependencyDashboardApproval`): the Rust and Node minor versions change what
   the code is compiled by and what ships in the image.
@@ -404,17 +512,17 @@ daily at 03:00 UTC, plus a manual run from the Actions tab.
 - Actions are pinned to full commit SHAs (`helpers:pinGitHubActionDigests`), which
   is why the `uses:` lines carry a `# vX.Y.Z` comment.
 
-### The two known advisories
+### Dependency advisories
 
-`cargo audit` reports two, both predating Renovate:
+The two advisories that predated Renovate are cleared:
 
-| Crate | Issue | Reachable? |
+| Crate | Issue | Status |
 | --- | --- | --- |
-| `libsqlite3-sys` 0.30.1 | CVE-2026-119375, uninitialised page-cache memory with a mismatched `-wal` | **Yes** — sqlx enables the `bundled` feature. Needs sqlx 0.9 |
-| `rsa` 0.9.10 | Marvin attack (timing) | No — `sqlx-mysql` is in the lockfile but never compiled |
+| `libsqlite3-sys` 0.40.0 | CVE-2026-119375, uninitialised page-cache memory with a mismatched `-wal` | Fixed — sqlx 0.9.1 + bundled SQLite ≥ 3.54 |
+| `rsa` | Marvin attack (timing) | Removed — sqlx 0.9 makes MySQL RSA optional, so it is no longer in the lockfile |
 
-The first is the one worth taking: `sqlx` and `libsqlite3-sys` are grouped so the
-major bump arrives as a single reviewable PR.
+sqlx 0.9 requires Rust 1.94; the build images, CI and `Cargo.toml` `rust-version`
+move together, and `sqlx` plus its bundled SQLite stay grouped in Renovate.
 
 ## Export to Excel
 
@@ -426,9 +534,9 @@ curl -s -b cookies.txt -OJ http://localhost:5001/api/export.xlsx
 # saved as lego-collection-2026-12-06.xlsx
 ```
 
-Four sheets: **Summary** (the dashboard totals), **Sets** (every set you have
+Three sheets: **Summary** (the dashboard totals), **Sets** (every set you have
 listed, including ones with no copy), **Copies** (every box, sold ones included
-and flagged), **Loose parts**.
+and flagged).
 
 Three things worth knowing before you open it:
 
@@ -510,4 +618,4 @@ make dev-logs
 | Healthcheck fails, logs show `migrations failed` | The database file is corrupt or from a newer schema. Restore a backup. |
 | `429 catalog_rate_limited` | The catalog is throttling lookups. Wait a minute; cached sets are unaffected. |
 | `502 catalog_bad_response` | The catalog page changed shape. The parser in `backend/src/integrations/brickset/public/parse.rs` needs updating. |
-| An image renders as a broken icon | The set or part has no picture. The miss is cached, so it will not be retried. |
+| An image renders as a broken icon | The set has no picture. The miss is cached, so it will not be retried. |

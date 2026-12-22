@@ -8,17 +8,20 @@
 //! provider. `traits.rs` defines the single [`Provider`] interface; provider
 //! identity comes from each provider's own `id()`/`label()`.
 //!
-//! Shared static data and provider-neutral wire types live in `colours.rs` and
+//! Shared static data and provider-neutral wire types live in
 //! `model.rs`; `pacing.rs` owns request spacing.
-pub mod colours;
 pub mod http;
 pub mod model;
 mod pacing;
 mod registry;
+pub mod settings;
 mod traits;
 
-pub use model::{PartRecord, Quote, SetPage, SourceId, SourceValue};
-pub use registry::{CatalogRegistry, PartRegistry, PriceRegistry, Registry, discover_providers};
+pub use model::{Quote, SetPage, SourceId, SourceValue};
+pub use registry::{
+    CatalogRegistry, PriceRegistry, Registry, discover_providers, discover_providers_with,
+};
+pub use settings::ProviderSettings;
 pub use traits::Provider;
 
 include!(concat!(env!("OUT_DIR"), "/provider_folders.rs"));

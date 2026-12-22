@@ -11,6 +11,7 @@ use crate::integrations::PriceRegistry as Sources;
 use crate::integrations::model::{Quote, normalize_set_number};
 use crate::models::OwnerId;
 use crate::repositories::pricing as repo;
+use crate::state::{RescanOutcome, RescanPermit, RescanTracker};
 
 /// Re-ask the price sources for one set and answer the row it now produces.
 ///
@@ -23,8 +24,30 @@ pub async fn refresh(
     owner_id: OwnerId,
     set_number: &str,
 ) -> ApiResult<PriceRow> {
-    let (row, _refused) = refresh_tracked(pool, sources, owner_id, set_number).await?;
+    let (row, _, _) = refresh_tracked(pool, sources, owner_id, set_number, None)
+        .await
+        .map_err(|failure| failure.error)?;
     Ok(row)
+}
+
+/// A rescan failure together with every source that refused during it.
+///
+/// A set where every source refused is recorded under `failed`, but the report
+/// must still be able to say which sources were blocked. Carrying the refusals
+/// on the error keeps them from being dropped when there is no row to attach
+/// them to.
+struct RescanError {
+    error: ServiceError,
+    refused: Vec<&'static str>,
+}
+
+impl From<ServiceError> for RescanError {
+    fn from(error: ServiceError) -> Self {
+        Self {
+            error,
+            refused: Vec::new(),
+        }
+    }
 }
 
 /// The same rescan, but also saying which sources refused.
@@ -37,7 +60,8 @@ async fn refresh_tracked(
     sources: &Sources,
     owner_id: OwnerId,
     set_number: &str,
-) -> ApiResult<(PriceRow, Vec<&'static str>)> {
+    tracker: Option<RescanTracker>,
+) -> Result<(PriceRow, Vec<&'static str>, bool), RescanError> {
     let normalized = normalize_set_number(set_number).ok_or_else(|| {
         ServiceError::bad_request(
             "invalid_set_number",
@@ -52,24 +76,44 @@ async fn refresh_tracked(
         return Err(ServiceError::not_found(
             "kit_not_found",
             "That set is not in your collection.",
-        ));
+        )
+        .into());
     };
 
     // The name is what some price providers build their URL from, so it has to
     // come from the kit rather than the request.
-    let (quote, refused) = ask_every_source(sources, &normalized, &kit.name).await?;
-    let fetched_at = store_quote(pool, &normalized, &quote).await?;
+    let needs_intro = kit.retail_price_cents <= 0;
+    let (quote, refused) =
+        ask_every_source(sources, &normalized, &kit.name, needs_intro, tracker).await?;
+    let stored = store_quote(pool, &normalized, &quote).await?;
+    if stored.has_new_market {
+        let snapshot = crate::models::MarketSnapshot {
+            new_cents: stored.quote.sealed_cents,
+            used_cents: stored.quote.opened_cents,
+            fetched_at: stored.fetched_at.clone(),
+        };
+        crate::repositories::kits::update_market_snapshot_for_kit(
+            pool,
+            owner_id,
+            crate::models::KitId::new(kit.id),
+            &snapshot,
+        )
+        .await?;
+    }
 
     let mut row = row_from(
         kit,
-        Some(&CachedQuote { quote, fetched_at }),
+        Some(&CachedQuote {
+            quote: stored.quote,
+            fetched_at: stored.fetched_at,
+        }),
         chrono::Utc::now(),
     );
     row.refused_sources = refused_sources(
         sources,
         refused.iter().map(|id| (*id, 1usize)).collect::<Vec<_>>(),
     );
-    Ok((row, refused))
+    Ok((row, refused, stored.has_new_market))
 }
 
 /// Ask every source for one set, pausing briefly between them.
@@ -85,41 +129,63 @@ async fn ask_every_source(
     sources: &Sources,
     normalized: &str,
     name: &str,
-) -> ApiResult<(Quote, Vec<&'static str>)> {
+    needs_intro: bool,
+    tracker: Option<RescanTracker>,
+) -> Result<(Quote, Vec<&'static str>), RescanError> {
     let sources = sources.clone();
     let normalized = normalized.to_string();
     let name = name.to_string();
-    tokio::task::spawn_blocking(move || ask_every_source_blocking(&sources, &normalized, &name))
-        .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "price source task panicked");
-            ServiceError::Internal("The price lookup failed.".into())
-        })?
+    tokio::task::spawn_blocking(move || {
+        ask_every_source_blocking(&sources, &normalized, &name, needs_intro, tracker.as_ref())
+    })
+    .await
+    .map_err(|err| {
+        tracing::error!(error = %err, "price source task panicked");
+        RescanError {
+            error: ServiceError::Internal("The price lookup failed.".into()),
+            refused: Vec::new(),
+        }
+    })?
 }
 
 fn ask_every_source_blocking(
     sources: &Sources,
     normalized: &str,
     name: &str,
-) -> ApiResult<(Quote, Vec<&'static str>)> {
+    needs_intro: bool,
+    tracker: Option<&RescanTracker>,
+) -> Result<(Quote, Vec<&'static str>), RescanError> {
     let mut combined = Quote::default();
     let mut first_error: Option<ServiceError> = None;
     let mut answered = 0usize;
     let mut refused: Vec<&'static str> = Vec::new();
+    let mut asked: Vec<&'static str> = Vec::new();
+    let mut keyed_sealed = false;
+    let mut keyed_opened = false;
 
     let providers: Vec<_> = sources
         .providers()
         .iter()
         .filter(|provider| provider.configured() && provider.supports_prices())
         .collect();
-    for (index, provider) in providers.into_iter().enumerate() {
-        if index > 0 {
-            std::thread::sleep(SOURCE_GAP);
+    for provider in providers {
+        // Keyed APIs are preferred. Only when they together supply both
+        // conditions are public pages skipped; a missing condition may fall
+        // back to an explicitly enabled public source.
+        if !provider.requires_credentials() && keyed_sealed && keyed_opened {
+            continue;
         }
         let source = provider.id();
+        asked.push(source);
+        // The guard decrements the source's active count on every return path.
+        let _source_guard = tracker.map(|tracker| tracker.enter_source(source, provider.label()));
         match provider.fetch_quote(normalized, name) {
             Ok(quote) => {
                 answered += 1;
+                if provider.requires_credentials() {
+                    keyed_sealed |= quote.sealed_cents.is_some();
+                    keyed_opened |= quote.opened_cents.is_some();
+                }
                 combined.absorb(quote);
             }
             Err(err) => {
@@ -137,40 +203,75 @@ fn ask_every_source_blocking(
         }
     }
 
+    // A keyed market answer can skip public price pages without leaving the
+    // introduction price known. Ask any provider that was not already queried
+    // for a standalone RRP, without adding its market quote to the mean.
+    if needs_intro && combined.intro_cents.is_none() {
+        let providers: Vec<_> = sources
+            .providers()
+            .iter()
+            .filter(|provider| provider.configured() && !asked.contains(&provider.id()))
+            .collect();
+        for provider in providers {
+            let source = provider.id();
+            asked.push(source);
+            let _source_guard =
+                tracker.map(|tracker| tracker.enter_source(source, provider.label()));
+            match provider.fetch_retail_price(normalized) {
+                Ok(Some(retail)) => {
+                    answered += 1;
+                    combined.intro_cents = Some(retail.cents);
+                    combined.intro_is_estimate = retail.is_estimate;
+                    break;
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tracing::debug!(
+                        source,
+                        %normalized,
+                        code = err.code(),
+                        "retail-price fallback did not answer"
+                    );
+                    if !refused.contains(&source) {
+                        refused.push(source);
+                    }
+                    if first_error.is_none() {
+                        first_error = Some(err);
+                    }
+                }
+            }
+        }
+    }
+
     if answered == 0 {
-        return Err(first_error.unwrap_or_else(|| {
-            ServiceError::domain(
-                "price_unavailable",
-                "No price source could be read for that set.",
-                axum::http::StatusCode::BAD_GATEWAY,
-            )
-        }));
+        return Err(RescanError {
+            error: first_error.unwrap_or_else(|| {
+                ServiceError::domain(
+                    "price_unavailable",
+                    "No price source could be read for that set.",
+                    axum::http::StatusCode::BAD_GATEWAY,
+                )
+            }),
+            refused,
+        });
     }
     Ok((combined, refused))
 }
 
-/// How long to wait between two sets in a full rescan.
+/// How many sets a full rescan walks at once.
 ///
-/// 400 ms is roughly what a person clicking through the catalog produces. The
-/// point is to stay under the rate limiter that answers 429, not to be fast: the
-/// run is explicit, and a minute for sixty sets is a fine trade for not having
-/// the catalog throttle the app for everyone.
-const RESCAN_GAP: std::time::Duration = std::time::Duration::from_millis(400);
-
-/// How long to wait between two **sources** for the same set.
-///
-/// A mean needs every source asked, which tripled the requests a full rescan
-/// makes, and three GETs to the same host in one millisecond is how a free page
-/// starts answering 429. A short gap spreads them out without making a rescan of
-/// sixty sets take appreciably longer (two extra pauses per set).
-const SOURCE_GAP: std::time::Duration = std::time::Duration::from_millis(250);
+/// Each provider keeps its own pacer, so concurrent set tasks still space
+/// requests to that source; this only overlaps work against different APIs and
+/// network waits. Twelve is enough to overlap a large collection without
+/// exhausting the blocking pool or queueing a burst against a free public page.
+const RESCAN_CONCURRENCY: usize = 12;
 
 /// Re-read the catalog page for every set in the collection.
 ///
 /// This is the one operation that spends a request per set, so it is explicit
-/// and never triggered by a page load. Requests are sequential with a short gap:
-/// the catalog is a free public page, and a parallel burst is how a scraper earns
-/// a 429 for everybody.
+/// and never triggered by a page load. Sets run with bounded concurrency while
+/// each provider's pacer still spaces its own requests, so different APIs and
+/// network waits overlap without bursting a single free host.
 ///
 /// A failure is recorded and the run continues. Aborting on the third of sixty
 /// sets would leave the collection half-rescanned with no record of where it
@@ -179,10 +280,13 @@ pub async fn refresh_all(
     pool: &SqlitePool,
     sources: &Sources,
     owner_id: OwnerId,
+    progress: &RescanPermit,
 ) -> ApiResult<RescanReport> {
-    let numbers: Vec<String> = repo::list_owned_set_numbers(pool, owner_id).await?;
+    let sets: Vec<(String, String)> = repo::list_owned_sets(pool, owner_id).await?;
 
-    let total = numbers.len() as i64;
+    let total = sets.len() as i64;
+    progress.set_total(total);
+    let tracker = progress.tracker();
     let mut refreshed = 0i64;
     let mut unpriced = 0i64;
     let mut failed = Vec::new();
@@ -191,40 +295,62 @@ pub async fn refresh_all(
     // the collector would never learn that a mean was taken over fewer figures.
     let mut refused: Vec<(&'static str, usize)> = Vec::new();
 
-    for (index, number) in numbers.iter().enumerate() {
-        // One gap *between* requests, not after the last: a scan of a single set
-        // should not leave the caller waiting for a pause it will never use.
-        if index > 0 {
-            tokio::time::sleep(RESCAN_GAP).await;
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut next = 0usize;
+    while next < sets.len() || !tasks.is_empty() {
+        while next < sets.len() && tasks.len() < RESCAN_CONCURRENCY {
+            let (number, name) = sets[next].clone();
+            tracker.begin_set(&number, &name);
+            let pool = pool.clone();
+            let sources = sources.clone();
+            let task_tracker = tracker.clone();
+            tasks.spawn(async move {
+                let outcome =
+                    refresh_tracked(&pool, &sources, owner_id, &number, Some(task_tracker)).await;
+                (number, outcome)
+            });
+            next += 1;
         }
 
-        match refresh_tracked(pool, sources, owner_id, number).await {
-            // A row read without error but with no figure is not "refreshed" in
-            // the sense the report implies. It is its own outcome.
-            Ok((row, refused_now)) => {
-                if row.has_price {
+        let Some(joined) = tasks.join_next().await else {
+            break;
+        };
+        match joined {
+            Ok((number, Ok((_row, refused_now, has_new_market)))) => {
+                // A set with no fresh market figure is not "refreshed", even if
+                // a prior quote is still kept as its latest known price.
+                if has_new_market {
                     refreshed += 1;
+                    tracker.finish_set(&number, RescanOutcome::Refreshed);
                 } else {
                     unpriced += 1;
+                    tracker.finish_set(&number, RescanOutcome::Unpriced);
                 }
-                for id in refused_now {
-                    match refused.iter_mut().find(|(seen, _)| *seen == id) {
-                        Some((_, count)) => *count += 1,
-                        None => refused.push((id, 1)),
-                    }
-                }
+                add_refusals(&mut refused, refused_now);
             }
-            Err(err) => {
-                tracing::warn!(set = %number, code = err.code(), "price rescan failed for a set");
+            Ok((
+                number,
+                Err(RescanError {
+                    error,
+                    refused: refused_now,
+                }),
+            )) => {
+                tracing::warn!(set = %number, code = error.code(), "price rescan failed for a set");
                 failed.push(RescanFailure {
                     set_number: number.clone(),
-                    code: err.code().to_string(),
-                    message: err.message(),
+                    code: error.code().to_string(),
+                    message: error.message(),
                 });
+                tracker.finish_set(&number, RescanOutcome::Failed);
+                add_refusals(&mut refused, refused_now);
+            }
+            Err(err) => {
+                tracing::error!(error = %err, "price rescan task failed");
             }
         }
     }
 
+    failed.sort_by(|left, right| left.set_number.cmp(&right.set_number));
     Ok(RescanReport {
         refreshed,
         unpriced,
@@ -232,6 +358,16 @@ pub async fn refresh_all(
         refused: refused_sources(sources, refused),
         total,
     })
+}
+
+/// Count each source that refused for one set in the run total.
+fn add_refusals(counts: &mut Vec<(&'static str, usize)>, ids: Vec<&'static str>) {
+    for id in ids {
+        match counts.iter_mut().find(|(seen, _)| *seen == id) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((id, 1)),
+        }
+    }
 }
 
 /// The sources that refused, as the report shows them.

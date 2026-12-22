@@ -2,19 +2,30 @@
 //!
 //! `discover_providers` collects every provider instance from the provider
 //! folders, ordered by provider priority. The registry views (`catalog`,
-//! `prices`, `parts`) all share that one discovered list and filter it
-//! dynamically by capability flags instead of hard-coding provider names.
-use std::sync::Arc;
+//! `prices`) all share that one discovered list and filter it dynamically by
+//! capability flags instead of hard-coding provider names.
+use std::sync::{Arc, RwLock};
 
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::model::{Quote, SetPage};
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 /// Collect every provider exposed by the discovered provider folders and order
 /// keyed providers ahead of public fallbacks (stable within each priority).
 pub fn discover_providers() -> Vec<Arc<dyn Provider>> {
+    discover_from(super::provider_folders())
+}
+
+/// Collect providers built from effective settings (environment + in-app
+/// settings), so saved credentials can reload without a restart.
+pub fn discover_providers_with(settings: &ProviderSettings) -> Vec<Arc<dyn Provider>> {
+    discover_from(super::provider_folders_with(settings))
+}
+
+fn discover_from(folders: Vec<(&'static str, Vec<Arc<dyn Provider>>)>) -> Vec<Arc<dyn Provider>> {
     let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
-    for (_, folder) in super::provider_folders() {
+    for (_, folder) in folders {
         providers.extend(folder);
     }
     sort_providers(&mut providers);
@@ -82,13 +93,44 @@ impl Provider for CatalogRegistry {
     fn fetch_set(&self, normalized_set_number: &str) -> ApiResult<SetPage> {
         let mut first_error: Option<ServiceError> = None;
         let mut not_found: Option<ServiceError> = None;
+        let mut chosen: Option<SetPage> = None;
 
         for provider in self.providers.iter() {
             if !provider.configured() || !provider.supports_catalog() {
                 continue;
             }
+            if let Some(page) = chosen.as_mut() {
+                if page.retail_price_cents.is_some() {
+                    break;
+                }
+                // The first provider that answered still owns the set facts;
+                // a later provider is asked only for a missing RRP, without
+                // contributing its market figures to the chosen page.
+                match provider.fetch_retail_price(normalized_set_number) {
+                    Ok(Some(retail)) => {
+                        page.retail_price_cents = Some(retail.cents);
+                        page.retail_is_estimate = retail.is_estimate;
+                        page.retail_currency = "EUR".to_string();
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        tracing::debug!(
+                            provider = provider.id(),
+                            code = err.code(),
+                            "catalog retail-price fallback did not answer"
+                        );
+                    }
+                }
+                continue;
+            }
             match provider.fetch_set(normalized_set_number) {
-                Ok(page) => return Ok(page),
+                Ok(page) => {
+                    if page.retail_price_cents.is_some() {
+                        return Ok(page);
+                    }
+                    chosen = Some(page);
+                }
                 Err(err) => {
                     tracing::debug!(
                         provider = provider.id(),
@@ -104,6 +146,9 @@ impl Provider for CatalogRegistry {
             }
         }
 
+        if let Some(page) = chosen {
+            return Ok(page);
+        }
         if let Some(err) = first_error {
             return Err(err);
         }
@@ -118,8 +163,12 @@ impl Provider for CatalogRegistry {
     }
 }
 
-/// Ordered price providers. Every configured provider is asked; the pricing
-/// service combines their quotes into a mean with provenance.
+/// Ordered price providers. Keyed APIs are asked first; once keyed providers
+/// together cover both New and Used, public fallbacks are skipped so the keyed
+/// APIs are preferred instead of being averaged with (or hammering) a public
+/// page. If a condition is still missing, a configured public fallback may fill
+/// it. When no keyed provider supplies a figure, every configured public
+/// provider is asked and their quotes are combined into a mean with provenance.
 #[derive(Clone)]
 pub struct PriceRegistry {
     providers: Arc<Vec<Arc<dyn Provider>>>,
@@ -186,6 +235,8 @@ impl PriceRegistry {
 
         let mut first_error: Option<ServiceError> = None;
         let mut answered = 0usize;
+        let mut keyed_sealed = false;
+        let mut keyed_opened = false;
         let mut combined = Quote::default();
 
         for provider in self
@@ -193,9 +244,16 @@ impl PriceRegistry {
             .iter()
             .filter(|p| p.configured() && p.supports_prices())
         {
+            if !provider.requires_credentials() && keyed_sealed && keyed_opened {
+                continue;
+            }
             match provider.fetch_quote(&normalized, name) {
                 Ok(quote) => {
                     answered += 1;
+                    if provider.requires_credentials() {
+                        keyed_sealed |= quote.sealed_cents.is_some();
+                        keyed_opened |= quote.opened_cents.is_some();
+                    }
                     combined.absorb(quote);
                 }
                 Err(err) => {
@@ -225,72 +283,20 @@ impl PriceRegistry {
     }
 }
 
-/// Ordered keyed part providers. The keyless CSV remains the fallback in
-/// `services::partcatalog` when none is configured or all fail transiently.
-#[derive(Clone)]
-pub struct PartRegistry {
-    providers: Arc<Vec<Arc<dyn Provider>>>,
-}
-
-impl PartRegistry {
-    pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
-        sort_providers(&mut providers);
-        Self {
-            providers: Arc::new(providers),
-        }
-    }
-
-    fn from_shared(providers: Arc<Vec<Arc<dyn Provider>>>) -> Self {
-        Self { providers }
-    }
-
-    pub fn empty() -> Self {
-        Self::new(Vec::new())
-    }
-
-    pub fn first_configured(&self) -> Option<Arc<dyn Provider>> {
-        self.providers
-            .iter()
-            .find(|p| p.configured() && p.supports_parts())
-            .cloned()
-    }
-
-    /// The configured keyless parts-list provider used as the CSV fallback.
-    pub fn part_list_provider(&self) -> Option<Arc<dyn Provider>> {
-        self.providers
-            .iter()
-            .find(|p| p.configured() && p.supports_part_list())
-            .cloned()
-    }
-
-    pub fn configured_names(&self) -> Vec<&'static str> {
-        self.providers
-            .iter()
-            .filter(|p| p.configured() && p.supports_parts())
-            .map(|p| p.id())
-            .collect()
-    }
-}
-
 /// Every provider the app can use, discovered from the provider folders and
 /// exposed through capability-filtered views.
+type ProviderSnapshot = Arc<Vec<Arc<dyn Provider>>>;
+
 #[derive(Clone)]
 pub struct Registry {
-    providers: Arc<Vec<Arc<dyn Provider>>>,
-    catalog: CatalogRegistry,
-    prices: PriceRegistry,
-    parts: PartRegistry,
+    providers: Arc<RwLock<ProviderSnapshot>>,
 }
 
 impl Registry {
     pub fn new(mut providers: Vec<Arc<dyn Provider>>) -> Self {
         sort_providers(&mut providers);
-        let shared = Arc::new(providers);
         Self {
-            providers: shared.clone(),
-            catalog: CatalogRegistry::from_shared(shared.clone()),
-            prices: PriceRegistry::from_shared(shared.clone()),
-            parts: PartRegistry::from_shared(shared),
+            providers: Arc::new(RwLock::new(Arc::new(providers))),
         }
     }
 
@@ -298,19 +304,36 @@ impl Registry {
         Self::new(discover_providers())
     }
 
+    pub fn from_settings(settings: &ProviderSettings) -> Self {
+        Self::new(discover_providers_with(settings))
+    }
+
+    /// Swap the provider snapshot for every clone of this registry. In-flight
+    /// calls keep their snapshot; new lookups use the rebuilt providers.
+    pub fn replace(&self, mut providers: Vec<Arc<dyn Provider>>) {
+        sort_providers(&mut providers);
+        *self
+            .providers
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(providers);
+    }
+
+    fn snapshot(&self) -> Arc<Vec<Arc<dyn Provider>>> {
+        self.providers
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
     pub fn all_providers(&self) -> Arc<Vec<Arc<dyn Provider>>> {
-        self.providers.clone()
+        self.snapshot()
     }
 
-    pub fn catalog(&self) -> &CatalogRegistry {
-        &self.catalog
+    pub fn catalog(&self) -> CatalogRegistry {
+        CatalogRegistry::from_shared(self.snapshot())
     }
 
-    pub fn prices(&self) -> &PriceRegistry {
-        &self.prices
-    }
-
-    pub fn parts(&self) -> &PartRegistry {
-        &self.parts
+    pub fn prices(&self) -> PriceRegistry {
+        PriceRegistry::from_shared(self.snapshot())
     }
 }

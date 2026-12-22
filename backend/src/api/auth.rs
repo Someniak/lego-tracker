@@ -1,5 +1,5 @@
 //! Account and session routes.
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
@@ -13,10 +13,16 @@ use crate::services::accounts;
 use crate::session::{self, CurrentUser};
 use crate::state::AppState;
 
+/// Login bodies are tiny; reject oversized payloads before JSON parsing.
+const LOGIN_BODY_LIMIT: usize = 16 * 1024;
+
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/auth/register", post(register))
-        .route("/auth/login", post(login))
+        .route(
+            "/auth/login",
+            post(login).layer(DefaultBodyLimit::max(LOGIN_BODY_LIMIT)),
+        )
         .route("/auth/logout", post(logout))
         .route("/auth/registration-open", get(registration_open))
         .route("/me", get(me))
@@ -45,16 +51,19 @@ async fn login(
     jar: CookieJar,
     Json(input): Json<LoginIn>,
 ) -> ApiResult<impl IntoResponse> {
-    let email = input.email.trim().to_ascii_lowercase();
-    state.login_limiter.check(&email)?;
+    let email = accounts::normalise_email(&input.email);
+    accounts::validate_email(&email)?;
+    // Reserve an in-flight slot before the awaited KDF: a concurrent burst sees
+    // the reservation and cannot sneak past the five-attempt window.
+    let attempt = state.login_limiter.begin(&email)?;
     let user = match accounts::authenticate(&state.db, input).await {
         Ok(user) => {
-            state.login_limiter.reset(&email);
+            attempt.succeeded();
             user
         }
         Err(err) => {
             if err.code() == "not_authenticated" {
-                state.login_limiter.record_failure(&email);
+                attempt.failed();
             }
             return Err(err);
         }

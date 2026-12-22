@@ -478,7 +478,7 @@ fn a_set_you_own_none_of_does_not_inflate_the_totals() {
 
 #[test]
 fn stored_source_names_accept_dynamic_provider_ids() {
-    for id in ["brickset", "brickowl", "bricklink", "custom-source"] {
+    for id in ["brickset", "brickowl", "ebay", "custom-source"] {
         assert_eq!(source_id_from(id), Some(SourceId::new(id)));
     }
     // Any well-formed provider id is valid — there is no fixed integration list.
@@ -508,7 +508,7 @@ fn source_usage_ranks_the_sources_that_contributed() {
             at("2026-12-02T00:00:00+00:00"),
         ),
     ];
-    let usage = source_usage(&rows, &["brickset", "brickowl", "bricklink"]);
+    let usage = source_usage(&rows, &["brickset", "brickowl", "ebay"]);
     assert_eq!(
         usage.first().map(|(id, _)| id.clone()),
         Some(SourceId::new("brickowl"))
@@ -527,10 +527,10 @@ fn unpriced_rows_do_not_vote_for_a_source() {
             at("2026-12-02T00:00:00+00:00"),
         ),
     ];
-    let usage = source_usage(&rows, &["brickset", "brickowl", "bricklink"]);
+    let usage = source_usage(&rows, &["brickset", "brickowl", "ebay"]);
     assert_eq!(usage, vec![(SourceId::new("brickset"), 1)]);
     assert!(
-        source_usage(&[], &["brickset", "brickowl", "bricklink"]).is_empty(),
+        source_usage(&[], &["brickset", "brickowl", "ebay"]).is_empty(),
         "an empty collection has no source"
     );
 }
@@ -551,7 +551,7 @@ fn a_tie_follows_the_chain_order() {
             at("2026-12-02T00:00:00+00:00"),
         ),
     ];
-    let usage = source_usage(&rows, &["brickset", "brickowl", "bricklink"]);
+    let usage = source_usage(&rows, &["brickset", "brickowl", "ebay"]);
     assert_eq!(
         usage.first().map(|(id, _)| id.clone()),
         Some(SourceId::new("brickset"))

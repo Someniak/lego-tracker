@@ -47,7 +47,7 @@ pub async fn list_price_kits(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<
          WHERE k.owner_id = ? AND k.is_deleted = 0 \
          ORDER BY k.set_number COLLATE NOCASE ASC"
     );
-    let rows = sqlx::query_as(&sql)
+    let rows = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(owner_id.get())
         .fetch_all(pool)
         .await?;
@@ -65,7 +65,7 @@ pub async fn find_price_kit(
          WHERE k.owner_id = ? AND k.is_deleted = 0 \
            AND k.set_number IN (?, ?)"
     );
-    let row = sqlx::query_as(&sql)
+    let row = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(owner_id.get())
         .bind(raw_set_number.trim())
         .bind(normalized)
@@ -74,19 +74,19 @@ pub async fn find_price_kit(
     Ok(row)
 }
 
-pub async fn list_owned_set_numbers(
+pub async fn list_owned_sets(
     pool: &SqlitePool,
     owner_id: OwnerId,
-) -> ApiResult<Vec<String>> {
-    let numbers: Vec<String> = sqlx::query_scalar(
-        "SELECT set_number FROM kits
+) -> ApiResult<Vec<(String, String)>> {
+    let sets: Vec<(String, String)> = sqlx::query_as(
+        "SELECT set_number, name FROM kits
           WHERE owner_id = ? AND is_deleted = 0
           ORDER BY set_number COLLATE NOCASE ASC",
     )
     .bind(owner_id.get())
     .fetch_all(pool)
     .await?;
-    Ok(numbers)
+    Ok(sets)
 }
 
 pub async fn save_quote(
@@ -95,7 +95,9 @@ pub async fn save_quote(
     sources: &str,
     payload: &str,
     fetched_at: &str,
+    record_history: bool,
 ) -> ApiResult<()> {
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO price_cache (set_number, source, payload, fetched_at)
          VALUES (?, ?, ?, ?)
@@ -107,9 +109,39 @@ pub async fn save_quote(
     .bind(sources)
     .bind(payload)
     .bind(fetched_at)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+
+    if record_history {
+        sqlx::query(
+            "INSERT INTO price_history (set_number, source, payload, fetched_at)
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(set_number)
+        .bind(sources)
+        .bind(payload)
+        .bind(fetched_at)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
+}
+
+/// Historical quote payloads for one normalised set number, newest first.
+pub async fn load_price_history(
+    pool: &SqlitePool,
+    set_number: &str,
+) -> ApiResult<Vec<(String, String)>> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT payload, fetched_at FROM price_history
+          WHERE set_number = ?
+          ORDER BY fetched_at DESC, id DESC",
+    )
+    .bind(set_number)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
 }
 
 /// Return `(set_number, payload, fetched_at)` rows for the requested set numbers.
@@ -131,7 +163,7 @@ pub async fn load_quote_rows(
             "SELECT set_number, payload, fetched_at FROM price_cache
               WHERE set_number IN ({placeholders})"
         );
-        let mut query = sqlx::query_as::<_, (String, String, String)>(&sql);
+        let mut query = sqlx::query_as::<_, (String, String, String)>(sqlx::AssertSqlSafe(sql));
         for number in chunk {
             query = query.bind(number);
         }

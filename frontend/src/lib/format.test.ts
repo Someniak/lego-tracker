@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { centsToInput, euro, euroCompact, parseEuroToCents, shortDate } from "./format";
+import { centsToInput, euro, euroCompact, parseEuroToCents, shortDate, shortDateTime } from "./format";
 
 describe("euro", () => {
   it("formats integer cents as currency", () => {
@@ -77,5 +77,14 @@ describe("shortDate", () => {
   it("returns an empty string for nothing", () => {
     expect(shortDate(null)).toBe("");
     expect(shortDate(undefined)).toBe("");
+  });
+});
+
+describe("shortDateTime", () => {
+  it("includes the date and time for repeated same-day snapshots", () => {
+    const value = shortDateTime("2024-05-01T10:30:00Z");
+    expect(value).toContain("1 May 2024");
+    expect(value).toMatch(/\d{2}:\d{2}/);
+    expect(shortDateTime(null)).toBe("");
   });
 });

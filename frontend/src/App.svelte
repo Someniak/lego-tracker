@@ -4,14 +4,14 @@
   import { bootLoaded, loadMe, loading, me, refresh, sessionExpired } from "./lib/stores";
   import Nav from "./components/Nav.svelte";
   import Toast from "./components/Toast.svelte";
+  import ImageLightbox from "./components/ImageLightbox.svelte";
   import LoginScreen from "./components/LoginScreen.svelte";
 
   import Collection from "./routes/Collection.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
-  import Parts from "./routes/Parts.svelte";
-  import Prices from "./routes/Prices.svelte";
   import KitDetail from "./routes/KitDetail.svelte";
   import NotFound from "./routes/NotFound.svelte";
+  import Settings from "./routes/Settings.svelte";
 
   onMount(loadMe);
 
@@ -62,10 +62,8 @@
         <Collection />
       {:else if $path === "/dashboard"}
         <Dashboard />
-      {:else if $path === "/prices"}
-        <Prices />
-      {:else if $path === "/parts"}
-        <Parts />
+      {:else if $path === "/settings"}
+        <Settings />
       {:else}
         <NotFound />
       {/if}
@@ -80,4 +78,5 @@
   {/if}
 {/if}
 
+<ImageLightbox />
 <Toast />

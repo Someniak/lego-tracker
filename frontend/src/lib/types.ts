@@ -13,6 +13,12 @@ export type User = {
 
 export type Condition = "sealed" | "complete" | "built" | "incomplete";
 
+/** One condition bucket on a kit card, with how many live sets it covers. */
+export type ConditionCount = {
+  condition: string;
+  copies: number;
+};
+
 export const CONDITIONS: Condition[] = ["sealed", "complete", "built", "incomplete"];
 
 /** A catalog entry: what a set IS. */
@@ -32,12 +38,24 @@ export type Kit = {
   owned_count: number;
   /** owned_count × piece_count — what this set contributes to the piece total. */
   owned_pieces: number;
-  /** Live worth of the owned copies (appraised value, else retail). */
+  /** Live worth of the owned copies (appraised, else latest market, else retail). */
   owned_value_cents: number;
-  /** What the owned copies cost to acquire. */
+  /** What the owned copies cost to acquire (RRP fallback where unrecorded). */
   spent_cents: number;
-  /** The condition to show on the card, or "" when you own none. */
+  /** True when a live copy has a known paid amount (recorded or RRP fallback). */
+  paid_known: boolean;
+  /** Preferred condition for single-tag consumers such as the export, or "" when none. */
   condition: string;
+  /** Every condition you own this set in, with its own count. */
+  conditions: ConditionCount[];
+  /** Newest collected market estimate for a sealed copy, when known. */
+  market_new_cents: number | null;
+  /** Newest collected market estimate for an opened copy, when known. */
+  market_used_cents: number | null;
+  /** When the market snapshot was collected. */
+  market_fetched_at: string | null;
+  /** True when that market snapshot is older than the stale window. */
+  market_is_stale: boolean;
 };
 
 /** One physical box, with the kit context needed to render it on its own. */
@@ -47,6 +65,10 @@ export type Copy = {
   condition: Condition;
   quantity: number;
   purchase_price_cents: number;
+  /** True when purchase_price_cents was explicitly entered (0 is valid). */
+  purchase_price_recorded: boolean;
+  /** True when received as a gift: retail price is the cost basis for gain. */
+  is_gift: boolean;
   purchase_date: string | null;
   value_cents: number | null;
   storage_location: string;
@@ -57,27 +79,21 @@ export type Copy = {
   updated_at: string;
   kit_name: string;
   set_number: string;
-  /** quantity × effective_value_cents. */
-  total_value_cents: number;
-  /** The per-copy value used for totals (appraised, else retail). */
-  effective_value_cents: number;
+  /** quantity × effective_value_cents; null when no value is known. */
+  total_value_cents: number | null;
+  /** Manual appraisal, else latest collected market estimate for the condition, else retail. */
+  effective_value_cents: number | null;
+  /** Recorded purchase price, else the set's RRP when unrecorded. */
+  effective_paid_cents: number | null;
+  /** Where effective_paid_cents came from. */
+  paid_source: "recorded" | "retail" | "gift" | "none";
+  /** Where effective_value_cents came from. */
+  value_source: "manual" | "market" | "retail" | "none";
+  /** When the market snapshot behind a "market" value was collected. */
+  value_fetched_at: string | null;
+  /** True when that market snapshot is older than the stale window. */
+  value_is_stale: boolean;
   is_sold: boolean;
-};
-
-/** A row of bulk loose pieces. */
-export type Part = {
-  id: number;
-  part_number: string;
-  name: string;
-  color: string;
-  category: string;
-  quantity: number;
-  unit_value_cents: number;
-  storage_location: string;
-  notes: string;
-  created_at: string;
-  updated_at: string;
-  total_value_cents: number;
 };
 
 export type ThemeStat = {
@@ -91,20 +107,20 @@ export type ConditionStat = {
   condition: string;
   copies: number;
   value_cents: number;
+  spent_cents: number;
+  spent_known: boolean;
 };
 
 /** Everything the dashboard renders, in one response. */
 export type Stats = {
   kits: number;
   copies: number;
-  parts_rows: number;
   kit_pieces: number;
-  part_pieces: number;
   total_pieces: number;
   kits_value_cents: number;
-  parts_value_cents: number;
   total_value_cents: number;
   total_spent_cents: number;
+  total_spent_known: boolean;
   sold_count: number;
   sold_value_cents: number;
   themes: ThemeStat[];
@@ -125,20 +141,12 @@ export type KitInput = {
 export type CopyInput = {
   condition: Condition;
   quantity: number;
-  purchase_price_cents: number;
+  /** `null` means unrecorded (fall back to RRP); `0` is an explicit free copy. */
+  purchase_price_cents: number | null;
+  /** Gift copies ignore purchase_price_cents and use the set's retail price. */
+  is_gift: boolean;
   purchase_date: string | null;
   value_cents: number | null;
-  storage_location: string;
-  notes: string;
-};
-
-export type PartInput = {
-  part_number: string;
-  name: string;
-  color: string;
-  category: string;
-  quantity: number;
-  unit_value_cents: number;
   storage_location: string;
   notes: string;
 };
@@ -153,6 +161,21 @@ export type CatalogStatus = {
   cached_sets: number;
   cached_images: number;
   cached_image_bytes: number;
+};
+
+export type RefreshExistingFailure = {
+  kit_id: number;
+  set_number: string;
+  name: string;
+  code: string;
+  message: string;
+};
+
+export type RefreshExistingReport = {
+  total: number;
+  updated: number;
+  unchanged: number;
+  failed: RefreshExistingFailure[];
 };
 
 /** A set as the catalog knows it, shaped to prefill the kit form. */
@@ -175,17 +198,6 @@ export type CatalogSet = {
   image_url: string | null;
   /** When the catalog was last read, for "as of <date>". */
   fetched_at: string;
-};
-
-/** A part number resolved to its name, from the keyless parts list. */
-export type PartLookup = {
-  part_number: string;
-  name: string;
-  material: string;
-  /** False when the catalog has no such number. */
-  found: boolean;
-  /** True when the answer came from the local cache rather than the network. */
-  from_cache: boolean;
 };
 
 // ------------------------------------------------------------------ pricing
@@ -323,6 +335,53 @@ export type RefusedSource = {
   sets: number;
 };
 
+/** One price source's live activity during a full scan. */
+export type SourceProgress = {
+  id: string;
+  label: string;
+  active: number;
+  queried: number;
+};
+
+/** One set currently being queried during a full scan. */
+export type ActiveSetProgress = {
+  set_number: string;
+  name: string;
+};
+
+/** One historical price snapshot kept for a set. */
+export type PriceHistoryPoint = {
+  fetched_at: string;
+  intro_cents: number | null;
+  unopened_cents: number | null;
+  opened_cents: number | null;
+  sealed_sources: SourceValue[];
+  opened_sources: SourceValue[];
+  market_sources: string[];
+  market_listings: number | null;
+  is_stale: boolean;
+};
+
+/** A set's retained price history, newest first, for its individual page. */
+export type KitPriceHistory = {
+  kit_id: number;
+  set_number: string;
+  history: PriceHistoryPoint[];
+};
+
+/** Live progress for the owner's full price scan. */
+export type RescanStatus = {
+  running: boolean;
+  total: number;
+  completed: number;
+  refreshed: number;
+  unpriced: number;
+  failed: number;
+  current_set: string | null;
+  active_sets: ActiveSetProgress[];
+  sources: SourceProgress[];
+};
+
 /** What a full rescan did. */
 export type RescanReport = {
   /** Sets that now carry a market figure — at least one source answered. */
@@ -334,4 +393,60 @@ export type RescanReport = {
   total: number;
   /** Sources that refused at least one request, so a thin mean is explained. */
   refused: RefusedSource[];
+};
+
+// ----------------------------------------------------------------- settings
+
+/** Where a saved credential came from; the value itself is never returned. */
+export type SecretStatus = {
+  configured: boolean;
+  source: "app" | "environment" | "none";
+  /** Number of keys in a pooled credential (Brickset), when applicable. */
+  count?: number;
+};
+
+/** The write-only settings view returned by GET/PUT /api/settings. */
+export type Settings = {
+  brickset_api_keys: SecretStatus;
+  brickset_public_prices: boolean;
+  brickset_public_gap_ms: number;
+  rebrickable_api_key: SecretStatus;
+  brickowl_api_key: SecretStatus;
+  brickowl_country: string;
+  bricklink_consumer_key: SecretStatus;
+  bricklink_consumer_secret: SecretStatus;
+  bricklink_token_value: SecretStatus;
+  bricklink_token_secret: SecretStatus;
+  /** Optional endpoint overrides; `null` means the provider default. */
+  brickset_api_base_url: string | null;
+  brickset_public_base_url: string | null;
+  rebrickable_api_base_url: string | null;
+  brickowl_api_base_url: string | null;
+  brickowl_public_base_url: string | null;
+  brickowl_fx_url: string | null;
+  bricklink_api_base_url: string | null;
+  image_base_url: string | null;
+};
+
+/** Partial update. Omitted fields stay unchanged; an empty secret clears the
+ * app override and falls back to the environment. */
+export type SettingsUpdate = {
+  brickset_api_keys?: string;
+  brickset_public_prices?: boolean;
+  brickset_public_gap_ms?: number;
+  rebrickable_api_key?: string;
+  brickowl_api_key?: string;
+  brickowl_country?: string;
+  bricklink_consumer_key?: string;
+  bricklink_consumer_secret?: string;
+  bricklink_token_value?: string;
+  bricklink_token_secret?: string;
+  brickset_api_base_url?: string;
+  brickset_public_base_url?: string;
+  rebrickable_api_base_url?: string;
+  brickowl_api_base_url?: string;
+  brickowl_public_base_url?: string;
+  brickowl_fx_url?: string;
+  bricklink_api_base_url?: string;
+  image_base_url?: string;
 };

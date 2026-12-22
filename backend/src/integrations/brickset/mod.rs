@@ -1,6 +1,7 @@
-//! Brickset provider: public page functionality and the optional keyed API.
+//! Brickset provider: public set page and optional keyed API.
 use std::sync::Arc;
 
+use crate::integrations::settings::ProviderSettings;
 use crate::integrations::traits::Provider;
 
 pub mod keyed;
@@ -12,10 +13,15 @@ pub use public::{
     parse_set_page,
 };
 
-/// All Brickset provider instances, one public and one optional keyed.
+/// All Brickset provider instances: the keyless public set page and optional
+/// keyed API for catalog facts.
 pub fn providers() -> Vec<Arc<dyn Provider>> {
+    providers_with(&ProviderSettings::from_env())
+}
+
+pub fn providers_with(settings: &ProviderSettings) -> Vec<Arc<dyn Provider>> {
     vec![
-        Arc::new(public::BricksetPublic::from_env()),
-        Arc::new(keyed::BricksetApi::from_env()),
+        Arc::new(public::BricksetPublic::from_settings(settings)),
+        Arc::new(keyed::BricksetApi::from_settings(settings)),
     ]
 }

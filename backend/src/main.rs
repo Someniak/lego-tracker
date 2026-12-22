@@ -29,12 +29,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite://data/lego.db".to_string());
 
     // SQLite creates the file but not the directory above it.
-    if let Some(path) = database_url.strip_prefix("sqlite://") {
-        if let Some(parent) = std::path::Path::new(path).parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
-        }
+    if let Some(path) = database_url.strip_prefix("sqlite://")
+        && let Some(parent) = std::path::Path::new(path).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
 
     let db = state::connect(&database_url)
@@ -51,11 +50,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Keyed APIs are used when their keys are set; public scrapers remain the
     // keyless fallback, so a fresh install still has a catalog and prices.
-    let providers = integrations::Registry::from_env();
-    let images = images::Sources::from_env_with(providers.all_providers());
+    let provider_settings = services::settings::provider_settings(&db)
+        .await
+        .map_err(|e| e.message())?;
+    let providers = integrations::Registry::from_settings(&provider_settings);
+    let images = images::Sources::from_settings_with(
+        providers.all_providers(),
+        provider_settings.image_base_url.as_deref(),
+    );
     tracing::info!(
         catalog = ?providers.catalog().configured_names(),
-        parts = ?providers.parts().configured_names(),
         prices = ?providers.prices().configured_names(),
         "external providers enabled"
     );

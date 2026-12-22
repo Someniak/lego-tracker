@@ -1,5 +1,5 @@
 # ---- build ----
-FROM rust:1.90-slim AS backend-build
+FROM rust:1.94-slim AS backend-build
 WORKDIR /app/backend
 COPY backend/ ./
 RUN cargo build --release

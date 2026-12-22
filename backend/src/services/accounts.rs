@@ -14,6 +14,7 @@ use crate::models::{LoginIn, RegisterIn, UserOut};
 use crate::repositories::accounts as repo;
 
 pub const MIN_PASSWORD_LEN: usize = 8;
+pub const MAX_PASSWORD_LEN: usize = 128;
 
 /// Run a password KDF off the async runtime.
 ///
@@ -43,13 +44,38 @@ where
     })
 }
 
-fn normalise_email(email: &str) -> String {
+/// Canonical email key used for storage, authentication and the login throttle.
+pub fn normalise_email(email: &str) -> String {
     email.trim().to_lowercase()
+}
+
+/// Cap the password before it reaches Argon2. Without a maximum, an
+/// authenticated-free endpoint could be asked to hash megabytes of input.
+fn validate_password(password: &str) -> ApiResult<()> {
+    if password.chars().count() > MAX_PASSWORD_LEN {
+        return Err(ServiceError::bad_request(
+            "password_too_long",
+            format!("Use at most {MAX_PASSWORD_LEN} characters."),
+        ));
+    }
+    if password.len() < MIN_PASSWORD_LEN {
+        return Err(ServiceError::bad_request(
+            "weak_password",
+            format!("Use at least {MIN_PASSWORD_LEN} characters."),
+        ));
+    }
+    Ok(())
+}
+
+fn registration_closed() -> ServiceError {
+    ServiceError::Forbidden("Registration is closed on this instance.".into())
 }
 
 /// Loose shape check. Rejecting an address the app cannot mail anyway is noise;
 /// this only catches an obviously wrong value before it becomes a username.
-fn validate_email(email: &str) -> ApiResult<()> {
+/// Shared by registration and login so an unauthenticated caller cannot send a
+/// megabyte-sized address into the login throttle.
+pub fn validate_email(email: &str) -> ApiResult<()> {
     let has_at = email.matches('@').count() == 1;
     let (local, domain) = email.split_once('@').unwrap_or(("", ""));
     if !has_at
@@ -78,18 +104,10 @@ pub async fn count_users(pool: &SqlitePool) -> ApiResult<i64> {
 pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut> {
     let email = normalise_email(&input.email);
     validate_email(&email)?;
-
-    if input.password.len() < MIN_PASSWORD_LEN {
-        return Err(ServiceError::bad_request(
-            "weak_password",
-            format!("Use at least {MIN_PASSWORD_LEN} characters."),
-        ));
-    }
+    validate_password(&input.password)?;
 
     if count_users(pool).await? > 0 {
-        return Err(ServiceError::Forbidden(
-            "Registration is closed on this instance.".into(),
-        ));
+        return Err(registration_closed());
     }
 
     let name = input.name.trim();
@@ -102,7 +120,9 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
     let password = input.password;
     let hash = offload(move || hash_password(&password)).await??;
     let now = Utc::now().to_rfc3339();
-    let id = repo::insert_user(pool, &email, &name, &hash, &now).await?;
+    let Some(id) = repo::insert_first_user(pool, &email, &name, &hash, &now).await? else {
+        return Err(registration_closed());
+    };
 
     Ok(UserOut { id, email, name })
 }
@@ -112,6 +132,8 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
 /// unauthenticated caller which addresses exist.
 pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOut> {
     let email = normalise_email(&input.email);
+    validate_email(&email)?;
+    validate_password(&input.password)?;
     let Some(user) = repo::find_auth_user(pool, &email).await? else {
         // Still run a verification against a dummy hash so a missing account and
         // a wrong password take comparable time. Offloaded like the real one, or
@@ -199,7 +221,7 @@ pub async fn bootstrap(
     if count_users(pool).await? > 0 {
         return Ok(());
     }
-    let created = register(
+    match register(
         pool,
         RegisterIn {
             email: credentials.email.clone(),
@@ -207,7 +229,13 @@ pub async fn bootstrap(
             password: credentials.password.clone(),
         },
     )
-    .await?;
-    tracing::info!(email = %created.email, "bootstrapped the first account");
+    .await
+    {
+        Ok(created) => tracing::info!(email = %created.email, "bootstrapped the first account"),
+        // Another request created the first account between the count and the
+        // insert. Bootstrap is a no-op once any user exists, not an error.
+        Err(ServiceError::Forbidden(_)) => {}
+        Err(err) => return Err(err),
+    }
     Ok(())
 }

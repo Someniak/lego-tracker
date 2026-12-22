@@ -2,6 +2,7 @@
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
+use crate::integrations::http::{redact_url, transport_kind};
 use crate::repositories::images as repo;
 
 use super::{Kind, Sources, image_key_for, normalize_image_key};
@@ -10,6 +11,28 @@ use super::{Kind, Sources, image_key_for, normalize_image_key};
 pub struct StoredImage {
     pub content_type: String,
     pub bytes: Vec<u8>,
+}
+
+/// Normalise a media type and accept only raster image types.
+///
+/// The images are served from our own origin, so allowing SVG (or any other
+/// active content) would let cached bytes run script in the app's origin.
+/// Parameters are dropped and `image/jpg` is folded into `image/jpeg`; every
+/// unrecognised type — including `image/svg+xml` — is rejected.
+fn raster_content_type(raw: &str) -> Option<String> {
+    let media_type = raw.split(';').next()?.trim().to_ascii_lowercase();
+    let canonical = match media_type.as_str() {
+        "image/png" => "image/png",
+        "image/jpeg" | "image/jpg" => "image/jpeg",
+        "image/gif" => "image/gif",
+        "image/webp" => "image/webp",
+        "image/bmp" => "image/bmp",
+        "image/avif" => "image/avif",
+        "image/tiff" => "image/tiff",
+        "image/x-icon" | "image/vnd.microsoft.icon" => "image/x-icon",
+        _ => return None,
+    };
+    Some(canonical.to_string())
 }
 
 /// Read a stored image. `Ok(None)` means we have never looked.
@@ -35,12 +58,21 @@ async fn read_canonical(
     Ok(row.map(|(content_type, bytes, missing)| {
         if missing == 1 {
             // Known to have no image. Distinct from "unknown".
-            None
-        } else {
-            Some(StoredImage {
+            return None;
+        }
+        // Legacy rows may carry a non-raster type such as image/svg+xml from
+        // before the fetch allowlist existed. Never serve those from our
+        // origin; treat them as a known miss so they are not refetched on
+        // every request either.
+        match raster_content_type(&content_type) {
+            Some(content_type) => Some(StoredImage {
                 content_type,
                 bytes,
-            })
+            }),
+            None => {
+                tracing::warn!(%content_type, "ignoring non-raster image cache row");
+                None
+            }
         }
     }))
 }
@@ -73,20 +105,21 @@ async fn fetch_and_store_canonical(
     let (found, transient) = tokio::task::spawn_blocking(move || {
         let mut transient: Option<ServiceError> = None;
         for url in urls {
+            let safe_url = redact_url(&url);
             match ureq::get(&url)
                 .set("User-Agent", crate::integrations::http::BROWSER_UA)
                 .timeout(std::time::Duration::from_secs(20))
                 .call()
             {
                 Ok(res) => {
-                    let content_type = res
-                        .header("Content-Type")
-                        .unwrap_or("image/png")
-                        .to_string();
-                    // Guard against an HTML error page served with 200.
-                    if !content_type.starts_with("image/") {
+                    let Some(content_type) =
+                        raster_content_type(res.header("Content-Type").unwrap_or("image/png"))
+                    else {
+                        // Guard against HTML error pages or SVG served with
+                        // 200: only raster image types are ever cached.
+                        tracing::debug!(%safe_url, "skipping non-raster image response");
                         continue;
-                    }
+                    };
                     // `into_reader` is a `dyn Read`, so use `Read::read_to_end`
                     // rather than the `bytes()` extension method.
                     let mut bytes = Vec::new();
@@ -96,7 +129,7 @@ async fn fetch_and_store_canonical(
                         }
                         Ok(_) => continue,
                         Err(err) => {
-                            tracing::warn!(%url, error = %err, "image read failed");
+                            tracing::warn!(%safe_url, error = %err, "image read failed");
                             transient.get_or_insert_with(|| {
                                 ServiceError::domain(
                                     "image_unavailable",
@@ -109,10 +142,10 @@ async fn fetch_and_store_canonical(
                     }
                 }
                 // 404 is the common case: that source has no picture for this
-                // part. Move on to the next CDN.
+                // set. Move on to the next CDN.
                 Err(ureq::Error::Status(404, _)) => continue,
                 Err(ureq::Error::Status(429, _)) => {
-                    tracing::warn!(%url, "image CDN rate-limited the request");
+                    tracing::warn!(%safe_url, "image CDN rate-limited the request");
                     transient.get_or_insert_with(|| {
                         ServiceError::domain(
                             "image_rate_limited",
@@ -123,7 +156,11 @@ async fn fetch_and_store_canonical(
                     continue;
                 }
                 Err(err) => {
-                    tracing::warn!(%url, error = %err, "image fetch failed");
+                    tracing::warn!(
+                        %safe_url,
+                        error = %transport_kind(&err),
+                        "image fetch failed"
+                    );
                     transient.get_or_insert_with(|| {
                         ServiceError::domain(
                             "image_unreachable",
@@ -143,13 +180,13 @@ async fn fetch_and_store_canonical(
         ServiceError::Internal("The image lookup failed.".into())
     })?;
 
-    if found.is_none() {
-        if let Some(err) = transient {
-            // A failed CDN is not "this set has no picture". Returning the error
-            // leaves the key unknown so the next request can try again instead
-            // of permanently recording a rate-limited image as missing.
-            return Err(err);
-        }
+    if found.is_none()
+        && let Some(err) = transient
+    {
+        // A failed CDN is not "this set has no picture". Returning the error
+        // leaves the key unknown so the next request can try again instead
+        // of permanently recording a rate-limited image as missing.
+        return Err(err);
     }
 
     match found {
@@ -166,7 +203,7 @@ async fn fetch_and_store_canonical(
             )
             .await?;
 
-            tracing::info!(key = %id, %url, size, "cached image");
+            tracing::info!(key = %id, url = %redact_url(&url), size, "cached image");
             Ok(Some(StoredImage {
                 content_type,
                 bytes,

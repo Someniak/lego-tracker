@@ -99,7 +99,8 @@ prod-logs: ## Tail prod stack logs
 # ----- local toolchain (no Docker) ------------------------------------------
 .PHONY: run-backend
 run-backend: ## Run the API locally with cargo (http://localhost:8080)
-	cd backend && DATABASE_URL=sqlite://data/lego.db BIND_ADDR=0.0.0.0:8080 $(CARGO) run
+	@set -a; if [ -f dev.env ]; then . ./dev.env; fi; set +a; \
+	cd backend && DATABASE_URL="$${DATABASE_URL:-sqlite://data/lego.db}" BIND_ADDR="$${BIND_ADDR:-0.0.0.0:8080}" $(CARGO) run
 
 .PHONY: run-frontend
 run-frontend: ## Run the Vite dev server locally (http://localhost:8000)
@@ -108,7 +109,7 @@ run-frontend: ## Run the Vite dev server locally (http://localhost:8000)
 .PHONY: build
 build: ## Build the SPA and the release binary locally
 	cd frontend && $(NPM) ci && $(NPM) run build
-	cd backend && $(CARGO) build --release
+	cd backend && $(CARGO) build --release --locked
 
 # ----- database -------------------------------------------------------------
 .PHONY: db-shell
@@ -133,7 +134,7 @@ test: test-backend test-frontend ## Run the backend + frontend suites
 
 .PHONY: test-backend
 test-backend: ## Run the Rust unit + integration tests
-	cd backend && $(CARGO) test
+	cd backend && $(CARGO) test --locked
 
 .PHONY: test-frontend
 test-frontend: ## Run svelte-check (0 warnings required) + Vitest units
@@ -144,8 +145,8 @@ fmt: ## Format the Rust sources
 	cd backend && $(CARGO) fmt
 
 .PHONY: lint
-lint: ## Lint the Rust sources (clippy, warnings are errors)
-	cd backend && $(CARGO) clippy --all-targets -- -D warnings
+lint: ## Check Rust formatting and lint with clippy (warnings are errors)
+	cd backend && $(CARGO) fmt --check && $(CARGO) clippy --all-targets --locked -- -D warnings
 
 # ----- housekeeping ---------------------------------------------------------
 .PHONY: ps

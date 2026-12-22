@@ -29,6 +29,12 @@ services:
     # there is no second watcher to supervise. `cargo run` recompiles on start.
     command: ["cargo", "run", "--release"]
     restart: unless-stopped
+    # Optional local overrides: copy dev.env.example to dev.env to set API keys
+    # or point provider base URLs at fixtures. The fixed container values below
+    # stay authoritative for database/cookie/bootstrap settings.
+    env_file:
+      - path: dev.env
+        required: false
     environment:
       DATABASE_URL: sqlite:///data/lego.db
       BIND_ADDR: 0.0.0.0:8000
