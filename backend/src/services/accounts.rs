@@ -5,12 +5,13 @@
  * is bootstrapped from the environment (see `bootstrap`), and registration is
  * closed once the first account exists.
  */
+use axum::http::StatusCode;
 use chrono::Utc;
 use sqlx::SqlitePool;
 
 use crate::auth::{hash_password, verify_password};
 use crate::error::{ApiResult, ServiceError};
-use crate::models::{LoginIn, RegisterIn, UserOut};
+use crate::models::{ChangePasswordIn, LoginIn, RegisterIn, UserOut};
 use crate::repositories::accounts as repo;
 
 pub const MIN_PASSWORD_LEN: usize = 8;
@@ -55,6 +56,8 @@ pub fn normalise_email(email: &str) -> String {
 
 /// Cap the password before it reaches Argon2. Without a maximum, an
 /// authenticated-free endpoint could be asked to hash megabytes of input.
+/// Both bounds count Unicode characters rather than bytes so a password of
+/// multi-byte characters is not judged by its encoded size.
 fn validate_password(password: &str) -> ApiResult<()> {
     let length = password.chars().count();
     if length > MAX_PASSWORD_LEN {
@@ -164,6 +167,46 @@ pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOu
         email: user.email,
         name: user.name,
     })
+}
+
+/// Change an authenticated account's password after re-verifying the current
+/// one. The new password obeys the same policy as registration, must differ
+/// from the current one, and the update revokes every existing session in the
+/// same transaction as the hash change.
+pub async fn change_password(
+    pool: &SqlitePool,
+    user_id: i64,
+    input: ChangePasswordIn,
+) -> ApiResult<()> {
+    validate_password(&input.new_password)?;
+    let Some(user) = repo::find_auth_user_by_id(pool, user_id).await? else {
+        return Err(ServiceError::Unauthorized("Please log in.".into()));
+    };
+
+    let current_password = input.current_password;
+    let hash = user.password_hash;
+    let candidate = current_password.clone();
+    let verified = offload(move || verify_password(&candidate, &hash)).await?;
+    if !verified {
+        // A domain 401 (not `Unauthorized`) keeps the SPA from treating a
+        // mistyped current password as an expired session.
+        return Err(ServiceError::domain(
+            "invalid_current_password",
+            "That current password does not match.",
+            StatusCode::UNAUTHORIZED,
+        ));
+    }
+    if input.new_password == current_password {
+        return Err(ServiceError::bad_request(
+            "password_reused",
+            "Choose a password different from your current one.",
+        ));
+    }
+
+    let new_password = input.new_password;
+    let new_hash = offload(move || hash_password(&new_password)).await??;
+    repo::update_password_and_revoke_sessions(pool, user_id, &new_hash).await?;
+    Ok(())
 }
 
 /// A hash of a fixed string, used only to spend the same time when the account

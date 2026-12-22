@@ -21,6 +21,16 @@ current work sits under **Unreleased**.
 
 ### Added
 
+- **Password change** — Settings now has a **Change password** form backed by
+  `POST /api/auth/password`. It re-verifies the current password, applies the
+  same character-based policy, rejects reusing the current password, revokes
+  every session for the account, and issues a fresh cookie so the caller stays
+  signed in while other devices are signed out.
+- **Strix SARIF tracking and operations runbooks** — an optional manual/weekly
+  workflow runs Strix and uploads filtered actionable SARIF to GitHub Code
+  Scanning (raw `strix_runs/` stays local/gitignored); docs now cover uptime
+  checks, log rotation/aggregation, OOM/restart/backup alerts, restore drills
+  and the pre-upgrade backup checklist.
 - **Security headers and request guards** — every SPA, API, error and image
   response now carries a restrictive Content-Security-Policy, `nosniff`,
   `Referrer-Policy`, `Cross-Origin-Opener-Policy` and `X-Frame-Options`; catalog

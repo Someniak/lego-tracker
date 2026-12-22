@@ -245,4 +245,116 @@ describe("Settings", () => {
     await settle();
     expect(target.querySelector("#settings-brickset-keys")).not.toBeNull();
   });
+
+  it("renders blank password fields and rejects mismatched new passwords locally", async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        calls.push({ url, method });
+        if (url === "/api/settings" && method === "GET") return json(view());
+        return json({ error: { code: "not_found", message: "no route" } }, 404);
+      }),
+    );
+    app = mount(Settings, { target });
+    flushSync();
+    await settle();
+
+    expect(input("#settings-current-password").value).toBe("");
+    expect(input("#settings-new-password").value).toBe("");
+    expect(input("#settings-confirm-password").value).toBe("");
+    expect(input("#settings-new-password").type).toBe("password");
+
+    type(input("#settings-current-password"), "bricks-bricks");
+    type(input("#settings-new-password"), "fresh-bricks-456");
+    type(input("#settings-confirm-password"), "different-456");
+    const passwordForm = target.querySelectorAll("form")[1];
+    passwordForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+
+    const text = (target.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("The new passwords do not match.");
+    expect(calls.some((call) => call.url === "/api/auth/password")).toBe(false);
+    expect(get(toast)).toBeNull();
+  });
+
+  it("changes the password, clears the fields and flashes success", async () => {
+    const calls: Array<{ url: string; method: string; body?: unknown }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        calls.push({ url, method, body: init?.body });
+        if (url === "/api/settings" && method === "GET") return json(view());
+        if (url === "/api/auth/password" && method === "POST") {
+          return new Response(null, { status: 204 });
+        }
+        return json({ error: { code: "not_found", message: "no route" } }, 404);
+      }),
+    );
+    app = mount(Settings, { target });
+    flushSync();
+    await settle();
+
+    type(input("#settings-current-password"), "bricks-bricks");
+    type(input("#settings-new-password"), "fresh-bricks-456");
+    type(input("#settings-confirm-password"), "fresh-bricks-456");
+    const passwordForm = target.querySelectorAll("form")[1];
+    passwordForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+
+    const post = calls.find((call) => call.url === "/api/auth/password");
+    expect(post).toBeDefined();
+    expect(post!.method).toBe("POST");
+    expect(JSON.parse(String(post!.body))).toEqual({
+      current_password: "bricks-bricks",
+      new_password: "fresh-bricks-456",
+    });
+    expect(input("#settings-current-password").value).toBe("");
+    expect(input("#settings-new-password").value).toBe("");
+    expect(input("#settings-confirm-password").value).toBe("");
+    expect((target.textContent ?? "").replace(/\s+/g, " ")).not.toContain("fresh-bricks-456");
+    expect(get(toast)?.msg).toContain("Password changed");
+  });
+
+  it("shows the server error when changing the password fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/settings" && method === "GET") return json(view());
+        if (url === "/api/auth/password" && method === "POST") {
+          return json(
+            {
+              error: {
+                code: "invalid_current_password",
+                message: "That current password does not match.",
+              },
+            },
+            401,
+          );
+        }
+        return json({ error: { code: "not_found", message: "no route" } }, 404);
+      }),
+    );
+    app = mount(Settings, { target });
+    flushSync();
+    await settle();
+
+    type(input("#settings-current-password"), "wrong-password");
+    type(input("#settings-new-password"), "fresh-bricks-456");
+    type(input("#settings-confirm-password"), "fresh-bricks-456");
+    const passwordForm = target.querySelectorAll("form")[1];
+    passwordForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+
+    const alert = target.querySelector('[role="alert"]');
+    expect(alert?.textContent ?? "").toContain("That current password does not match.");
+    expect(input("#settings-current-password").value).toBe("wrong-password");
+    expect(get(toast)).toBeNull();
+  });
 });

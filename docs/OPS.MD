@@ -137,6 +137,125 @@ What *did* work is `[profile.release]` in `backend/Cargo.toml`:
 | `strip = true` | 10.37 MB | 8.7 MB |
 | `strip` + `lto = "thin"` + `codegen-units = 1` | 9.20 MB | 7.9 MB |
 
+## Monitoring and alerting
+
+### Uptime check
+
+`GET /api/healthz` is unauthenticated and cheap. It answers
+`200 {"status":"ok"}` only after a real `SELECT 1`; a broken or unreachable
+database answers `503 {"status":"degraded"}`. It proves the process is listening
+and SQLite answers, not that outbound providers, disk space or login work.
+
+Probe `https://<host>/api/healthz` from **outside** the deploy host every 60 s
+with a 5 s timeout, require HTTP 200 and `"status":"ok"`, and alert after three
+consecutive failures (or a two-minute `for:` window):
+
+```bash
+curl -fsS --max-time 5 https://lego.example.com/api/healthz | grep -q '"status":"ok"'
+```
+
+Any external uptime monitor works (Uptime Kuma, Better Stack, healthchecks.io,
+or a blackbox exporter). The image's `HEALTHCHECK` and Compose healthcheck use
+the same route, but Docker only marks the container `unhealthy`; it does not
+restart an unhealthy container, so the external check is what alerts you.
+
+### Logs: aggregation and rotation
+
+The backend logs to stdout/stderr through `tracing` (`RUST_LOG`, default
+`info`), so Docker captures the container log. `make prod-logs` follows it.
+The default Docker `json-file` driver grows without bound unless log options are
+set; bound it at the daemon level or per service (the production Compose file
+should carry the same options):
+
+```json
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+```
+
+`/etc/docker/daemon.json` changes require a Docker daemon restart. Confirm what
+is actually active:
+
+```bash
+docker info --format '{{.LoggingDriver}}'
+docker inspect --format '{{json .HostConfig.LogConfig}}' \
+  "$(docker compose --project-directory . --env-file prd.env -f docker/docker-compose.prod.yml ps -q web)"
+docker inspect --format '{{.LogPath}}' \
+  "$(docker compose --project-directory . --env-file prd.env -f docker/docker-compose.prod.yml ps -q web)"
+```
+
+Expect rotation at roughly 30 MB per container (or a capped journald), and
+ship logs off-host for retention and search — for example Loki + Promtail,
+Vector, Fluent Bit, or the Docker `syslog`/`gelf` driver. Keep the log store
+access-controlled: logs contain account email addresses and request errors
+(never passwords or saved provider secrets — those are write-only and outbound
+URLs are redacted), but they are still operational data. Never paste `prd.env`,
+saved keys, or a database backup into a log line.
+
+### Container restarts, OOM and backup failures
+
+Compose sets `restart: unless-stopped`, which hides crash restarts until you
+look. Check the container state directly:
+
+```bash
+docker inspect --format 'oom={{.State.OOMKilled}} restarts={{.RestartCount}} exit={{.State.ExitCode}} status={{.State.Status}}' \
+  "$(docker compose --project-directory . --env-file prd.env -f docker/docker-compose.prod.yml ps -q web)"
+docker events --filter container=lego-tracker-web --filter event=die --filter event=oom
+```
+
+Alert when:
+
+- `OOMKilled=true` or the exit code is `137` (SIGKILL, usually the memory limit);
+- the container restart count increases or Docker health status is `unhealthy`;
+- `/api/healthz` fails (the uptime check above);
+- a backup job exits non-zero, or no successful backup ping arrives within the
+  expected schedule (for example 26 hours for a daily 03:15 backup).
+
+With Prometheus/cAdvisor, these rules cover restarts, OOM kills and the probe
+(adjust the label selectors to your exporter):
+
+```yaml
+groups:
+  - name: lego-tracker
+    rules:
+      - alert: LegoTrackerDown
+        expr: up{job="lego-tracker"} == 0
+        for: 2m
+      - alert: LegoTrackerContainerRestarted
+        expr: changes(container_start_time_seconds{name=~".*lego-tracker.*web.*"}[15m]) > 0
+        for: 0m
+      - alert: LegoTrackerOOMKilled
+        expr: increase(container_oom_events_total{name=~".*lego-tracker.*web.*"}[5m]) > 0
+        for: 0m
+      - alert: LegoTrackerDiskSpace
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.2
+        for: 15m
+```
+
+Backups need their own failure alert because a broken cron job is silent. Run
+the backup from a small wrapper with `set -euo pipefail`; a dead-man's-switch
+like healthchecks.io alerts when the success ping stops arriving, and the
+wrapper's non-zero exit plus cron mail covers immediate failures:
+
+```sh
+#!/bin/sh
+# /usr/local/sbin/lego-backup.sh — /etc/lego-backup.env sets BACKUP_PING_URL.
+set -euo pipefail
+cd /opt/lego-tracker
+make server-backup
+curl -fsS --max-time 10 -o /dev/null "$BACKUP_PING_URL"
+```
+
+```cron
+15 3 * * * . /etc/lego-backup.env && /usr/local/sbin/lego-backup.sh >> /var/log/lego-backup.log 2>&1
+```
+
+Also alert on disk usage above 80% for `/data` and the backup volume: a full
+disk both stops backups and can break SQLite writes. Backup snapshots are
+secret-bearing (they contain `app_settings` secrets), so restrict who can read
+the alert channel and backup files.
+
 ## Environment
 
 For local development, `dev.env` is optional and gitignored: copy
@@ -209,9 +328,9 @@ written. Because saved provider secrets are stored in the database, protect the
 data volume and backups with the same care as the env files; see
 [SECURITY.MD](SECURITY.MD).
 
-`/api/healthz` answers `{"status":"ok"}` only after a real `SELECT 1`, so it
-reports a broken database rather than a live process. The image's `HEALTHCHECK`
-uses it.
+`/api/healthz` answers `200 {"status":"ok"}` only after a real `SELECT 1`, and
+`503 {"status":"degraded"}` otherwise, so it reports a broken database rather
+than a live process. The image's `HEALTHCHECK` and the uptime check use it.
 
 ## The catalog (optional key, permanently cached)
 
@@ -598,6 +717,52 @@ The two advisories that predated Renovate are cleared:
 sqlx 0.9 requires Rust 1.94; the build images, CI and `Cargo.toml` `rust-version`
 move together, and `sqlx` plus its bundled SQLite stay grouped in Renovate.
 
+## Strix SARIF tracking
+
+`.github/workflows/strix.yml` is an optional manual (`workflow_dispatch`) and
+weekly (Monday 04:23 UTC) Strix security scan. It runs Strix headless against
+`./`, filters its SARIF report to actionable results, and uploads that file to
+GitHub Code Scanning with `github/codeql-action/upload-sarif`. Raw run output
+stays under the gitignored `strix_runs/` directory and is never uploaded or
+committed.
+
+Configure these repository secrets under **Settings → Secrets and variables →
+Actions** (or `gh secret set <name>`):
+
+| Secret | Required | Value |
+| --- | --- | --- |
+| `STRIX_LLM` | yes | LiteLLM model id, e.g. `openrouter/z-ai/glm-5.3` or `vercel_ai_gateway/zai/glm-5.3` |
+| `LLM_API_KEY` | yes | API key for that provider |
+| `LLM_API_BASE` | no | Custom OpenAI-compatible base URL (local/gateway models) |
+
+The workflow fails with a clear message before scanning if `STRIX_LLM` or
+`LLM_API_KEY` is missing; secrets are passed only as step environment variables
+and are never written to files or logged. Strix requires Docker, which the
+hosted `ubuntu-latest` runner provides; the first run pulls the Strix sandbox
+image. The job runs a full scan (`--scope-mode full`), defaults to `quick` mode
+and a `10` USD `--max-budget`, and lets both be chosen when dispatched manually.
+Telemetry is disabled (`STRIX_TELEMETRY=0`).
+
+Strix exits `2` when it writes findings; the workflow treats that as a
+successful scan so the SARIF upload still runs, while exit `1` (setup/fatal
+errors) fails the job. `scripts/filter_strix_sarif.py` keeps every
+`runs[].results[]` whose `level` is not `"none"` (dropping coverage/pass entries
+such as `kind: "pass"` and `kind: "notApplicable"`); the filtered document keeps
+its rules and metadata. Action references are pinned to full commit SHAs, and
+the Strix binary is pinned to version 1.8.1 with a verified SHA-256 digest —
+bump the version and digest together.
+
+Run the same scan locally (commit or stash first: Strix mounts a local target
+writable). `strix_runs/` is gitignored, so never commit it:
+
+```bash
+export STRIX_LLM="openrouter/z-ai/glm-5.3"
+export LLM_API_KEY="..."
+strix -n --target ./ --scope-mode full --scan-mode quick --max-budget 10
+python3 scripts/filter_strix_sarif.py \
+  strix_runs/<run-name>/findings.sarif strix_runs/findings-actionable.sarif
+```
+
 ## Export to Excel
 
 `GET /api/export.xlsx` returns the whole collection as one `.xlsx` workbook,
@@ -634,6 +799,38 @@ rather than serving against a half-migrated database.
 
 Never edit a migration that has shipped — it is already applied somewhere.
 Append a new numbered file.
+
+## Upgrades
+
+Migrations live in `backend/migrations/`, are embedded in the binary, and run
+automatically on boot before the server binds. A failing migration aborts
+startup with the error in the log. There are no down migrations, so rolling back
+across a schema change requires restoring the pre-upgrade backup with the older
+image.
+
+Pre-upgrade checklist:
+
+- [ ] Read `CHANGELOG.md` / the release notes and list any new files in
+      `backend/migrations/`.
+- [ ] Take a **fresh backup immediately before the upgrade**, while the old
+      version is running (`.backup` is safe while serving). Verify the file is
+      non-empty, run `PRAGMA integrity_check;` against it (expect `ok`), record
+      the path/timestamp, and copy it off-host. Backups contain saved provider
+      secrets, so protect them like `prd.env`.
+- [ ] Confirm the latest backup restores successfully in the restore drill
+      below. Run a drill **quarterly** and **before any upgrade that adds a
+      migration**; never run migrations against an unverified backup.
+- [ ] Note the current image tag/digest so you can start the previous image if
+      rollback is needed; keep the current `prd.env` and the pre-upgrade backup.
+- [ ] Pull/build and start the new image. Migrations run on boot; watch
+      `make prod-logs` (or the container logs) for `migrations failed` or startup
+      errors before considering the upgrade complete.
+- [ ] Verify `GET /api/healthz` returns `200 {"status":"ok"}`, log in, and check
+      `GET /api/stats` and a kit page against the backup snapshot. If anything
+      fails, stop the stack, restore the pre-upgrade backup using the Restore
+      steps, and start the previous image.
+- [ ] Keep the pre-upgrade backup until the new version has run cleanly (for
+      example one week).
 
 ## Backups
 
@@ -699,6 +896,46 @@ make prod-up
 Remove the `-wal`/`-shm` files with the database: a stale WAL applied to a
 restored file is worse than no restore. Take a fresh backup immediately before a
 restore drill or an upgrade, and check `/api/healthz` (through HTTPS) afterwards.
+
+### Restore drill
+
+Never test a restore by overwriting production. Run the drill into a scratch
+Docker volume and loopback port, and compare the restored totals with the
+backup you expect to be current. It needs the runtime image (which includes
+`sqlite3`) and works on a host without Rust/Node:
+
+```bash
+IMAGE=ghcr.io/someniak/lego-tracker:latest    # or lego-tracker:dev from make build-image
+BACKUP_FILE=lego-2026-01-01.db                 # a file in ./backups
+
+docker volume create lego-restore-drill
+docker run --rm --entrypoint sh \
+  -v lego-restore-drill:/data -v "$PWD/backups:/backups:ro" "$IMAGE" -c \
+  "set -e; rm -f /data/lego.db*; cp /backups/$BACKUP_FILE /data/lego.db; chown 10001:10001 /data/lego.db; sqlite3 /data/lego.db 'PRAGMA integrity_check;'"
+
+# Local HTTP drill only: keep the port on loopback and override COOKIE_SECURE.
+docker run --rm -d --name lego-restore-drill -p 127.0.0.1:5099:8000 \
+  -e COOKIE_SECURE=false -v lego-restore-drill:/data "$IMAGE"
+curl -fsS --retry 10 --retry-delay 1 http://127.0.0.1:5099/api/healthz
+
+# Log in with the owner password for that backup snapshot and inspect totals.
+read -rp "Restore-drill owner email: " DRILL_EMAIL
+read -rsp "Restore-drill owner password: " DRILL_PASSWORD; echo
+curl -fsS -c /tmp/lego-drill.cookies -H 'content-type: application/json' \
+  -d "{\"email\":\"$DRILL_EMAIL\",\"password\":\"$DRILL_PASSWORD\"}" \
+  http://127.0.0.1:5099/api/auth/login >/dev/null
+curl -fsS -b /tmp/lego-drill.cookies http://127.0.0.1:5099/api/stats
+unset DRILL_PASSWORD
+
+docker rm -f lego-restore-drill
+docker volume rm lego-restore-drill
+rm -f /tmp/lego-drill.cookies
+```
+
+The drill passes when `PRAGMA integrity_check` prints `ok`, `/api/healthz`
+answers `ok`, the restored account logs in, and `/api/stats` matches the backup
+date. Record the date/result in your ops notes and clean up the scratch volume.
+Do not expose the drill port off the host.
 
 ## Logs and troubleshooting
 

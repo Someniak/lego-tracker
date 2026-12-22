@@ -11,6 +11,11 @@ export type User = {
   name: string;
 };
 
+export type ChangePasswordIn = {
+  current_password: string;
+  new_password: string;
+};
+
 export type Condition = "sealed" | "complete" | "built" | "incomplete";
 
 /** One condition bucket on a kit card, with how many live sets it covers. */

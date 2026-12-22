@@ -524,7 +524,12 @@ Passwords are Argon2id. Login answers the same message for "no such account" and
 "wrong password", and runs a dummy verification when the account is missing so
 the timing matches. Passwords must be 8–128 Unicode characters (both bounds count
 characters, not bytes) before hashing, so a megabyte-scale body cannot be turned
-into a KDF workload. Registration,
+into a KDF workload. An authenticated `POST /api/auth/password` re-verifies the
+current password (offloaded Argon2id, sharing the login throttle), validates the
+new password against the same policy, rejects reusing the current password
+(`password_reused`), and atomically updates the hash and deletes every session
+for the account; the handler then issues a fresh session cookie for the caller
+so other devices are signed out. Registration,
 authentication and the login throttle all share `accounts::normalise_email`
 (`trim().to_lowercase()`), so non-ASCII addresses cannot produce different
 throttle and authentication keys. Failed attempts are throttled per email
@@ -583,7 +588,11 @@ and fall back to the environment. An `Advanced endpoint overrides` disclosure
 holds the optional provider/FX/image endpoint fields; deployment config such as
 database, bind address, session cookies or logging stays env-only. The form
 validates the positive whole-number gap client-side and shows loading, retry and
-error states.
+error states. Below the provider form, the same screen has a separate
+**Change password** form (current, new and confirm password) that validates match/length
+client-side, posts to `/api/auth/password`, clears the fields, flashes success
+and shows the server error inline on failure; other sessions are signed out by
+the rotation.
 
 ### Bulk import
 

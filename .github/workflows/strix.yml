@@ -1,0 +1,126 @@
+name: Strix security scan
+
+# Optional scheduled/manual Strix pentest. Raw run artifacts stay under the
+# gitignored `strix_runs/` directory; only filtered findings are uploaded to
+# GitHub Code Scanning. See docs/OPS.MD#strix-sarif-tracking for the required
+# repository secrets (`STRIX_LLM`, `LLM_API_KEY`, optional `LLM_API_BASE`).
+on:
+  workflow_dispatch:
+    inputs:
+      scan_mode:
+        description: "Strix scan depth"
+        required: true
+        default: quick
+        type: choice
+        options:
+          - quick
+          - standard
+          - deep
+      max_budget:
+        description: "Maximum LLM spend in USD for the whole scan"
+        required: true
+        default: "10"
+        type: string
+  schedule:
+    # Weekly on Monday at 04:23 UTC, after the nightly backup window.
+    - cron: "23 4 * * 1"
+
+concurrency:
+  group: strix-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  strix:
+    name: Strix scan and SARIF upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check Strix configuration
+        env:
+          STRIX_LLM: ${{ secrets.STRIX_LLM }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          if [ -z "$STRIX_LLM" ] || [ -z "$LLM_API_KEY" ]; then
+            echo "::error::Set repository secrets STRIX_LLM and LLM_API_KEY (optional LLM_API_BASE) before running Strix. See docs/OPS.MD#strix-sarif-tracking."
+            exit 1
+          fi
+
+      # Install a pinned release binary and verify its published SHA-256 rather
+      # than piping the upstream install script into bash.
+      - name: Install Strix
+        env:
+          STRIX_VERSION: "1.8.1"
+          STRIX_ARCHIVE_SHA256: "22ba281c08ed12191555896fdaa83477b6530623039b3cbbc8f8e954b7c6b2bc"
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/strix-${STRIX_VERSION}-linux-x86_64.tar.gz"
+          curl -fsSL -o "$archive" \
+            "https://github.com/usestrix/strix/releases/download/v${STRIX_VERSION}/strix-${STRIX_VERSION}-linux-x86_64.tar.gz"
+          echo "${STRIX_ARCHIVE_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/strix-${STRIX_VERSION}-linux-x86_64" "$RUNNER_TEMP/strix"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/strix" --version
+
+      - name: Run Strix
+        env:
+          STRIX_LLM: ${{ secrets.STRIX_LLM }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_BASE: ${{ secrets.LLM_API_BASE }}
+          STRIX_TELEMETRY: "0"
+          SCAN_MODE: ${{ inputs.scan_mode || 'quick' }}
+          MAX_BUDGET: ${{ inputs.max_budget || '10' }}
+        run: |
+          set -euo pipefail
+          case "$SCAN_MODE" in
+            quick|standard|deep) ;;
+            *) echo "::error::Unsupported scan mode: $SCAN_MODE"; exit 1 ;;
+          esac
+          if ! printf '%s' "$MAX_BUDGET" | grep -Eq '^[0-9]+([.][0-9]+)?$' || \
+             ! awk -v b="$MAX_BUDGET" 'BEGIN { exit !(b > 0) }'; then
+            echo "::error::max_budget must be a positive number of USD"
+            exit 1
+          fi
+
+          # Exit 2 means findings were written; upload them instead of failing
+          # before the SARIF step. Exit 1 (fatal/setup error) still fails the job.
+          set +e
+          strix -n --target ./ --scope-mode full --scan-mode "$SCAN_MODE" --max-budget "$MAX_BUDGET"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "::error::Strix exited with status $status"
+            exit "$status"
+          fi
+          if [ "$status" -eq 2 ]; then
+            echo "Strix reported findings; uploading the filtered SARIF report." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Strix completed with no findings at or above the reporting threshold." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Filter actionable SARIF results
+        run: |
+          set -euo pipefail
+          raw_sarif="$(find strix_runs -type f -name findings.sarif -print0 2>/dev/null \
+            | xargs -0r ls -1t 2>/dev/null | head -n 1 || true)"
+          if [ -z "$raw_sarif" ]; then
+            echo "::error::Strix did not write strix_runs/*/findings.sarif"
+            exit 1
+          fi
+          python3 scripts/filter_strix_sarif.py "$raw_sarif" strix_runs/findings-actionable.sarif
+
+      - name: Upload filtered SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          sarif_file: strix_runs/findings-actionable.sarif
+          category: strix

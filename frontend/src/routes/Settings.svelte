@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { ApiError, api } from "../lib/api";
   import { flash } from "../lib/stores";
-  import type { Settings, SettingsUpdate } from "../lib/types";
+  import type { ChangePasswordIn, Settings, SettingsUpdate } from "../lib/types";
   import SecretSettingField from "../components/SecretSettingField.svelte";
 
   // Everything on this page is optional. Secrets are write-only: GET only tells
@@ -34,6 +34,12 @@
   let brickowlFxUrl = $state("");
   let bricklinkApiBaseUrl = $state("");
   let imageBaseUrl = $state("");
+
+  let changingPassword = $state(false);
+  let passwordError = $state("");
+  let currentPassword = $state("");
+  let newPassword = $state("");
+  let confirmPassword = $state("");
 
   function apply(out: Settings) {
     settings = out;
@@ -171,6 +177,51 @@
       error = err instanceof ApiError ? err.message : "Could not remove that saved key.";
     } finally {
       saving = false;
+    }
+  }
+
+  async function changePassword(event: SubmitEvent) {
+    event.preventDefault();
+    if (changingPassword) return;
+    passwordError = "";
+
+    if (currentPassword === "") {
+      passwordError = "Enter your current password.";
+      return;
+    }
+    const newLength = [...newPassword].length;
+    if (newLength < 8) {
+      passwordError = "Use at least 8 characters.";
+      return;
+    }
+    if (newLength > 128) {
+      passwordError = "Use at most 128 characters.";
+      return;
+    }
+    if (newPassword === currentPassword) {
+      passwordError = "Choose a new password different from your current one.";
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      passwordError = "The new passwords do not match.";
+      return;
+    }
+
+    changingPassword = true;
+    try {
+      const payload: ChangePasswordIn = {
+        current_password: currentPassword,
+        new_password: newPassword,
+      };
+      await api.post<void>("/auth/password", payload);
+      currentPassword = "";
+      newPassword = "";
+      confirmPassword = "";
+      flash("Password changed. Other sessions were signed out.");
+    } catch (err) {
+      passwordError = err instanceof ApiError ? err.message : "Could not change the password.";
+    } finally {
+      changingPassword = false;
     }
   }
 </script>
@@ -478,3 +529,66 @@
     </div>
   </form>
 {/if}
+
+<section class="card mt-4 space-y-3 p-4" aria-labelledby="settings-password-title">
+  <div>
+    <h2 id="settings-password-title" class="text-lg">Change password</h2>
+    <p class="mt-0.5 text-xs text-steel">
+      Changing your password signs out every other session and keeps this one signed in.
+    </p>
+  </div>
+  <form onsubmit={changePassword} class="space-y-3">
+    {#if passwordError}
+      <p
+        class="rounded-stud border-2 border-brick/30 bg-brick/8 px-3 py-2 text-sm font-semibold text-brick"
+        role="alert"
+      >
+        {passwordError}
+      </p>
+    {/if}
+    <div class="grid gap-3 sm:grid-cols-3">
+      <div>
+        <label class="label" for="settings-current-password">Current password</label>
+        <input
+          id="settings-current-password"
+          class="field"
+          type="password"
+          bind:value={currentPassword}
+          autocomplete="current-password"
+          disabled={changingPassword}
+          required
+        />
+      </div>
+      <div>
+        <label class="label" for="settings-new-password">New password</label>
+        <input
+          id="settings-new-password"
+          class="field"
+          type="password"
+          bind:value={newPassword}
+          autocomplete="new-password"
+          disabled={changingPassword}
+          required
+        />
+        <p class="mt-1 text-xs text-steel">At least 8 characters.</p>
+      </div>
+      <div>
+        <label class="label" for="settings-confirm-password">Confirm new password</label>
+        <input
+          id="settings-confirm-password"
+          class="field"
+          type="password"
+          bind:value={confirmPassword}
+          autocomplete="new-password"
+          disabled={changingPassword}
+          required
+        />
+      </div>
+    </div>
+    <div class="flex justify-end">
+      <button type="submit" class="btn-primary" disabled={changingPassword}>
+        {changingPassword ? "Changing…" : "Change password"}
+      </button>
+    </div>
+  </form>
+</section>
