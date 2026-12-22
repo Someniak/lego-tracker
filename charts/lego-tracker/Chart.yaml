@@ -1,0 +1,6 @@
+apiVersion: v2
+name: lego-tracker
+description: LEGO Tracker — personal LEGO collection tracker (Rust + SQLite + Svelte)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

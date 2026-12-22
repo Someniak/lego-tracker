@@ -101,3 +101,13 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+
+      # Keep the Kubernetes Helm chart renderable and lint-clean.
+      - name: Lint and render Helm chart
+        run: |
+          docker run --rm -v "$PWD:/apps" -w /apps alpine/helm:3.16.2 \
+            lint charts/lego-tracker --set secrets.bootstrapPassword=ci-test-password
+          docker run --rm -v "$PWD:/apps" -w /apps alpine/helm:3.16.2 \
+            template lego-tracker charts/lego-tracker \
+            --set secrets.bootstrapPassword=ci-test-password \
+            --set ingress.enabled=true >/dev/null

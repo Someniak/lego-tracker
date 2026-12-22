@@ -1,0 +1,25 @@
+LEGO Tracker is installed.
+
+{{- if .Values.ingress.enabled }}
+Open the configured Ingress host over HTTPS (TLS must be configured on the
+Ingress controller or via cert-manager annotations in values.yaml).
+{{- else }}
+Reach the app from your machine with:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "lego-tracker.fullname" . }} 8080:{{ .Values.service.port }}
+
+Then open http://127.0.0.1:8080. Use an Ingress with TLS for real deployments;
+COOKIE_SECURE=true requires HTTPS.
+{{- end }}
+
+Bootstrap account:
+  {{- if .Values.secrets.existingSecret }}
+  Loaded from existing Secret {{ .Values.secrets.existingSecret }}.
+  {{- else }}
+  Email: {{ .Values.secrets.bootstrapEmail }}
+  Password: set from your Helm values (not shown here).
+  {{- end }}
+
+SQLite data lives on the {{ include "lego-tracker.pvcName" . }} PVC mounted at /data.
+Keep replicas at 1 (SQLite single writer) and back up the volume; see
+docs/KUBERNETES.MD for backup and restore commands.

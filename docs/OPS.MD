@@ -766,6 +766,26 @@ python3 scripts/filter_strix_sarif.py \
   strix_runs/<run-name>/findings.sarif strix_runs/findings-actionable.sarif
 ```
 
+## Importing a list
+
+A haul, wish list or spreadsheet column is one paste. **Import sets** on the
+Collection screen accepts set numbers separated by commas, semicolons, spaces
+or newlines:
+
+1. Paste `10305, 75192, 10276`.
+2. Catalog details load automatically before import; each row shows the found
+   set's picture, name, pieces and retail price, or **Not in the catalog**.
+3. Press **Import N sets**. Saving reuses fetched facts and adds **one copy**
+   per set in the chosen condition (Sealed by default), or choose **No copies**
+   to catalogue kits without a box. No purchase price is recorded, so Paid
+   defaults to RRP until you enter it; worth comes from the latest market
+   estimate (else retail) and later scans.
+
+Every row reports **Added**, **Already yours**, **Not in the catalog**, or a
+failure with its own **Retry**. Repeats, already-owned sets and invalid numbers
+are skipped before any lookup. Fifty sets per paste; lookups and saves run
+sequentially.
+
 ## Export to Excel
 
 `GET /api/export.xlsx` returns the whole collection as one `.xlsx` workbook,
