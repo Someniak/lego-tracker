@@ -21,6 +21,16 @@ current work sits under **Unreleased**.
 
 ### Added
 
+- **Security headers and request guards** — every SPA, API, error and image
+  response now carries a restrictive Content-Security-Policy, `nosniff`,
+  `Referrer-Policy`, `Cross-Origin-Opener-Policy` and `X-Frame-Options`; catalog
+  refresh and image-cache GETs reject cross-site requests, and the SPA refreshes
+  through `POST /api/catalog/set/{number}/refresh`.
+- **Bounded inputs and image downloads** — copy quantities, kit counts, money
+  fields, provider settings and secret lengths are capped before persistence,
+  aggregate arithmetic uses saturating SQLite/Rust operations, and image
+  downloads over 5 MiB (including gzip-expanded bodies) are rejected before
+  caching.
 - **Production TLS and image delivery** — production Compose puts a Caddy
   reverse proxy in front of the internal app container, with explicit
   certificate, public ACME or persistent self-signed local CA fallback modes,
@@ -120,6 +130,8 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **CI dependency audit** — CI now runs the pinned `rustsec/audit-check` action
+  against `backend/Cargo.lock`, failing the gate on advisory-flagged crates.
 - **Hosted Renovate app** — removed the self-hosted
   `.github/workflows/renovate.yml` workflow and its `RENOVATE_TOKEN` setup;
   dependency updates now run through the GitHub-hosted Renovate App using the
