@@ -46,6 +46,10 @@ npm-debug.log*
 backups/*
 !backups/.gitignore
 
+# --- local TLS ---
+# Exported root of the Caddy self-signed fallback is host-local.
+lego-tracker-local-ca.crt
+
 # --- editors / OS ---
 .DS_Store
 Thumbs.db

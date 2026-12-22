@@ -131,6 +131,33 @@ async fn concurrent_registration_creates_exactly_one_account() {
 }
 
 #[tokio::test]
+async fn bootstrap_rejects_the_example_placeholder_password() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let url = format!("sqlite://{}", dir.path().join("bootstrap.db").display());
+    let db = state::connect(&url).await.expect("connect");
+    let credentials = accounts::BootstrapCredentials {
+        email: "owner@example.com".into(),
+        password: accounts::BOOTSTRAP_PLACEHOLDER_PASSWORD.into(),
+        name: "Owner".into(),
+    };
+
+    let err = accounts::bootstrap(&db, Some(&credentials))
+        .await
+        .expect_err("the example placeholder must be rejected");
+    assert_eq!(err.code(), "bootstrap_placeholder_password");
+    assert!(
+        err.message().contains("BOOTSTRAP_PASSWORD"),
+        "clear error should name the setting: {}",
+        err.message()
+    );
+    assert_eq!(
+        accounts::count_users(&db).await.unwrap(),
+        0,
+        "no account may be created with the placeholder password"
+    );
+}
+
+#[tokio::test]
 async fn registration_rejects_an_overlong_password_before_creating_an_account() {
     let mut app = TestApp::new().await;
     let password = "x".repeat(MAX_PASSWORD_LEN + 1);

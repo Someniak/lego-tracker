@@ -1,10 +1,11 @@
 //! Operational contract tests.
 //!
 //! Pin the claims `docs/OPS.MD`, `AGENTS.md`, `renovate.json`, the Dockerfile
-//! and CI make about the container image and local gates: `sqlite3` is present
-//! for the documented backup targets, release builds honour `Cargo.lock`, CI
-//! actions are pinned to full commit SHAs, `make lint` covers formatting, and
-//! the stale "no CI" / GHCR publish claims have not crept back in.
+//! and workflows make about the container image and local gates: `sqlite3` is
+//! present for the documented backup targets, release builds honour
+//! `Cargo.lock`, workflow actions are pinned to full commit SHAs, the release
+//! workflow publishes the runtime image to GHCR, `make lint` covers formatting,
+//! and stale "no CI" claims have not crept back in.
 use std::path::{Path, PathBuf};
 
 fn repo_path(relative: &str) -> PathBuf {
@@ -75,47 +76,119 @@ fn docker_images_install_sqlite3_and_build_locked() {
             "Docker release build must pass --locked like CI: {build}"
         );
     }
+    assert!(
+        !repo_path("Dockerfile").exists(),
+        "docker/Dockerfile is the canonical image; the stale top-level Dockerfile must not return"
+    );
 }
 
-#[test]
-fn ci_actions_are_pinned_to_full_commit_shas() {
-    let ci = read_repo_file(".github/workflows/ci.yml");
+fn assert_actions_pinned(workflow: &str, text: &str) -> usize {
     let mut uses_lines = 0;
 
-    for (number, line) in ci.lines().enumerate() {
+    for (number, line) in text.lines().enumerate() {
         let trimmed = line.trim();
         let Some(uses) = trimmed.strip_prefix("uses:") else {
             continue;
         };
         uses_lines += 1;
 
-        let (reference, comment) = uses
-            .split_once('#')
-            .unwrap_or_else(|| panic!("ci.yml:{}: missing version comment: {line}", number + 1));
+        let (reference, comment) = uses.split_once('#').unwrap_or_else(|| {
+            panic!("{workflow}:{}: missing version comment: {line}", number + 1)
+        });
         let reference = reference.trim();
         let (action, rev) = reference
             .split_once('@')
-            .unwrap_or_else(|| panic!("ci.yml:{}: action is not pinned: {line}", number + 1));
+            .unwrap_or_else(|| panic!("{workflow}:{}: action is not pinned: {line}", number + 1));
         assert!(
             !action.is_empty(),
-            "ci.yml:{}: missing action name",
+            "{workflow}:{}: missing action name",
             number + 1
         );
         assert!(
             rev.len() == 40 && rev.chars().all(|ch| ch.is_ascii_hexdigit()),
-            "ci.yml:{}: {action} must be pinned to a full 40-char commit SHA, got {rev}",
+            "{workflow}:{}: {action} must be pinned to a full 40-char commit SHA, got {rev}",
             number + 1
         );
         assert!(
             !comment.trim().is_empty(),
-            "ci.yml:{}: pinned action needs a version comment: {line}",
+            "{workflow}:{}: pinned action needs a version comment: {line}",
             number + 1
         );
     }
 
-    assert_eq!(
-        uses_lines, 4,
-        "ci.yml should pin all four action references"
+    uses_lines
+}
+
+#[test]
+fn workflow_actions_are_pinned_to_full_commit_shas() {
+    for (workflow, expected) in [
+        (".github/workflows/ci.yml", 4),
+        (".github/workflows/release.yml", 5),
+    ] {
+        let text = read_repo_file(workflow);
+        let uses_lines = assert_actions_pinned(workflow, &text);
+        assert_eq!(
+            uses_lines, expected,
+            "{workflow} should pin all {expected} action references"
+        );
+    }
+}
+
+#[test]
+fn release_workflow_publishes_the_runtime_image_to_ghcr() {
+    let release = read_repo_file(".github/workflows/release.yml");
+
+    for needle in [
+        "\"v*\"",
+        "packages: write",
+        "ghcr.io/someniak/lego-tracker",
+        "file: docker/Dockerfile",
+        "target: runtime",
+        "push: true",
+        "docker/build-push-action@",
+    ] {
+        assert!(
+            release.contains(needle),
+            "release.yml must contain {needle:?} for the documented GHCR delivery"
+        );
+    }
+}
+
+#[test]
+fn production_backup_and_compose_guardrails_are_present() {
+    let makefile = read_repo_file("Makefile");
+    let compose = read_repo_file("docker/docker-compose.prod.yml");
+
+    let backup = make_recipe(&makefile, "server-backup").join("\n");
+    assert!(
+        backup.contains("sqlite3 /data/lego.db \".backup"),
+        "make server-backup must use sqlite3 .backup on the prod database: {backup}"
+    );
+    assert!(
+        backup.contains("backups/"),
+        "make server-backup must write into ./backups: {backup}"
+    );
+    assert!(
+        makefile.contains("prod-up: pull-image"),
+        "make prod-up must deploy the published GHCR image instead of building locally"
+    );
+
+    for needle in [
+        "image: caddy:",
+        "expose:",
+        "- \"${WEB_PORT:-5001}:443\"",
+        "mem_limit: 128m",
+        "max-size: \"10m\"",
+        "max-file: \"3\"",
+    ] {
+        assert!(
+            compose.contains(needle),
+            "docker-compose.prod.yml must keep production guardrail {needle:?}"
+        );
+    }
+    assert!(
+        !compose.contains("${WEB_PORT:-5001}:8000"),
+        "the app HTTP port must not be published directly in prod"
     );
 }
 
@@ -152,7 +225,7 @@ fn make_lint_checks_formatting_and_clippy_and_gates_use_the_lockfile() {
 }
 
 #[test]
-fn docs_and_config_describe_current_ci_without_stale_claims() {
+fn docs_and_config_describe_current_delivery_without_stale_claims() {
     let ops = read_repo_file("docs/OPS.MD");
     let agents = read_repo_file("AGENTS.md");
     let renovate = read_repo_file("renovate.json");
@@ -169,19 +242,22 @@ fn docs_and_config_describe_current_ci_without_stale_claims() {
         );
         assert!(
             !lower.contains("push to ghcr"),
-            "{name} still claims CI pushes an image to GHCR"
+            "{name} still claims CI itself pushes an image to GHCR"
         );
     }
 
-    assert!(
-        ops.contains(".github/workflows/ci.yml"),
-        "docs/OPS.MD should name the actual CI workflow"
-    );
-    assert!(
-        ops.contains("does not build or\npublish a container image")
-            || ops.contains("does not build or publish a container image"),
-        "docs/OPS.MD should state that CI does not publish an image"
-    );
+    for needle in [
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        "ghcr.io/someniak/lego-tracker",
+        "make server-backup",
+        "TLS certificates",
+    ] {
+        assert!(
+            ops.contains(needle),
+            "docs/OPS.MD should document {needle:?}"
+        );
+    }
     assert!(
         ops.contains("Nothing is automerged"),
         "docs/OPS.MD should keep the manual-merge rule"

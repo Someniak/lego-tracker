@@ -16,6 +16,10 @@ use crate::repositories::accounts as repo;
 pub const MIN_PASSWORD_LEN: usize = 8;
 pub const MAX_PASSWORD_LEN: usize = 128;
 
+/// The value shipped in `prd.env.example`. Copying the example must fail
+/// clearly instead of creating an account with a publicly known password.
+pub const BOOTSTRAP_PLACEHOLDER_PASSWORD: &str = "change-me-to-something-long-and-random";
+
 /// Run a password KDF off the async runtime.
 ///
 /// Argon2id is deliberately slow and memory-hard: at the crate's default
@@ -220,6 +224,12 @@ pub async fn bootstrap(
     }
     if count_users(pool).await? > 0 {
         return Ok(());
+    }
+    if credentials.password.trim() == BOOTSTRAP_PLACEHOLDER_PASSWORD {
+        return Err(ServiceError::bad_request(
+            "bootstrap_placeholder_password",
+            "BOOTSTRAP_PASSWORD is still the example placeholder. Set a real password (for example `openssl rand -base64 24`) before starting the server.",
+        ));
     }
     match register(
         pool,

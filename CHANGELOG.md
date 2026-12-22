@@ -21,6 +21,15 @@ current work sits under **Unreleased**.
 
 ### Added
 
+- **Production TLS and image delivery** — production Compose puts a Caddy
+  reverse proxy in front of the internal app container, with explicit
+  certificate, public ACME or persistent self-signed local CA fallback modes,
+  HSTS, memory limits and log rotation. A pinned GitHub Actions release workflow
+  builds the runtime image and publishes it to GHCR on `v*` tags and manual runs.
+- **Production backup and restore targets** — `make server-backup` takes a
+  mode-0600 `sqlite3 .backup` snapshot from the running prod container, and
+  `make server-restore BACKUP=...` restores it safely after removing stale
+  WAL/SHM sidecars.
 - **In-app provider settings** — the new condensed **Settings** page
   (`/settings`, backed by authenticated `GET`/`PUT /api/settings`) lets you
   update every optional provider option without editing env files or
@@ -282,6 +291,10 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Production bootstrap rejects the example password** — startup now fails
+  clearly if `BOOTSTRAP_PASSWORD` is still the placeholder from
+  `prd.env.example`, before any account is created; the dev default remains
+  valid locally.
 - **Dependency advisories cleared** — upgrade sqlx to 0.9.1 and the Rust
   toolchain to 1.94, moving `libsqlite3-sys` to 0.40.0 with bundled SQLite
   ≥ 3.54 (CVE-2026-119375) and dropping `rsa` from the lockfile because sqlx's

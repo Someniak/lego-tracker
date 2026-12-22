@@ -10,7 +10,7 @@ Human overview: [`README.md`](README.md).
 | --- | --- |
 | `backend/` | Rust crate — `src/` (see [`backend/AGENTS.md`](backend/AGENTS.md)), `migrations/` (plain SQL, embedded), `tests/` (HTTP integration tests) |
 | `frontend/` | Svelte 5 SPA — see [`frontend/AGENTS.md`](frontend/AGENTS.md) |
-| `docker/` | `Dockerfile` + Compose (dev / build / prod) |
+| `docker/` | `Dockerfile` + Compose (dev / build / prod) + Caddy TLS proxy config |
 | `docs/` | [`ARCH.MD`](docs/ARCH.MD), OPS, SECURITY |
 | `.agents/skills/` | Reusable Agent Skills |
 
