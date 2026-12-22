@@ -1309,7 +1309,9 @@ async fn login_does_not_stall_the_runtime_while_it_hashes() {
     assert_eq!(res.status(), StatusCode::OK);
     let one_verify = t.elapsed();
 
-    const LOGINS: usize = 6;
+    // Five is the per-email in-flight throttle window; all five still run their
+    // KDF concurrently so the runtime-overlap property is measured the same way.
+    const LOGINS: usize = 5;
 
     // Start the burst, then keep health checks flowing while it runs.
     let burst = async {

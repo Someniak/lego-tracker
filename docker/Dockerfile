@@ -2,7 +2,7 @@
 
 # Base images are parameterised so a CI mirror can route them; the defaults are
 # the public images, which is what a local build uses unchanged.
-ARG RUST_IMAGE=rust:1.90-slim
+ARG RUST_IMAGE=rust:1.94-slim
 ARG NODE_IMAGE=node:22-slim
 ARG DEBIAN_IMAGE=debian:bookworm-slim
 

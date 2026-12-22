@@ -2,7 +2,7 @@
 name = "lego-tracker"
 version = "1.0.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.94"
 publish = false
 
 [lints.rust]
@@ -20,7 +20,7 @@ tower-http = { version = "0.6", features = ["fs", "trace"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 
 # Persistence
-sqlx = { version = "0.8", default-features = false, features = [
+sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",
     "sqlite",
     "chrono",

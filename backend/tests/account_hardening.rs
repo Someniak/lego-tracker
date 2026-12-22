@@ -156,6 +156,85 @@ async fn registration_rejects_an_overlong_password_before_creating_an_account() 
 }
 
 #[tokio::test]
+async fn login_rejects_an_overlong_email_and_an_oversized_body_before_throttling() {
+    let mut app = TestApp::new().await;
+
+    let overlong = format!("{}@example.com", "z".repeat(300));
+    let (status, err) = app
+        .call(
+            "POST",
+            "/api/auth/login",
+            Some(json!({"email": overlong, "password": "wrong-password"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert_eq!(err["error"]["code"], "invalid_email");
+
+    let huge = format!("{}@example.com", "z".repeat(1_500_000));
+    let (status, _) = app
+        .call(
+            "POST",
+            "/api/auth/login",
+            Some(json!({"email": huge, "password": "wrong-password"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_failed_logins_cannot_bypass_the_throttle() {
+    let mut app = TestApp::new().await;
+    let (status, user) = app
+        .call(
+            "POST",
+            "/api/auth/register",
+            Some(json!({
+                "email": "collector@example.com",
+                "name": "Collector",
+                "password": "bricks-bricks"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{user}");
+    let router = app.router.clone();
+
+    let request = || {
+        Request::builder()
+            .method("POST")
+            .uri("/api/auth/login")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({"email": "collector@example.com", "password": "wrong-password"}).to_string(),
+            ))
+            .unwrap()
+    };
+
+    let mut handles = Vec::new();
+    for _ in 0..10 {
+        let router = router.clone();
+        let request = request();
+        handles.push(tokio::spawn(async move {
+            router.oneshot(request).await.expect("response").status()
+        }));
+    }
+
+    let mut unauthorized = 0;
+    let mut throttled = 0;
+    for handle in handles {
+        match handle.await.expect("login task") {
+            StatusCode::UNAUTHORIZED => unauthorized += 1,
+            StatusCode::TOO_MANY_REQUESTS => throttled += 1,
+            other => panic!("unexpected login status: {other}"),
+        }
+    }
+    assert_eq!(unauthorized, 5, "only five credential checks may run");
+    assert_eq!(
+        throttled, 5,
+        "the rest of the burst must be rejected up front"
+    );
+}
+
+#[tokio::test]
 async fn login_rejects_an_overlong_password_for_known_and_unknown_emails() {
     let mut app = TestApp::new().await;
     sqlx::query("INSERT INTO users (email, name, password_hash, created_at) VALUES (?, ?, ?, ?)")

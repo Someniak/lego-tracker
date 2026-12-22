@@ -99,12 +99,11 @@ fn effective_from(stored: &HashMap<String, String>, env: &ProviderSettings) -> P
     if let Some(raw) = stored.get(K_BRICKSET_PUBLIC_PRICES) {
         settings.brickset_public_prices = parse_bool(raw);
     }
-    if let Some(raw) = stored.get(K_BRICKSET_PUBLIC_GAP_MS) {
-        if let Ok(ms) = raw.trim().parse::<u64>() {
-            if ms > 0 {
-                settings.brickset_public_gap_ms = ms;
-            }
-        }
+    if let Some(raw) = stored.get(K_BRICKSET_PUBLIC_GAP_MS)
+        && let Ok(ms) = raw.trim().parse::<u64>()
+        && ms > 0
+    {
+        settings.brickset_public_gap_ms = ms;
     }
     if let Some(raw) = stored.get(K_REBRICKABLE_KEY) {
         settings.rebrickable_api_key = raw.trim().to_string();

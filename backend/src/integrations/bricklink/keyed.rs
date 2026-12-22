@@ -14,7 +14,7 @@ use serde_json::Value;
 use sha1::Sha1;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::http::BROWSER_UA;
+use crate::integrations::http::{BROWSER_UA, transport_kind};
 use crate::integrations::model::{Quote, normalize_set_number};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::settings::ProviderSettings;
@@ -227,7 +227,7 @@ impl BrickLinkApi {
                 ));
             }
             Err(err) => {
-                tracing::warn!(error = %err, "BrickLink API unreachable");
+                tracing::warn!(error = %transport_kind(&err), "BrickLink API unreachable");
                 return Err(ServiceError::domain(
                     "price_unreachable",
                     "BrickLink could not be reached.",
@@ -302,11 +302,10 @@ impl BrickLinkApi {
             .unwrap_or(data);
         let guide = guide.get("price_guide").unwrap_or(guide);
         for key in ["avg_price", "qty_avg_price"] {
-            if let Some(cents) = guide.get(key).and_then(parse_price_cents) {
-                if cents > 0 {
+            if let Some(cents) = guide.get(key).and_then(parse_price_cents)
+                && cents > 0 {
                     return Ok(Some(cents));
                 }
-            }
         }
         Ok(None)
     }

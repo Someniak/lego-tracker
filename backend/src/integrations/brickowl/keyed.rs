@@ -18,7 +18,7 @@ const QUERY_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
 
 use crate::error::{ApiResult, ServiceError};
 use crate::integrations::brickowl::public::bare_set_number;
-use crate::integrations::http::BROWSER_UA;
+use crate::integrations::http::{BROWSER_UA, redact_url, transport_kind};
 use crate::integrations::model::{Quote, normalize_set_number};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::settings::ProviderSettings;
@@ -172,7 +172,11 @@ impl BrickOwlApi {
                 ));
             }
             Err(err) => {
-                tracing::warn!(error = %err, "BrickOwl API unreachable");
+                tracing::warn!(
+                    error = %transport_kind(&err),
+                    url = %redact_url(&url),
+                    "BrickOwl API unreachable"
+                );
                 return Err(ServiceError::domain(
                     "price_unreachable",
                     "BrickOwl could not be reached.",
@@ -276,11 +280,10 @@ impl BrickOwlApi {
                 .fx
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some(cached) = &state.cached {
-                if cached.fetched.elapsed() < FX_CACHE_TTL {
+            if let Some(cached) = &state.cached
+                && cached.fetched.elapsed() < FX_CACHE_TTL {
                     return Some(cached.rate);
                 }
-            }
             if state
                 .last_attempt
                 .is_some_and(|attempt| attempt.elapsed() < FX_RETRY_DELAY)
@@ -308,7 +311,11 @@ impl BrickOwlApi {
                 .ok()
                 .and_then(|xml| parse_ecb_gbp_rate(&xml)),
             Err(err) => {
-                tracing::warn!(error = %err, url = %self.fx_url, "could not fetch GBP/EUR exchange rate");
+                tracing::warn!(
+                    error = %transport_kind(&err),
+                    url = %redact_url(&self.fx_url),
+                    "could not fetch GBP/EUR exchange rate"
+                );
                 None
             }
         };
@@ -323,7 +330,10 @@ impl BrickOwlApi {
             });
             Some(rate)
         } else {
-            tracing::debug!(url = %self.fx_url, "GBP/EUR exchange rate unavailable");
+            tracing::debug!(
+                url = %redact_url(&self.fx_url),
+                "GBP/EUR exchange rate unavailable"
+            );
             None
         }
     }
@@ -394,8 +404,8 @@ impl Provider for BrickOwlApi {
             ));
         };
         let mut quote = parse_availability(&availability, PROVIDER_ID, PROVIDER_LABEL);
-        if quote.sealed_cents.is_none() || quote.opened_cents.is_none() {
-            if let Ok((new_cents, used_cents)) = self.price_history_eur(&boid) {
+        if (quote.sealed_cents.is_none() || quote.opened_cents.is_none())
+            && let Ok((new_cents, used_cents)) = self.price_history_eur(&boid) {
                 let sealed = if quote.sealed_cents.is_none() {
                     new_cents
                 } else {
@@ -410,7 +420,6 @@ impl Provider for BrickOwlApi {
                     quote.add(PROVIDER_ID, PROVIDER_LABEL, sealed, opened);
                 }
             }
-        }
         Ok(quote)
     }
 }
@@ -470,11 +479,9 @@ pub fn parse_availability(value: &Value, source_id: &str, label: &str) -> Quote 
             .get("base_currency")
             .or_else(|| lot.get("currency"))
             .and_then(Value::as_str)
-        {
-            if !currency.trim().eq_ignore_ascii_case("EUR") {
+            && !currency.trim().eq_ignore_ascii_case("EUR") {
                 return;
             }
-        }
         let Some(cents) = lot
             .get("price")
             .or_else(|| lot.get("final_price"))

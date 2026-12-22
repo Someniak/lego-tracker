@@ -1,7 +1,7 @@
 //! Public Brickset set-page fetcher.
 use crate::error::{ApiResult, ServiceError};
 
-use crate::integrations::http::BROWSER_UA;
+use crate::integrations::http::{BROWSER_UA, transport_kind};
 use crate::integrations::model::SetPage;
 use crate::integrations::settings::ProviderSettings;
 
@@ -86,7 +86,11 @@ impl Source {
                     )
                 }
                 other => {
-                    tracing::warn!(error = %other, %number, "catalog unreachable");
+                    tracing::warn!(
+                        error = %transport_kind(&other),
+                        %number,
+                        "catalog unreachable"
+                    );
                     ServiceError::domain(
                         "catalog_unreachable",
                         "The catalog could not be reached; enter the details by hand.",

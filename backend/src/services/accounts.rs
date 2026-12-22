@@ -73,7 +73,9 @@ fn registration_closed() -> ServiceError {
 
 /// Loose shape check. Rejecting an address the app cannot mail anyway is noise;
 /// this only catches an obviously wrong value before it becomes a username.
-fn validate_email(email: &str) -> ApiResult<()> {
+/// Shared by registration and login so an unauthenticated caller cannot send a
+/// megabyte-sized address into the login throttle.
+pub fn validate_email(email: &str) -> ApiResult<()> {
     let has_at = email.matches('@').count() == 1;
     let (local, domain) = email.split_once('@').unwrap_or(("", ""));
     if !has_at
@@ -130,6 +132,7 @@ pub async fn register(pool: &SqlitePool, input: RegisterIn) -> ApiResult<UserOut
 /// unauthenticated caller which addresses exist.
 pub async fn authenticate(pool: &SqlitePool, input: LoginIn) -> ApiResult<UserOut> {
     let email = normalise_email(&input.email);
+    validate_email(&email)?;
     validate_password(&input.password)?;
     let Some(user) = repo::find_auth_user(pool, &email).await? else {
         // Still run a verification against a dummy hash so a missing account and

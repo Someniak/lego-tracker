@@ -47,7 +47,7 @@ pub async fn list_price_kits(pool: &SqlitePool, owner_id: OwnerId) -> ApiResult<
          WHERE k.owner_id = ? AND k.is_deleted = 0 \
          ORDER BY k.set_number COLLATE NOCASE ASC"
     );
-    let rows = sqlx::query_as(&sql)
+    let rows = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(owner_id.get())
         .fetch_all(pool)
         .await?;
@@ -65,7 +65,7 @@ pub async fn find_price_kit(
          WHERE k.owner_id = ? AND k.is_deleted = 0 \
            AND k.set_number IN (?, ?)"
     );
-    let row = sqlx::query_as(&sql)
+    let row = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(owner_id.get())
         .bind(raw_set_number.trim())
         .bind(normalized)
@@ -163,7 +163,7 @@ pub async fn load_quote_rows(
             "SELECT set_number, payload, fetched_at FROM price_cache
               WHERE set_number IN ({placeholders})"
         );
-        let mut query = sqlx::query_as::<_, (String, String, String)>(&sql);
+        let mut query = sqlx::query_as::<_, (String, String, String)>(sqlx::AssertSqlSafe(sql));
         for number in chunk {
             query = query.bind(number);
         }

@@ -77,13 +77,13 @@ fn validate_copy(mut input: CopyIn) -> ApiResult<CopyIn> {
         // purchase price alongside the gift flag.
         input.purchase_price_cents = None;
     }
-    if let Some(value) = input.value_cents {
-        if value < 0 {
-            return Err(ServiceError::bad_request(
-                "invalid_numbers",
-                "Prices cannot be negative.",
-            ));
-        }
+    if let Some(value) = input.value_cents
+        && value < 0
+    {
+        return Err(ServiceError::bad_request(
+            "invalid_numbers",
+            "Prices cannot be negative.",
+        ));
     }
     if !CONDITIONS.contains(&input.condition.as_str()) {
         return Err(ServiceError::bad_request(

@@ -11,7 +11,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::http::BROWSER_UA;
+use crate::integrations::http::{BROWSER_UA, redact_url, transport_kind};
 use crate::integrations::model::{Quote, SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::settings::ProviderSettings;
@@ -185,7 +185,11 @@ impl BricksetApi {
                     ));
                 }
                 Err(err) => {
-                    tracing::warn!(error = %err, "Brickset API unreachable");
+                    tracing::warn!(
+                        error = %transport_kind(&err),
+                        url = %redact_url(&url),
+                        "Brickset API unreachable"
+                    );
                     return Err(ServiceError::domain(
                         "catalog_unreachable",
                         "The Brickset API could not be reached.",
@@ -211,8 +215,8 @@ impl BricksetApi {
                 )
             })?;
 
-            if let Some(status) = value.get("status").and_then(Value::as_str) {
-                if !status.eq_ignore_ascii_case("success") {
+            if let Some(status) = value.get("status").and_then(Value::as_str)
+                && !status.eq_ignore_ascii_case("success") {
                     let message = value
                         .get("message")
                         .and_then(Value::as_str)
@@ -246,7 +250,6 @@ impl BricksetApi {
                         axum::http::StatusCode::BAD_GATEWAY,
                     ));
                 }
-            }
             return Ok(value);
         }
 
@@ -285,11 +288,10 @@ fn rrp_cents(item: &Value) -> Option<i64> {
         let euros = price
             .as_f64()
             .or_else(|| price.as_str().and_then(|s| s.trim().parse().ok()));
-        if let Some(euros) = euros {
-            if euros > 0.0 {
+        if let Some(euros) = euros
+            && euros > 0.0 {
                 return Some((euros * 100.0).round() as i64);
             }
-        }
     }
     None
 }

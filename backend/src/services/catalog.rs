@@ -167,10 +167,8 @@ async fn read_through_timed<P: Provider + Clone + 'static>(
 ) -> ApiResult<(SetPage, bool, String)> {
     let key = cache_key(number);
 
-    if !refresh {
-        if let Some((page, fetched_at)) = cached_page(pool, number).await? {
-            return Ok((page, true, fetched_at));
-        }
+    if !refresh && let Some((page, fetched_at)) = cached_page(pool, number).await? {
+        return Ok((page, true, fetched_at));
     }
 
     let number_owned = number.to_string();

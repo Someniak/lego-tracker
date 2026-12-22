@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::error::{ApiResult, ServiceError};
-use crate::integrations::http::BROWSER_UA;
+use crate::integrations::http::{BROWSER_UA, redact_url, transport_kind};
 use crate::integrations::model::{SetPage, normalize_set_number};
 use crate::integrations::pacing::Pacer;
 use crate::integrations::settings::ProviderSettings;
@@ -67,6 +67,7 @@ impl Rebrickable {
         }
         self.pacer.wait();
         let url = format!("{}{}", self.base_url, path);
+        let safe_url = redact_url(&url);
         let response = ureq::get(&url)
             .set("Authorization", &format!("key {}", self.api_key))
             .set("Accept", "application/json")
@@ -78,7 +79,7 @@ impl Rebrickable {
             Ok(res) => res,
             Err(ureq::Error::Status(404, _)) => return Ok(None),
             Err(ureq::Error::Status(401 | 403, _)) => {
-                tracing::warn!(%url, "Rebrickable rejected the API key");
+                tracing::warn!(%safe_url, "Rebrickable rejected the API key");
                 return Err(ServiceError::domain(
                     "catalog_unavailable",
                     "The Rebrickable API key was rejected; check REBRICKABLE_API_KEY.",
@@ -86,7 +87,7 @@ impl Rebrickable {
                 ));
             }
             Err(ureq::Error::Status(429, _)) => {
-                tracing::warn!(%url, "Rebrickable rate-limited the request");
+                tracing::warn!(%safe_url, "Rebrickable rate-limited the request");
                 return Err(ServiceError::domain(
                     "catalog_rate_limited",
                     "Rebrickable is rate-limiting lookups. Try again shortly.",
@@ -94,7 +95,7 @@ impl Rebrickable {
                 ));
             }
             Err(ureq::Error::Status(code, _)) => {
-                tracing::warn!(status = code, %url, "Rebrickable answered with an error");
+                tracing::warn!(status = code, %safe_url, "Rebrickable answered with an error");
                 return Err(ServiceError::domain(
                     "catalog_unavailable",
                     "The Rebrickable catalog could not be reached.",
@@ -102,7 +103,11 @@ impl Rebrickable {
                 ));
             }
             Err(err) => {
-                tracing::warn!(error = %err, %url, "Rebrickable unreachable");
+                tracing::warn!(
+                    error = %transport_kind(&err),
+                    %safe_url,
+                    "Rebrickable unreachable"
+                );
                 return Err(ServiceError::domain(
                     "catalog_unreachable",
                     "The Rebrickable catalog could not be reached.",
@@ -112,7 +117,7 @@ impl Rebrickable {
         };
 
         let body = response.into_string().map_err(|err| {
-            tracing::warn!(error = %err, %url, "Rebrickable returned unreadable text");
+            tracing::warn!(error = %err, %safe_url, "Rebrickable returned unreadable text");
             ServiceError::domain(
                 "catalog_bad_response",
                 "The Rebrickable catalog returned an unreadable response.",
@@ -120,7 +125,7 @@ impl Rebrickable {
             )
         })?;
         let value: Value = serde_json::from_str(&body).map_err(|err| {
-            tracing::warn!(error = %err, %url, "Rebrickable returned invalid JSON");
+            tracing::warn!(error = %err, %safe_url, "Rebrickable returned invalid JSON");
             ServiceError::domain(
                 "catalog_bad_response",
                 "The Rebrickable catalog returned an unreadable response.",

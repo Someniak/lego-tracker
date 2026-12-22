@@ -522,17 +522,17 @@ daily at 03:00 UTC, plus a manual run from the Actions tab.
 - Actions are pinned to full commit SHAs (`helpers:pinGitHubActionDigests`), which
   is why the `uses:` lines carry a `# vX.Y.Z` comment.
 
-### The two known advisories
+### Dependency advisories
 
-`cargo audit` reports two, both predating Renovate:
+The two advisories that predated Renovate are cleared:
 
-| Crate | Issue | Reachable? |
+| Crate | Issue | Status |
 | --- | --- | --- |
-| `libsqlite3-sys` 0.30.1 | CVE-2026-119375, uninitialised page-cache memory with a mismatched `-wal` | **Yes** — sqlx enables the `bundled` feature. Needs sqlx 0.9 |
-| `rsa` 0.9.10 | Marvin attack (timing) | No — `sqlx-mysql` is in the lockfile but never compiled |
+| `libsqlite3-sys` 0.40.0 | CVE-2026-119375, uninitialised page-cache memory with a mismatched `-wal` | Fixed — sqlx 0.9.1 + bundled SQLite ≥ 3.54 |
+| `rsa` | Marvin attack (timing) | Removed — sqlx 0.9 makes MySQL RSA optional, so it is no longer in the lockfile |
 
-The first is the one worth taking: `sqlx` and `libsqlite3-sys` are grouped so the
-major bump arrives as a single reviewable PR.
+sqlx 0.9 requires Rust 1.94; the build images, CI and `Cargo.toml` `rust-version`
+move together, and `sqlx` plus its bundled SQLite stay grouped in Renovate.
 
 ## Export to Excel
 

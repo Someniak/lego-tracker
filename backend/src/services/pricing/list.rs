@@ -55,15 +55,14 @@ pub async fn list(
             .iter_mut()
             .chain(row.opened_sources.iter_mut())
         {
-            if value.label.is_empty() {
-                if let Some(label) = sources
+            if value.label.is_empty()
+                && let Some(label) = sources
                     .providers()
                     .iter()
                     .find(|provider| provider.id() == value.source.as_str())
                     .map(|provider| provider.label())
-                {
-                    value.label = label.to_string();
-                }
+            {
+                value.label = label.to_string();
             }
         }
     }

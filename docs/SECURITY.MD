@@ -81,9 +81,16 @@ the KDF costs ~100 ms in a release build and several seconds in debug.
 Failed logins are counted per normalised email in an in-memory limiter
 (`state::LoginLimiter`): five failures in five minutes produce `429
 too_many_attempts` before Argon2 runs, so repeated guesses cannot burn CPU or
-keep guessing. A successful login clears the counter. Restarting clears
-lockouts, which is an acceptable trade for a single-user instance; only
-credential failures are counted, not database/configuration errors.
+keep guessing. Admission reserves an in-flight slot atomically with the check,
+so a concurrent burst cannot all pass before failures land; a successful login
+clears the counter, and non-credential errors release their reservation
+without consuming quota. Limiter keys are fixed-size SHA-256 digests of the
+normalised email, the map is capped at 1024 live keys with oldest-first
+eviction, and the login route validates email shape/length (at most 254 bytes)
+and caps the request body at 16 KiB — an unauthenticated caller cannot grow
+server memory with oversized addresses. Restarting clears lockouts, which is an
+acceptable trade for a single-user instance; only credential failures are
+counted, not database/configuration errors.
 
 ## Image keys and responses
 
@@ -129,7 +136,12 @@ count), never the value; `PUT /api/settings` never echoes a secret in its
 response; and the Settings form starts every secret input blank rather than
 prefilling it. Providers receive the effective settings in memory to make
 outbound calls; settings update responses and logs do not include secret
-values. Empty secret fields keep the saved value, and the explicit remove action
+values. Outbound failure logs record only a redacted URL (scheme, host, path —
+never query strings, fragments or userinfo) and a safe transport error kind or
+status code, never `ureq`'s Display string (which embeds the request URL or an
+invalid header value). Regression tests in `tests/security_logging.rs` fail if
+provider credentials appear in captured WARN logs. Empty secret fields keep the
+saved value, and the explicit remove action
 sends an empty string to delete the app override and fall back to the
 environment. `ProviderSettings` uses a redacted `Debug` implementation.
 

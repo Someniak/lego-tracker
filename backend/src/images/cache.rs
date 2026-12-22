@@ -2,6 +2,7 @@
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
+use crate::integrations::http::{redact_url, transport_kind};
 use crate::repositories::images as repo;
 
 use super::{Kind, Sources, image_key_for, normalize_image_key};
@@ -104,6 +105,7 @@ async fn fetch_and_store_canonical(
     let (found, transient) = tokio::task::spawn_blocking(move || {
         let mut transient: Option<ServiceError> = None;
         for url in urls {
+            let safe_url = redact_url(&url);
             match ureq::get(&url)
                 .set("User-Agent", crate::integrations::http::BROWSER_UA)
                 .timeout(std::time::Duration::from_secs(20))
@@ -115,7 +117,7 @@ async fn fetch_and_store_canonical(
                     else {
                         // Guard against HTML error pages or SVG served with
                         // 200: only raster image types are ever cached.
-                        tracing::debug!(%url, "skipping non-raster image response");
+                        tracing::debug!(%safe_url, "skipping non-raster image response");
                         continue;
                     };
                     // `into_reader` is a `dyn Read`, so use `Read::read_to_end`
@@ -127,7 +129,7 @@ async fn fetch_and_store_canonical(
                         }
                         Ok(_) => continue,
                         Err(err) => {
-                            tracing::warn!(%url, error = %err, "image read failed");
+                            tracing::warn!(%safe_url, error = %err, "image read failed");
                             transient.get_or_insert_with(|| {
                                 ServiceError::domain(
                                     "image_unavailable",
@@ -143,7 +145,7 @@ async fn fetch_and_store_canonical(
                 // set. Move on to the next CDN.
                 Err(ureq::Error::Status(404, _)) => continue,
                 Err(ureq::Error::Status(429, _)) => {
-                    tracing::warn!(%url, "image CDN rate-limited the request");
+                    tracing::warn!(%safe_url, "image CDN rate-limited the request");
                     transient.get_or_insert_with(|| {
                         ServiceError::domain(
                             "image_rate_limited",
@@ -154,7 +156,11 @@ async fn fetch_and_store_canonical(
                     continue;
                 }
                 Err(err) => {
-                    tracing::warn!(%url, error = %err, "image fetch failed");
+                    tracing::warn!(
+                        %safe_url,
+                        error = %transport_kind(&err),
+                        "image fetch failed"
+                    );
                     transient.get_or_insert_with(|| {
                         ServiceError::domain(
                             "image_unreachable",
@@ -174,13 +180,13 @@ async fn fetch_and_store_canonical(
         ServiceError::Internal("The image lookup failed.".into())
     })?;
 
-    if found.is_none() {
-        if let Some(err) = transient {
-            // A failed CDN is not "this set has no picture". Returning the error
-            // leaves the key unknown so the next request can try again instead
-            // of permanently recording a rate-limited image as missing.
-            return Err(err);
-        }
+    if found.is_none()
+        && let Some(err) = transient
+    {
+        // A failed CDN is not "this set has no picture". Returning the error
+        // leaves the key unknown so the next request can try again instead
+        // of permanently recording a rate-limited image as missing.
+        return Err(err);
     }
 
     match found {
@@ -197,7 +203,7 @@ async fn fetch_and_store_canonical(
             )
             .await?;
 
-            tracing::info!(key = %id, %url, size, "cached image");
+            tracing::info!(key = %id, url = %redact_url(&url), size, "cached image");
             Ok(Some(StoredImage {
                 content_type,
                 bytes,

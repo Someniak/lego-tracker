@@ -19,15 +19,15 @@ pub(super) async fn handler(
     // from ever escaping `dist`.
     if !requested.is_empty() && !requested.contains("..") {
         let candidate = dist.join(requested);
-        if candidate.is_file() {
-            if let Ok(bytes) = tokio::fs::read(&candidate).await {
-                return (
-                    StatusCode::OK,
-                    [(axum::http::header::CONTENT_TYPE, content_type(&candidate))],
-                    bytes,
-                )
-                    .into_response();
-            }
+        if candidate.is_file()
+            && let Ok(bytes) = tokio::fs::read(&candidate).await
+        {
+            return (
+                StatusCode::OK,
+                [(axum::http::header::CONTENT_TYPE, content_type(&candidate))],
+                bytes,
+            )
+                .into_response();
         }
     }
 

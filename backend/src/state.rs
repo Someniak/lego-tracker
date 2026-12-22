@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use axum_extra::extract::cookie::SameSite;
+use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
@@ -302,76 +303,160 @@ const LOGIN_MAX_KEYS: usize = 1024;
 ///
 /// Only failures are counted, so a valid login clears the counter. Kept in
 /// memory: a restart clears lockouts, which is preferable to a persisted table
-/// for a single-user tracker.
+/// for a single-user tracker. Keys are fixed-size SHA-256 digests rather than
+/// the raw email, so even a future caller passing an oversized string cannot
+/// grow the map by more than a constant per entry.
 #[derive(Clone, Default)]
 pub struct LoginLimiter {
-    attempts: Arc<Mutex<HashMap<String, Attempts>>>,
+    attempts: Arc<Mutex<HashMap<[u8; 32], Attempts>>>,
 }
 
 struct Attempts {
-    count: usize,
+    failures: usize,
+    in_flight: usize,
     first_at: Instant,
 }
 
+/// One admitted credential check. Admission reserves a slot atomically with the
+/// check so concurrent bursts cannot all pass `begin` before failures land.
+///
+/// Call [`LoginAttempt::succeeded`] on a valid login or
+/// [`LoginAttempt::failed`] on a credential mismatch. Dropping the guard without
+/// settling releases the reservation without consuming the quota, keeping
+/// database or validation errors out of the failure count.
+pub struct LoginAttempt {
+    limiter: LoginLimiter,
+    key: [u8; 32],
+    settled: bool,
+}
+
 impl LoginLimiter {
-    /// Reject a login before hashing if this address has exhausted its window.
-    pub fn check(&self, email: &str) -> ApiResult<()> {
+    /// Reserve an attempt before hashing if this address has quota left.
+    pub fn begin(&self, email: &str) -> ApiResult<LoginAttempt> {
         let now = Instant::now();
+        let key = login_key(email);
         let mut attempts = self
             .attempts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         prune_expired(&mut attempts, now);
         if attempts
-            .get(email)
-            .is_some_and(|entry| entry.count >= LOGIN_MAX_FAILURES)
+            .get(&key)
+            .is_some_and(|entry| entry.failures + entry.in_flight >= LOGIN_MAX_FAILURES)
         {
-            return Err(ServiceError::domain(
-                "too_many_attempts",
-                "Too many failed sign-in attempts. Try again shortly.",
-                StatusCode::TOO_MANY_REQUESTS,
-            ));
+            return Err(too_many_attempts());
         }
-        Ok(())
+        if !attempts.contains_key(&key) && attempts.len() >= LOGIN_MAX_KEYS {
+            evict_oldest(&mut attempts);
+        }
+        let entry = attempts.entry(key).or_insert(Attempts {
+            failures: 0,
+            in_flight: 0,
+            first_at: now,
+        });
+        entry.in_flight += 1;
+        Ok(LoginAttempt {
+            limiter: self.clone(),
+            key,
+            settled: false,
+        })
     }
 
-    /// Count one failed credential check.
-    pub fn record_failure(&self, email: &str) {
+    fn settle_success(&self, key: [u8; 32]) {
         let now = Instant::now();
         let mut attempts = self
             .attempts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        prune_expired(&mut attempts, now);
-        let entry = attempts.entry(email.to_string()).or_insert(Attempts {
-            count: 0,
-            first_at: now,
-        });
-        entry.count += 1;
+        if let Some(entry) = attempts.get_mut(&key) {
+            entry.in_flight = entry.in_flight.saturating_sub(1);
+            entry.failures = 0;
+            if entry.in_flight == 0 {
+                attempts.remove(&key);
+            } else {
+                entry.first_at = now;
+            }
+        }
     }
 
-    /// A successful login clears the failure window for that address.
-    pub fn reset(&self, email: &str) {
+    fn settle_failure(&self, key: [u8; 32]) {
+        let now = Instant::now();
         let mut attempts = self
             .attempts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        attempts.remove(email);
+        let entry = attempts.entry(key).or_insert(Attempts {
+            failures: 0,
+            in_flight: 0,
+            first_at: now,
+        });
+        entry.in_flight = entry.in_flight.saturating_sub(1);
+        entry.failures += 1;
+    }
+
+    fn release(&self, key: [u8; 32]) {
+        let mut attempts = self
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = attempts.get_mut(&key) {
+            entry.in_flight = entry.in_flight.saturating_sub(1);
+            if entry.failures == 0 && entry.in_flight == 0 {
+                attempts.remove(&key);
+            }
+        }
     }
 }
 
-fn prune_expired(attempts: &mut HashMap<String, Attempts>, now: Instant) {
-    if attempts.len() >= LOGIN_MAX_KEYS {
-        attempts.retain(|_, entry| now.duration_since(entry.first_at) < LOGIN_WINDOW);
+impl LoginAttempt {
+    /// The credential check passed: clear the failure window for this address.
+    pub fn succeeded(mut self) {
+        self.settled = true;
+        self.limiter.settle_success(self.key);
     }
-    // An entry whose window elapsed is stale even if the map is small.
-    let expired: Vec<String> = attempts
+
+    /// The credential check failed: keep the slot counted in the window.
+    pub fn failed(mut self) {
+        self.settled = true;
+        self.limiter.settle_failure(self.key);
+    }
+}
+
+impl Drop for LoginAttempt {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.limiter.release(self.key);
+        }
+    }
+}
+
+fn login_key(email: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(email.as_bytes());
+    hasher.finalize().into()
+}
+
+fn too_many_attempts() -> ServiceError {
+    ServiceError::domain(
+        "too_many_attempts",
+        "Too many failed sign-in attempts. Try again shortly.",
+        StatusCode::TOO_MANY_REQUESTS,
+    )
+}
+
+fn prune_expired(attempts: &mut HashMap<[u8; 32], Attempts>, now: Instant) {
+    // `retain` drops expired entries in place instead of cloning every key out
+    // first, so pruning cannot spike memory on a full map.
+    attempts.retain(|_, entry| now.duration_since(entry.first_at) < LOGIN_WINDOW);
+}
+
+fn evict_oldest(attempts: &mut HashMap<[u8; 32], Attempts>) {
+    if let Some(oldest) = attempts
         .iter()
-        .filter(|(_, entry)| now.duration_since(entry.first_at) >= LOGIN_WINDOW)
-        .map(|(email, _)| email.clone())
-        .collect();
-    for email in expired {
-        attempts.remove(&email);
+        .min_by_key(|(_, entry)| entry.first_at)
+        .map(|(key, _)| *key)
+    {
+        attempts.remove(&oldest);
     }
 }
 
@@ -441,4 +526,73 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool, ServiceError> {
         })?;
 
     Ok(pool)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limiter_bound_holds_under_many_live_keys() {
+        let limiter = LoginLimiter::default();
+        for index in 0..(LOGIN_MAX_KEYS + 200) {
+            let attempt = limiter
+                .begin(&format!("user{index}@example.com"))
+                .expect("quota available");
+            attempt.failed();
+        }
+        let attempts = limiter
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert_eq!(attempts.len(), LOGIN_MAX_KEYS);
+        assert!(attempts.keys().all(|key| key.len() == 32));
+    }
+
+    #[test]
+    fn oversized_email_is_bounded_to_one_fixed_size_key() {
+        let limiter = LoginLimiter::default();
+        let huge = "z".repeat(1_500_000);
+        let attempt = limiter.begin(&huge).expect("first attempt admitted");
+        attempt.failed();
+        let attempts = limiter
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert_eq!(attempts.len(), 1);
+        assert!(attempts.keys().all(|key| key.len() == 32));
+    }
+
+    #[test]
+    fn concurrent_attempts_reserve_slots_before_the_kdf_runs() {
+        let limiter = LoginLimiter::default();
+        let admitted: Vec<LoginAttempt> = (0..LOGIN_MAX_FAILURES)
+            .map(|_| limiter.begin("owner@example.com").expect("slot available"))
+            .collect();
+        let Err(err) = limiter.begin("owner@example.com") else {
+            panic!("sixth in-flight attempt must be refused");
+        };
+        assert_eq!(err.code(), "too_many_attempts");
+        for attempt in admitted {
+            attempt.failed();
+        }
+        let Err(err) = limiter.begin("owner@example.com") else {
+            panic!("five recorded failures must keep the window closed");
+        };
+        assert_eq!(err.code(), "too_many_attempts");
+    }
+
+    #[test]
+    fn non_credential_error_releases_reservation_without_counting() {
+        let limiter = LoginLimiter::default();
+        let attempt = limiter.begin("owner@example.com").expect("slot available");
+        drop(attempt);
+        let attempt = limiter.begin("owner@example.com").expect("slot released");
+        attempt.succeeded();
+        let attempts = limiter
+            .attempts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert!(attempts.is_empty());
+    }
 }

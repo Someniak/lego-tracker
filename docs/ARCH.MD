@@ -509,8 +509,13 @@ megabyte-scale body cannot be turned into a KDF workload. Registration,
 authentication and the login throttle all share `accounts::normalise_email`
 (`trim().to_lowercase()`), so non-ASCII addresses cannot produce different
 throttle and authentication keys. Failed attempts are throttled per email
-(`state::LoginLimiter`, 5 per 5 minutes, `429 too_many_attempts`). Expired
-sessions are purged at boot and every 6 hours while the server runs.
+(`state::LoginLimiter`, 5 per 5 minutes, `429 too_many_attempts`): admission
+atomically reserves an in-flight slot before the awaited Argon2 check closes the
+concurrent-burst race, entries are keyed by fixed-size SHA-256 digests, and the
+live-key map is bounded with oldest-first eviction. The login route validates
+email length/shape (254-byte cap) and caps the request body at 16 KiB, so
+oversized addresses cannot be stored or amplified. Expired sessions are purged
+at boot and every 6 hours while the server runs.
 
 Cacheable external lookups (catalog set and image) take a striped
 `state::KeyedLocks` stripe keyed by the **canonical** request key (normalised set

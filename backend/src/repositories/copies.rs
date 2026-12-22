@@ -137,7 +137,7 @@ pub async fn list_copies(
           ORDER BY c.sold_at IS NOT NULL, c.created_at DESC, c.id DESC"
     );
     let kit_filter = kit_id.map(KitId::get);
-    let rows: Vec<CopyOutRow> = sqlx::query_as(&sql)
+    let rows: Vec<CopyOutRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(owner_id.get())
         .bind(kit_filter)
         .bind(kit_filter)
@@ -154,7 +154,7 @@ pub async fn find_copy(
     copy_id: i64,
 ) -> ApiResult<Option<CopyOut>> {
     let sql = format!("{COPY_SELECT} WHERE c.owner_id = ? AND c.id = ? AND c.is_deleted = 0");
-    let row: Option<CopyOutRow> = sqlx::query_as(&sql)
+    let row: Option<CopyOutRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(owner_id.get())
         .bind(copy_id)
         .fetch_optional(pool)

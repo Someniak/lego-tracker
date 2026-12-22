@@ -216,7 +216,9 @@ pub async fn list_kits(
         .map(super::escape_like);
     let theme = theme.map(str::trim).filter(|s| !s.is_empty());
 
-    let rows: Vec<KitOutRow> = sqlx::query_as(&sql)
+    // `sort` is a closed set and the rest is constant SQL fragments, so the
+    // constructed query string is safe from injection.
+    let rows: Vec<KitOutRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(owner_id.get())
         .bind(search.as_deref())
         .bind(search.as_deref())
@@ -238,7 +240,7 @@ pub async fn find_kit(
     kit_id: KitId,
 ) -> ApiResult<Option<KitOut>> {
     let sql = format!("{KIT_SELECT} WHERE k.owner_id = ? AND k.id = ? AND k.is_deleted = 0");
-    let row: Option<KitOutRow> = sqlx::query_as(&sql)
+    let row: Option<KitOutRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(owner_id.get())
         .bind(kit_id.get())
         .fetch_optional(pool)
