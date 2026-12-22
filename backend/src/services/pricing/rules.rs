@@ -149,9 +149,9 @@ pub fn totals_of(rows: &[PriceRow]) -> PriceTotals {
         let copies = row.owned_count.max(0);
         let sealed_boxes = row.sealed_count.max(0);
         let opened_boxes = row.opened_count.max(0);
-        totals.copies += copies;
-        totals.sealed_boxes += sealed_boxes;
-        totals.opened_boxes += opened_boxes;
+        totals.copies = totals.copies.saturating_add(copies);
+        totals.sealed_boxes = totals.sealed_boxes.saturating_add(sealed_boxes);
+        totals.opened_boxes = totals.opened_boxes.saturating_add(opened_boxes);
         if row.has_price {
             totals.sets_priced += 1;
         }
@@ -171,30 +171,40 @@ pub fn totals_of(rows: &[PriceRow]) -> PriceTotals {
         }
 
         if let Some(intro) = row.intro_cents {
-            totals.intro_cents += intro * copies;
+            totals.intro_cents = totals
+                .intro_cents
+                .saturating_add(intro.saturating_mul(copies));
         }
         if let Some(unopened) = row.unopened_cents {
-            totals.unopened_cents += unopened * sealed_boxes;
-            totals.sealed_boxes_priced += sealed_boxes;
+            totals.unopened_cents = totals
+                .unopened_cents
+                .saturating_add(unopened.saturating_mul(sealed_boxes));
+            totals.sealed_boxes_priced = totals.sealed_boxes_priced.saturating_add(sealed_boxes);
         }
         if let Some(opened) = row.opened_cents {
-            totals.opened_cents += opened * opened_boxes;
-            totals.opened_boxes_priced += opened_boxes;
+            totals.opened_cents = totals
+                .opened_cents
+                .saturating_add(opened.saturating_mul(opened_boxes));
+            totals.opened_boxes_priced = totals.opened_boxes_priced.saturating_add(opened_boxes);
         }
 
         // A gain is only meaningful where both numbers exist for the same boxes.
         if let (Some(intro), Some(unopened)) = (row.intro_cents, row.unopened_cents)
             && sealed_boxes > 0
         {
-            totals.compared_sets += 1;
-            totals.unopened_gain_cents += (unopened - intro) * sealed_boxes;
-            unopened_base += intro * sealed_boxes;
+            totals.compared_sets = totals.compared_sets.saturating_add(1);
+            totals.unopened_gain_cents = totals
+                .unopened_gain_cents
+                .saturating_add(unopened.saturating_sub(intro).saturating_mul(sealed_boxes));
+            unopened_base = unopened_base.saturating_add(intro.saturating_mul(sealed_boxes));
         }
         if let (Some(intro), Some(opened)) = (row.intro_cents, row.opened_cents)
             && opened_boxes > 0
         {
-            totals.opened_gain_cents += (opened - intro) * opened_boxes;
-            opened_base += intro * opened_boxes;
+            totals.opened_gain_cents = totals
+                .opened_gain_cents
+                .saturating_add(opened.saturating_sub(intro).saturating_mul(opened_boxes));
+            opened_base = opened_base.saturating_add(intro.saturating_mul(opened_boxes));
         }
     }
 
@@ -202,18 +212,21 @@ pub fn totals_of(rows: &[PriceRow]) -> PriceTotals {
     // the totals rather than summed per row so the two headline numbers can
     // never disagree with the figures printed beneath them. Every box is either
     // sealed or opened, so the two bases cover each box once.
-    totals.combined_cents = totals.unopened_cents + totals.opened_cents;
-    totals.combined_gain_cents = totals.unopened_gain_cents + totals.opened_gain_cents;
+    totals.combined_cents = totals.unopened_cents.saturating_add(totals.opened_cents);
+    totals.combined_gain_cents = totals
+        .unopened_gain_cents
+        .saturating_add(totals.opened_gain_cents);
     // The base is the introduction price of the boxes the two market figures
     // actually cover — not the whole collection's, which would count sets that
     // have no market price and make the printed comparison a fiction. It is the
     // same denominator `combined_gain_pct` divides by, so the euro amount and the
     // percentage on the card always describe the same boxes.
-    totals.combined_intro_cents = unopened_base + opened_base;
+    let combined_base = unopened_base.saturating_add(opened_base);
+    totals.combined_intro_cents = combined_base;
 
     totals.unopened_gain_pct = percent(totals.unopened_gain_cents, unopened_base);
     totals.opened_gain_pct = percent(totals.opened_gain_cents, opened_base);
-    totals.combined_gain_pct = percent(totals.combined_gain_cents, unopened_base + opened_base);
+    totals.combined_gain_pct = percent(totals.combined_gain_cents, combined_base);
 
     totals
 }
@@ -246,6 +259,7 @@ pub fn percent(gain_cents: i64, base_cents: i64) -> Option<i64> {
     // half the base to a negative numerator would round towards zero and report
     // -9.5% as -9 instead of -10.
     let scaled = gain_cents.saturating_mul(100);
-    let rounded = (scaled + gain_cents.signum() * (base_cents / 2)) / base_cents;
+    let rounding = gain_cents.signum().saturating_mul(base_cents / 2);
+    let rounded = scaled.saturating_add(rounding) / base_cents;
     Some(rounded)
 }

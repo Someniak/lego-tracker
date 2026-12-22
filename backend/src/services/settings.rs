@@ -5,8 +5,17 @@ use std::collections::HashMap;
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
+use crate::integrations::settings::{MAX_BRICKSET_PUBLIC_GAP_MS, parse_public_gap_ms};
 use crate::integrations::{self, ProviderSettings, Registry};
 use crate::repositories::settings as repo;
+
+/// Upper bounds for values accepted by the settings API. Secrets are capped so
+/// a saved override cannot grow the database or an outbound header without
+/// bound; the key pool is larger because it can hold several keys.
+pub const MAX_SECRET_LEN: usize = 4_096;
+pub const MAX_KEY_POOL_LEN: usize = 16 * 1024;
+pub const MAX_SETTING_TEXT_LEN: usize = 2_048;
+pub const MAX_COUNTRY_LEN: usize = 64;
 
 const K_BRICKSET_KEYS: &str = "brickset_api_keys";
 const K_BRICKSET_PUBLIC_PRICES: &str = "brickset_public_prices";
@@ -100,8 +109,7 @@ fn effective_from(stored: &HashMap<String, String>, env: &ProviderSettings) -> P
         settings.brickset_public_prices = parse_bool(raw);
     }
     if let Some(raw) = stored.get(K_BRICKSET_PUBLIC_GAP_MS)
-        && let Ok(ms) = raw.trim().parse::<u64>()
-        && ms > 0
+        && let Some(ms) = parse_public_gap_ms(raw)
     {
         settings.brickset_public_gap_ms = ms;
     }
@@ -272,6 +280,125 @@ async fn set_url(pool: &SqlitePool, key: &str, value: &str, now: &str) -> ApiRes
     }
 }
 
+fn invalid_setting(message: impl Into<String>) -> ServiceError {
+    ServiceError::bad_request("invalid_setting", message)
+}
+
+/// Reject oversized text and control characters. The Brickset key pool allows
+/// newline and carriage-return separators because pasted key lists are split on
+/// commas, semicolons or newlines by `ProviderSettings::parse_keys`.
+fn validate_setting_text(
+    label: &str,
+    value: &str,
+    max_len: usize,
+    allow_key_separators: bool,
+) -> ApiResult<()> {
+    if value.len() > max_len {
+        return Err(invalid_setting(format!(
+            "{label} must be at most {max_len} characters."
+        )));
+    }
+    let forbidden_control = value.chars().any(|ch| {
+        if allow_key_separators && matches!(ch, '\n' | '\r') {
+            false
+        } else {
+            ch.is_control()
+        }
+    });
+    if forbidden_control {
+        return Err(invalid_setting(format!(
+            "{label} cannot contain control characters."
+        )));
+    }
+    Ok(())
+}
+
+/// Validate every field before writing anything so a bad request cannot leave
+/// a half-applied settings update behind.
+fn validate_update(input: &SettingsUpdate) -> ApiResult<()> {
+    if let Some(gap) = input.brickset_public_gap_ms
+        && !(1..=MAX_BRICKSET_PUBLIC_GAP_MS).contains(&gap)
+    {
+        return Err(invalid_setting(format!(
+            "The public Brickset gap must be between 1 and {MAX_BRICKSET_PUBLIC_GAP_MS} ms."
+        )));
+    }
+    if let Some(raw) = input.brickset_api_keys.as_deref() {
+        validate_setting_text("The Brickset API key pool", raw, MAX_KEY_POOL_LEN, true)?;
+        if ProviderSettings::parse_keys(raw)
+            .iter()
+            .any(|key| key.len() > MAX_SECRET_LEN)
+        {
+            return Err(invalid_setting(format!(
+                "Each Brickset API key must be at most {MAX_SECRET_LEN} characters."
+            )));
+        }
+    }
+    for (label, value) in [
+        (
+            "The Rebrickable API key",
+            input.rebrickable_api_key.as_deref(),
+        ),
+        ("The BrickOwl API key", input.brickowl_api_key.as_deref()),
+        (
+            "The BrickLink consumer key",
+            input.bricklink_consumer_key.as_deref(),
+        ),
+        (
+            "The BrickLink consumer secret",
+            input.bricklink_consumer_secret.as_deref(),
+        ),
+        (
+            "The BrickLink token value",
+            input.bricklink_token_value.as_deref(),
+        ),
+        (
+            "The BrickLink token secret",
+            input.bricklink_token_secret.as_deref(),
+        ),
+    ] {
+        if let Some(value) = value {
+            validate_setting_text(label, value, MAX_SECRET_LEN, false)?;
+        }
+    }
+    if let Some(value) = input.brickowl_country.as_deref() {
+        validate_setting_text("The BrickOwl country", value, MAX_COUNTRY_LEN, false)?;
+    }
+    for (label, value) in [
+        (
+            "The Brickset API base URL",
+            input.brickset_api_base_url.as_deref(),
+        ),
+        (
+            "The Brickset public base URL",
+            input.brickset_public_base_url.as_deref(),
+        ),
+        (
+            "The Rebrickable API base URL",
+            input.rebrickable_api_base_url.as_deref(),
+        ),
+        (
+            "The BrickOwl API base URL",
+            input.brickowl_api_base_url.as_deref(),
+        ),
+        (
+            "The BrickOwl public base URL",
+            input.brickowl_public_base_url.as_deref(),
+        ),
+        ("The BrickOwl FX URL", input.brickowl_fx_url.as_deref()),
+        (
+            "The BrickLink API base URL",
+            input.bricklink_api_base_url.as_deref(),
+        ),
+        ("The image base URL", input.image_base_url.as_deref()),
+    ] {
+        if let Some(value) = value {
+            validate_setting_text(label, value, MAX_SETTING_TEXT_LEN, false)?;
+        }
+    }
+    Ok(())
+}
+
 /// Persist safe updates, rebuild the provider registry from the effective
 /// settings and answer the same write-only view. Absent fields stay unchanged.
 pub async fn update(
@@ -280,14 +407,7 @@ pub async fn update(
     images: &crate::images::Sources,
     input: SettingsUpdate,
 ) -> ApiResult<SettingsOut> {
-    // Validate before writing anything so a bad request cannot leave a
-    // half-applied settings update behind.
-    if input.brickset_public_gap_ms == Some(0) {
-        return Err(ServiceError::bad_request(
-            "invalid_setting",
-            "The public Brickset gap must be greater than zero.",
-        ));
-    }
+    validate_update(&input)?;
 
     let now = chrono::Utc::now().to_rfc3339();
 

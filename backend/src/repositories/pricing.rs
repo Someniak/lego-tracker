@@ -32,9 +32,9 @@ SELECT k.id, k.set_number, k.name, k.theme, k.retail_price_cents,
   FROM kits k
   LEFT JOIN (
       SELECT c.kit_id,
-             SUM(c.quantity) AS copies,
-             SUM(CASE WHEN c.condition = 'sealed' THEN c.quantity ELSE 0 END) AS sealed,
-             SUM(CASE WHEN c.condition = 'sealed' THEN 0 ELSE c.quantity END) AS opened
+             CAST(ROUND(TOTAL(c.quantity)) AS INTEGER) AS copies,
+             CAST(ROUND(TOTAL(CASE WHEN c.condition = 'sealed' THEN c.quantity ELSE 0 END)) AS INTEGER) AS sealed,
+             CAST(ROUND(TOTAL(CASE WHEN c.condition = 'sealed' THEN 0 ELSE c.quantity END)) AS INTEGER) AS opened
         FROM copies c
        WHERE c.is_deleted = 0 AND c.sold_at IS NULL
        GROUP BY c.kit_id

@@ -152,13 +152,17 @@ write-only: the GET view for every credential is only `{configured, source:
 "app"|"environment"|"none"}` (plus a Brickset `count`), never a value; PUT
 returns the same view and never echoes inputs. In a PUT, absent fields stay
 unchanged; a non-empty secret replaces the saved override; an empty secret
-deletes the app override so the environment value (or none) applies again. A
-zero `brickset_public_gap_ms` is rejected as `invalid_setting` before any write,
-and a blank `brickowl_country` stores an explicit empty override that disables
-the env country. Optional endpoint fields return `null` when the provider
-default applies; a blank PUT deletes the app override. Non-provider deployment
-config (database, bind address, static dir, session cookies, bootstrap, logging)
-stays env-only and is not exposed by the settings API.
+deletes the app override so the environment value (or none) applies again.
+Every update is validated before anything is written: `brickset_public_gap_ms`
+must be 1–3,600,000 ms (a zero or larger value is `invalid_setting`), secrets
+are capped at 4,096 characters (the Brickset key pool at 16 KiB with its
+newline/comma/semicolon separators), optional text at 2,048 characters and
+BrickOwl country at 64, and control characters are rejected. A blank
+`brickowl_country` stores an explicit empty override that disables the env
+country. Optional endpoint fields return `null` when the provider default
+applies; a blank PUT deletes the app override. Non-provider deployment config
+(database, bind address, static dir, session cookies, bootstrap, logging) stays
+env-only and is not exposed by the settings API.
 
 ## The catalog
 
@@ -190,10 +194,21 @@ introduction price, without adding public market values to the mean.
         │     │     ├─ cache hit? → answer, spend 0 requests, work offline
         │     │     └─ miss → 1 fetch on spawn_blocking → store permanently
         │     │
-        │     └─ images::get              ← the picture, stored as bytes
+        │     └─ images::get              ← the picture, stored as bytes (max 5 MiB)
         │
         └─ ImportedKit { kit, RRP, market value, image_url, from_cache }
 ```
+
+`GET /api/catalog/set/{number}` serves cached or freshly fetched facts; an
+explicit refresh uses `POST /api/catalog/set/{number}/refresh` from the SPA (the
+legacy `?refresh=true` GET remains for same-origin callers). Catalog lookups and
+image cache fills are guarded by `api::security::SameOrigin`, which rejects
+cross-site `Sec-Fetch-Site`/`Origin`/`Referer` requests with `403
+cross_site_request` before any outbound request or cache write. Image responses
+larger than 5 MiB (including gzip-expanded bodies) are rejected as transient
+`image_unavailable` errors and never stored. Every response also passes through
+`api::security::security_headers` for CSP, `nosniff`, `Referrer-Policy`,
+`Cross-Origin-Opener-Policy` and `X-Frame-Options`; HSTS lives at the TLS proxy.
 
 Five decisions that were not obvious:
 
@@ -494,7 +509,8 @@ collection would otherwise hold a runtime worker.
 Authentication is a **type**, not a guard: a handler that touches collection data
 takes `CurrentUser`, so there is no route in the table that can be written
 without it. Ownership is a parameter of every service call, never read from the
-request.
+request. The router wraps every response with baseline security headers, and
+catalog/image handlers also require `SameOrigin` (see the catalog section).
 
 ## Sessions
 
@@ -506,8 +522,9 @@ request.
 
 Passwords are Argon2id. Login answers the same message for "no such account" and
 "wrong password", and runs a dummy verification when the account is missing so
-the timing matches. Passwords are capped at 128 characters before hashing, so a
-megabyte-scale body cannot be turned into a KDF workload. Registration,
+the timing matches. Passwords must be 8–128 Unicode characters (both bounds count
+characters, not bytes) before hashing, so a megabyte-scale body cannot be turned
+into a KDF workload. Registration,
 authentication and the login throttle all share `accounts::normalise_email`
 (`trim().to_lowercase()`), so non-ASCII addresses cannot produce different
 throttle and authentication keys. Failed attempts are throttled per email

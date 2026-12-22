@@ -9,6 +9,7 @@ use sqlx::SqlitePool;
 use crate::error::{ApiResult, ServiceError};
 use crate::models::{CopyIn, CopyOut, KitId, OwnerId, SellIn};
 use crate::repositories::copies as repo;
+use crate::services::limits::{MAX_COPY_QUANTITY, MAX_MONEY_CENTS};
 use crate::services::market;
 
 fn with_market_status(mut copy: CopyOut) -> CopyOut {
@@ -66,10 +67,19 @@ fn validate_copy(mut input: CopyIn) -> ApiResult<CopyIn> {
             "A copy needs at least one box.",
         ));
     }
-    if input.purchase_price_cents.is_some_and(|price| price < 0) {
+    if input.quantity > MAX_COPY_QUANTITY {
+        return Err(ServiceError::bad_request(
+            "invalid_quantity",
+            format!("A copy can hold at most {MAX_COPY_QUANTITY} boxes."),
+        ));
+    }
+    if input
+        .purchase_price_cents
+        .is_some_and(|price| !(0..=MAX_MONEY_CENTS).contains(&price))
+    {
         return Err(ServiceError::bad_request(
             "invalid_numbers",
-            "Prices cannot be negative.",
+            "Prices must be between zero and the allowed maximum.",
         ));
     }
     if input.is_gift {
@@ -78,11 +88,11 @@ fn validate_copy(mut input: CopyIn) -> ApiResult<CopyIn> {
         input.purchase_price_cents = None;
     }
     if let Some(value) = input.value_cents
-        && value < 0
+        && !(0..=MAX_MONEY_CENTS).contains(&value)
     {
         return Err(ServiceError::bad_request(
             "invalid_numbers",
-            "Prices cannot be negative.",
+            "Prices must be between zero and the allowed maximum.",
         ));
     }
     if !CONDITIONS.contains(&input.condition.as_str()) {
@@ -142,10 +152,10 @@ pub async fn sell_copy(
     copy_id: i64,
     input: SellIn,
 ) -> ApiResult<CopyOut> {
-    if input.sold_price_cents < 0 {
+    if !(0..=MAX_MONEY_CENTS).contains(&input.sold_price_cents) {
         return Err(ServiceError::bad_request(
             "invalid_numbers",
-            "A sale price cannot be negative.",
+            "A sale price must be between zero and the allowed maximum.",
         ));
     }
     let sold_at = normalize_optional_date(input.sold_at, "invalid_sold_at")?

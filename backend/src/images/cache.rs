@@ -1,4 +1,6 @@
 //! Image cache persistence and fetch-once flow.
+use std::io::Read;
+
 use sqlx::SqlitePool;
 
 use crate::error::{ApiResult, ServiceError};
@@ -6,6 +8,11 @@ use crate::integrations::http::{redact_url, transport_kind};
 use crate::repositories::images as repo;
 
 use super::{Kind, Sources, image_key_for, normalize_image_key};
+
+/// Maximum stored image size. The reader is wrapped in `Read::take` at this
+/// limit + 1, so a gzip-compressed response that expands past the cap is
+/// rejected before it can grow memory or be written to SQLite.
+pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 
 /// A stored image, ready to serve.
 pub struct StoredImage {
@@ -120,10 +127,48 @@ async fn fetch_and_store_canonical(
                         tracing::debug!(%safe_url, "skipping non-raster image response");
                         continue;
                     };
-                    // `into_reader` is a `dyn Read`, so use `Read::read_to_end`
-                    // rather than the `bytes()` extension method.
+                    if let Some(declared) = res
+                        .header("Content-Length")
+                        .and_then(|value| value.trim().parse::<u64>().ok())
+                        && declared > MAX_IMAGE_BYTES as u64
+                    {
+                        tracing::warn!(
+                            %safe_url,
+                            size = declared,
+                            limit = MAX_IMAGE_BYTES,
+                            "image response too large"
+                        );
+                        transient.get_or_insert_with(|| {
+                            ServiceError::domain(
+                                "image_unavailable",
+                                "The image is too large to store.",
+                                axum::http::StatusCode::BAD_GATEWAY,
+                            )
+                        });
+                        continue;
+                    }
+                    // `into_reader` is a `dyn Read` (and decompresses gzip
+                    // transparently), so `Read::take` bounds both the wire
+                    // bytes and the expanded body before anything is stored.
                     let mut bytes = Vec::new();
-                    match std::io::Read::read_to_end(&mut res.into_reader(), &mut bytes) {
+                    let mut reader = Read::take(res.into_reader(), MAX_IMAGE_BYTES as u64 + 1);
+                    match Read::read_to_end(&mut reader, &mut bytes) {
+                        Ok(_) if bytes.len() > MAX_IMAGE_BYTES => {
+                            tracing::warn!(
+                                %safe_url,
+                                size = bytes.len(),
+                                limit = MAX_IMAGE_BYTES,
+                                "image response too large"
+                            );
+                            transient.get_or_insert_with(|| {
+                                ServiceError::domain(
+                                    "image_unavailable",
+                                    "The image is too large to store.",
+                                    axum::http::StatusCode::BAD_GATEWAY,
+                                )
+                            });
+                            continue;
+                        }
                         Ok(_) if !bytes.is_empty() => {
                             return (Some((url, content_type, bytes)), None);
                         }

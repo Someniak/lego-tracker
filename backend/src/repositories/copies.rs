@@ -25,13 +25,13 @@ SELECT c.id, c.kit_id, c.condition, c.quantity, c.purchase_price_cents,
                           ELSE k.market_used_cents END,
                      NULLIF(k.retail_price_cents, 0)
                  ) IS NULL THEN NULL
-            ELSE c.quantity * COALESCE(
+            ELSE CAST(ROUND(c.quantity * COALESCE(
                      c.value_cents,
                      CASE WHEN c.condition = 'sealed'
                           THEN k.market_new_cents
                           ELSE k.market_used_cents END,
                      NULLIF(k.retail_price_cents, 0)
-                 ) END                                             AS total_value_cents,
+                 )) AS INTEGER) END                                AS total_value_cents,
        CASE WHEN c.is_gift = 1 AND k.retail_price_cents > 0 THEN k.retail_price_cents
             WHEN c.is_gift = 1 THEN NULL
             WHEN c.purchase_price_recorded = 1 THEN c.purchase_price_cents
