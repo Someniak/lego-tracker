@@ -111,6 +111,10 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Hosted Renovate app** — removed the self-hosted
+  `.github/workflows/renovate.yml` workflow and its `RENOVATE_TOKEN` setup;
+  dependency updates now run through the GitHub-hosted Renovate App using the
+  same [`renovate.json`](renovate.json) config.
 - **Brickset API key pool** — `BRICKSET_API_KEYS` accepts a comma-separated list
   of additional Brickset API keys combined with `BRICKSET_API_KEY`. Requests
   rotate round-robin through the pool; a key that returns `API limit exceeded`

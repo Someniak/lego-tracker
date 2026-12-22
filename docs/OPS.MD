@@ -486,23 +486,13 @@ docker run --rm -v "$PWD:/repo" -w /repo \
   ghcr.io/renovatebot/renovate:45 renovate-config-validator
 ```
 
-### It runs as a workflow, not the hosted app
+### Hosted GitHub App
 
-Hosted Renovate (the GitHub App) only covers **public** repositories and this one
-is private, so it runs from [`.github/workflows/renovate.yml`](../.github/workflows/renovate.yml):
-daily at 03:00 UTC, plus a manual run from the Actions tab.
-
-**One manual setup step is required, and Renovate will fail without it:**
-
-1. Create a fine-grained personal access token (or a bot account's classic token)
-   with `contents: write`, `pull_requests: write`, `issues: write` and
-   `workflows: write` on this repository. The `workflows` scope is not optional:
-   without it Renovate cannot push a branch that touches `.github/workflows/`,
-   which is exactly the case when it updates an action.
-2. Save it as the repository secret **`RENOVATE_TOKEN`**
-   (Settings → Secrets and variables → Actions).
-3. Run the workflow once by hand (Actions → Renovate → Run workflow). The first
-   run creates the Dependency Dashboard issue; nothing else happens until then.
+Renovate runs as the hosted GitHub App on this public repository, so there is
+no self-hosted workflow or `RENOVATE_TOKEN` secret to maintain. The app reads
+[`renovate.json`](../renovate.json); its schedule, Dependency Dashboard and PR
+grouping are configured there. The first run creates the Dependency Dashboard
+issue; approve toolchain minor/major bumps there when needed.
 
 ### What it will and will not do
 
