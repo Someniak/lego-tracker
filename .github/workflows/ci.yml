@@ -21,7 +21,6 @@ concurrency:
 
 permissions:
   contents: read
-  checks: write
 
 jobs:
   ci:
@@ -83,12 +82,13 @@ jobs:
         run: cargo test --locked
 
       # Fail the build when Cargo.lock resolves an advisory-flagged crate.
-      # `rustsec/audit-check` runs cargo-audit against backend/Cargo.lock.
+      # Pin cargo-audit to 0.22.1: 0.23.0's dependency tree requires Rust 1.95
+      # while this project and CI are pinned to Rust 1.94.
       - name: Audit dependencies
-        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: backend
+        working-directory: backend
+        run: |
+          cargo install cargo-audit --locked --version 0.22.1
+          cargo audit
 
       - name: Type check and unit tests
         working-directory: frontend
