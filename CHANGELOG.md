@@ -21,6 +21,11 @@ current work sits under **Unreleased**.
 
 ### Added
 
+- **Kubernetes Helm chart and deployment guide** — `charts/lego-tracker` renders
+  a single-replica Deployment, Service, PVC, Secret, probes and optional Ingress
+  with TLS, security contexts and resource limits; `docs/KUBERNETES.MD` covers
+  install, secrets, backups/restore and single-writer constraints. CI lints and
+  templates the chart.
 - **Password change** — Settings now has a **Change password** form backed by
   `POST /api/auth/password`. It re-verifies the current password, applies the
   same character-based policy, rejects reusing the current password, revokes

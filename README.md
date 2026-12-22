@@ -101,6 +101,8 @@ built and published to GHCR by GitHub Actions; `IMAGE_TAG` pins a release.
 same origin, so cookies work with no CORS.
 
 Deploy, TLS, backup, restore and host setup: [`docs/OPS.MD`](docs/OPS.MD).
+For Kubernetes, use the Helm chart in [`charts/lego-tracker`](charts/lego-tracker)
+and the guide in [`docs/KUBERNETES.MD`](docs/KUBERNETES.MD).
 
 ## Features
 
@@ -116,6 +118,7 @@ Deploy, TLS, backup, restore and host setup: [`docs/OPS.MD`](docs/OPS.MD).
 
 - [Architecture](docs/ARCH.MD) — Mermaid views, data model and design decisions
 - [Operations](docs/OPS.MD) — deploy, TLS, backups, environment, dependency updates
+- [Kubernetes](docs/KUBERNETES.MD) — Helm chart, Ingress/TLS, PVC and backups
 - [Prices in pictures](docs/PRICES.md) — screenshots of the price estimator
 - [Security](docs/SECURITY.MD) — sessions, ownership, throttling, secrets
 - [Changelog](CHANGELOG.md) — features, changes and fixes

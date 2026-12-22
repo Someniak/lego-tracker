@@ -1,0 +1,105 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/someniak/lego-tracker
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 8000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: lego-tracker.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+  annotations: {}
+
+# Non-secret environment variables. The chart always sets DATABASE_URL,
+# STATIC_DIR and BIND_ADDR; these are merged on top.
+env:
+  RUST_LOG: info
+  COOKIE_SECURE: "true"
+
+# Secrets are loaded into the app via envFrom. Either set an existing Secret
+# name (recommended for GitOps/External Secrets) or fill the values below.
+secrets:
+  existingSecret: ""
+  bootstrapEmail: collector@example.com
+  bootstrapPassword: ""
+  bricksetApiKey: ""
+  bricksetApiKeys: ""
+  rebrickableApiKey: ""
+  brickowlApiKey: ""
+  brickowlCountry: ""
+  bricklinkConsumerKey: ""
+  bricklinkConsumerSecret: ""
+  bricklinkTokenValue: ""
+  bricklinkTokenSecret: ""
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 32Mi
+  limits:
+    cpu: 500m
+    memory: 128Mi
+
+probes:
+  liveness:
+    path: /api/healthz
+    initialDelaySeconds: 10
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    path: /api/healthz
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

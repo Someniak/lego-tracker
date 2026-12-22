@@ -291,6 +291,41 @@ fn architecture_diagrams_have_sources_and_rendered_exports() {
 }
 
 #[test]
+fn kubernetes_chart_and_docs_are_present() {
+    let chart = read_repo_file("charts/lego-tracker/Chart.yaml");
+    let values = read_repo_file("charts/lego-tracker/values.yaml");
+    let deployment = read_repo_file("charts/lego-tracker/templates/deployment.yaml");
+    let docs = read_repo_file("docs/KUBERNETES.MD");
+    let ci = read_repo_file(".github/workflows/ci.yml");
+    let readme = read_repo_file("README.md");
+
+    assert!(chart.contains("name: lego-tracker"));
+    assert!(values.contains("repository: ghcr.io/someniak/lego-tracker"));
+    assert!(values.contains("readOnlyRootFilesystem: true"));
+    assert!(deployment.contains("securityContext:"));
+    assert!(deployment.contains("strategy:"));
+    assert!(deployment.contains("type: Recreate"));
+    for needle in [
+        "# Kubernetes",
+        "Helm",
+        "single replica",
+        "ReadWriteOnce",
+        "backups",
+        "Restore",
+        "cert-manager",
+    ] {
+        assert!(
+            docs.to_ascii_lowercase()
+                .contains(&needle.to_ascii_lowercase()),
+            "docs/KUBERNETES.MD should mention {needle:?}"
+        );
+    }
+    assert!(ci.contains("alpine/helm:3.16.2"));
+    assert!(ci.contains("charts/lego-tracker"));
+    assert!(readme.contains("docs/KUBERNETES.MD"));
+}
+
+#[test]
 fn docs_and_config_describe_current_delivery_without_stale_claims() {
     let ops = read_repo_file("docs/OPS.MD");
     let agents = read_repo_file("AGENTS.md");
