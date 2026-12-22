@@ -15,6 +15,15 @@
   `COOKIE_SECURE` and **must be `true` in production** — see the note below.
 - Logout deletes the row server-side, so a captured cookie stops working
   immediately rather than at the next expiry. This is covered by a test.
+- Changing the password (`POST /api/auth/password`) requires an authenticated
+  `CurrentUser` and re-verifies the current password through the same offloaded
+  Argon2id path and per-email login throttle. The new password must pass the
+  character-based policy and differ from the current one (`password_reused`).
+  The hash update and revocation of **every** session for the account happen in
+  one transaction, and the response issues a fresh session cookie for the
+  caller, so stolen or other-device cookies stop working immediately. There is
+  no email-based password reset by design; the owner changes the password from
+  Settings while logged in.
 
 ## Why `COOKIE_SECURE` matters
 
@@ -76,8 +85,9 @@ account can be created; the dev default `bricks-bricks` remains valid for local
 development. Create the owner account before exposing a fresh production
 instance, or the first anonymous visitor could register it.
 Passwords must be 8–128 characters (character count, not bytes) before Argon2
-hashes them, and all account paths normalize email addresses through the same
-function used by the login throttle.
+hashes them, including on registration, login, bootstrap and password change, and
+all account paths normalize email addresses through the same function used by the
+login throttle.
 
 ## Login enumeration
 

@@ -8,7 +8,7 @@ use axum_extra::extract::cookie::CookieJar;
 use serde_json::json;
 
 use crate::error::ApiResult;
-use crate::models::{LoginIn, OwnerId, RegisterIn, UserOut};
+use crate::models::{ChangePasswordIn, LoginIn, OwnerId, RegisterIn, UserOut};
 use crate::services::accounts;
 use crate::session::{self, CurrentUser};
 use crate::state::AppState;
@@ -22,6 +22,10 @@ pub(super) fn router() -> Router<AppState> {
         .route(
             "/auth/login",
             post(login).layer(DefaultBodyLimit::max(LOGIN_BODY_LIMIT)),
+        )
+        .route(
+            "/auth/password",
+            post(change_password).layer(DefaultBodyLimit::max(LOGIN_BODY_LIMIT)),
         )
         .route("/auth/logout", post(logout))
         .route("/auth/registration-open", get(registration_open))
@@ -71,6 +75,30 @@ async fn login(
     let token = session::create_session(&state, OwnerId::new(user.id)).await?;
     let jar = jar.add(session::session_cookie(&state, token));
     Ok((jar, Json(user)))
+}
+
+async fn change_password(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    jar: CookieJar,
+    Json(input): Json<ChangePasswordIn>,
+) -> ApiResult<impl IntoResponse> {
+    let email = accounts::normalise_email(&user.email);
+    let attempt = state.login_limiter.begin(&email)?;
+    if let Err(err) = accounts::change_password(&state.db, user.id.get(), input).await {
+        if err.code() == "invalid_current_password" {
+            attempt.failed();
+        }
+        return Err(err);
+    }
+    attempt.succeeded();
+
+    // The password change revoked every session for the account. Issue a fresh
+    // cookie for this browser so the caller stays logged in while other
+    // sessions are signed out.
+    let token = session::create_session(&state, user.id).await?;
+    let jar = jar.add(session::session_cookie(&state, token));
+    Ok((jar, StatusCode::NO_CONTENT))
 }
 
 async fn logout(State(state): State<AppState>, jar: CookieJar) -> ApiResult<impl IntoResponse> {

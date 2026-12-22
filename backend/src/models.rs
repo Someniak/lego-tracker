@@ -63,6 +63,12 @@ pub struct LoginIn {
     pub password: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ChangePasswordIn {
+    pub current_password: String,
+    pub new_password: String,
+}
+
 // ---------------------------------------------------------------- kits
 
 /// A catalog entry: what a set IS. Piece count and retail price live here
