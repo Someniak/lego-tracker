@@ -169,6 +169,14 @@ test-backend: ## Run the Rust unit + integration tests
 test-frontend: ## Run svelte-check (0 warnings required) + Vitest units
 	cd frontend && $(NPM) run check && $(NPM) run test:unit
 
+.PHONY: diagrams
+diagrams: ## Render docs/arch Mermaid sources to docs/arch/exports SVGs
+	./scripts/render-diagrams.sh
+
+.PHONY: diagrams-check
+diagrams-check: ## Fail if committed Mermaid SVGs are stale
+	./scripts/render-diagrams.sh --check
+
 .PHONY: fmt
 fmt: ## Format the Rust sources
 	cd backend && $(CARGO) fmt

@@ -1,0 +1,41 @@
+flowchart TB
+    Browser([Collector])
+
+    subgraph Host["Deploy host — Docker Compose"]
+        Caddy["Caddy edge<br/>HTTPS WEB_PORT:443"]
+        subgraph Web["web container (internal only :8000)"]
+            App["Lego Tracker<br/>Rust + SPA"]
+        end
+        subgraph Volumes["Named volumes"]
+            DataVol[("lego-tracker-data<br/>/data")]
+            CaddyVol[("caddy-data + caddy-config")]
+        end
+        Env["prd.env"]
+    end
+
+    subgraph GH["GitHub"]
+        Actions["GitHub Actions<br/>release.yml"]
+        GHCR["Container registry (GHCR)"]
+    end
+
+    subgraph Third["External / third-party"]
+        Providers["Catalog/price APIs<br/>public pages and image CDNs"]
+    end
+
+    Browser -->|"HTTPS (public)"| Caddy
+    Caddy -->|"HTTP internal"| App
+    App -->|"SQL local"| DataVol
+    Caddy --- CaddyVol
+    Env -.-> App
+    Actions -->|"push image"| GHCR
+    GHCR -->|"docker pull"| Host
+    App -->|"HTTPS outbound"| Providers
+
+    classDef actor fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    classDef saas fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class Browser actor
+    class Caddy,App,Actions,GHCR internal
+    class DataVol,CaddyVol,Env infra
+    class Providers saas

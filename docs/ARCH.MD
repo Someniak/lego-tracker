@@ -1,33 +1,621 @@
 # Architecture
 
-One application container: a Rust binary that serves both the JSON API and the
-built SPA. Same origin, so session cookies are first-party and there is no CORS
-surface to get wrong. Production Compose puts a Caddy container in front as the
-TLS reverse proxy (`web` is internal-only); the application itself does not
-listen for TLS.
+LEGO Tracker is a **modular monolith**: one Rust/Axum binary serves both the JSON
+API and the built Svelte 5 SPA from the same origin, with SQLite (WAL) as the
+only datastore. There is no CORS surface and no separate frontend server in
+production. A Caddy reverse proxy is the public TLS edge; the `web` container is
+internal-only.
+
+## Architecture views
+
+Diagram sources live under [`docs/arch/architecture/`](arch/architecture/) and
+[`docs/arch/flows/`](arch/flows/); rendered SVGs live in
+[`docs/arch/exports/`](arch/exports/). Regenerate them with `make diagrams`;
+`make diagrams-check` (and CI) fails when an SVG is stale.
+
+### System context
+
+```mermaid
+flowchart LR
+    Collector([Collector])
+
+    subgraph Owned["Lego Tracker (self-hosted)"]
+        System["Lego Tracker<br/>Rust API + Svelte SPA"]
+    end
+
+    subgraph External["External / third-party (public internet)"]
+        Brickset["Brickset API and public page<br/>(Brickset)"]
+        Rebrickable["Rebrickable API and CDN<br/>(Rebrickable)"]
+        BrickOwl["BrickOwl API and public page<br/>(BrickOwl)"]
+        BrickLink["BrickLink API and image CDN<br/>(BrickLink)"]
+    end
+
+    Collector -->|"HTTPS (public)"| System
+    System -->|"HTTPS outbound, optional key"| Brickset
+    System -->|"HTTPS outbound, optional key"| Rebrickable
+    System -->|"HTTPS outbound, optional key"| BrickOwl
+    System -->|"HTTPS outbound, optional OAuth"| BrickLink
+
+    classDef actor fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef saas fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class Collector actor
+    class System internal
+    class Brickset,Rebrickable,BrickOwl,BrickLink saas
+```
+
+Source: [`archi-system-context.mmd`](arch/architecture/archi-system-context.mmd) ·
+SVG: [`archi-system-context.svg`](arch/exports/archi-system-context.svg).
+
+### Application architecture
+
+```mermaid
+flowchart LR
+    subgraph Client["Client — browser"]
+        UI["Svelte 5 SPA"]
+        APIClient["API client (fetch /api)"]
+    end
+
+    subgraph App["Internal — lego-tracker container"]
+        Edge["Security middleware<br/>CSP · SameOrigin"]
+        AuthN["Authentication<br/>CurrentUser extractor"]
+        AuthZ["Authorization<br/>owner_id scoping"]
+        API["HTTP handlers<br/>api/"]
+        Services["Domain services<br/>kits · copies · catalog · pricing · settings"]
+        Repos["Repositories<br/>SQL only"]
+        Providers["Provider registry<br/>integrations/"]
+        Images["Image cache<br/>5 MiB cap"]
+    end
+
+    subgraph Data["Owned infrastructure"]
+        DB[(SQLite WAL<br/>/data/lego.db)]
+    end
+
+    subgraph External["External / third-party (outbound HTTPS)"]
+        ProvidersExt["Catalog and price APIs<br/>public pages"]
+        CDNs["Image CDNs"]
+    end
+
+    UI --> APIClient -->|"HTTPS same-origin"| Edge
+    Edge --> AuthN --> AuthZ --> API --> Services --> Repos --> DB
+    Services --> Providers -->|"HTTPS outbound"| ProvidersExt
+    Services --> Images -->|"HTTPS outbound"| CDNs
+    Images --> DB
+
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    classDef saas fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class UI,APIClient,Edge,AuthN,AuthZ,API,Services,Repos,Providers,Images internal
+    class DB infra
+    class ProvidersExt,CDNs saas
+```
+
+Source: [`archi-application.mmd`](arch/architecture/archi-application.mmd) ·
+SVG: [`archi-application.svg`](arch/exports/archi-application.svg).
+
+### Runtime architecture
+
+```mermaid
+flowchart TB
+    subgraph Web["web container — single replica"]
+        Entry["lego-tracker binary"]
+        subgraph Runtime["Tokio runtime (one process)"]
+            HTTP["Axum HTTP server<br/>:8000"]
+            Blocking["spawn_blocking pool<br/>Argon2 · ureq · xlsx"]
+            Purge["Session purge task<br/>every 6 h, started once"]
+            Rescan["Price rescan tasks<br/>one per owner (RescanGuard)"]
+            State["In-memory state<br/>LoginLimiter · KeyedLocks · Registry · Sources"]
+        end
+    end
+
+    DB[(SQLite WAL<br/>/data/lego.db)]
+
+    Entry --> HTTP
+    Entry --> Purge
+    HTTP --> Blocking
+    HTTP --> State
+    HTTP --> Rescan
+    HTTP --> DB
+    Purge --> DB
+    Rescan --> DB
+
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    class Entry,HTTP,Blocking,Purge,Rescan,State internal
+    class DB infra
+```
+
+Source: [`archi-runtime.mmd`](arch/architecture/archi-runtime.mmd) ·
+SVG: [`archi-runtime.svg`](arch/exports/archi-runtime.svg).
+
+### Deployment architecture
+
+```mermaid
+flowchart TB
+    Browser([Collector])
+
+    subgraph Host["Deploy host — Docker Compose"]
+        Caddy["Caddy edge<br/>HTTPS WEB_PORT:443"]
+        subgraph Web["web container (internal only :8000)"]
+            App["Lego Tracker<br/>Rust + SPA"]
+        end
+        subgraph Volumes["Named volumes"]
+            DataVol[("lego-tracker-data<br/>/data")]
+            CaddyVol[("caddy-data + caddy-config")]
+        end
+        Env["prd.env"]
+    end
+
+    subgraph GH["GitHub"]
+        Actions["GitHub Actions<br/>release.yml"]
+        GHCR["Container registry (GHCR)"]
+    end
+
+    subgraph Third["External / third-party"]
+        Providers["Catalog/price APIs<br/>public pages and image CDNs"]
+    end
+
+    Browser -->|"HTTPS (public)"| Caddy
+    Caddy -->|"HTTP internal"| App
+    App -->|"SQL local"| DataVol
+    Caddy --- CaddyVol
+    Env -.-> App
+    Actions -->|"push image"| GHCR
+    GHCR -->|"docker pull"| Host
+    App -->|"HTTPS outbound"| Providers
+
+    classDef actor fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    classDef saas fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class Browser actor
+    class Caddy,App,Actions,GHCR internal
+    class DataVol,CaddyVol,Env infra
+    class Providers saas
+```
+
+Source: [`archi-deployment.mmd`](arch/architecture/archi-deployment.mmd) ·
+SVG: [`archi-deployment.svg`](arch/exports/archi-deployment.svg).
+
+### Delivery and CI/CD
+
+```mermaid
+flowchart LR
+    Dev([Developer])
+
+    subgraph GH["GitHub"]
+        Repo["Repository<br/>main + feature branches"]
+        CI["CI workflow<br/>lint · test · audit · build"]
+        Release["Release workflow<br/>v* tags / workflow_dispatch"]
+        Strix["Strix workflow<br/>weekly + manual"]
+        Renovate["Renovate App<br/>dependency PRs"]
+        CodeScan["GitHub Code Scanning"]
+        GHCR["Container registry (GHCR)"]
+    end
+
+    Deploy["Deploy host<br/>make prod-up"]
+
+    Dev -->|"push / PR"| Repo
+    Repo --> CI
+    Repo -->|"v* tag"| Release
+    Repo -->|"schedule / manual"| Strix
+    Renovate -->|"PRs"| Repo
+    Release -->|"build docker/Dockerfile runtime"| GHCR
+    GHCR -->|"pull image"| Deploy
+    Strix -->|"filtered SARIF"| CodeScan
+
+    classDef actor fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef saas fill:#fef2f2,stroke:#dc2626,color:#7f1d1d
+    class Dev actor
+    class Repo,CI,Release,Strix,CodeScan internal
+    class Renovate,GHCR saas
+    class Deploy internal
+```
+
+Source: [`archi-delivery.mmd`](arch/architecture/archi-delivery.mmd) ·
+SVG: [`archi-delivery.svg`](arch/exports/archi-delivery.svg).
+
+GitHub Actions is the orchestration origin; the runners are GitHub-hosted and
+execute the workflow steps, not the deploy host. `.github/workflows/ci.yml`
+runs `cargo fmt --check`, clippy with `-D warnings`, backend tests,
+`rustsec/audit-check`, frontend `svelte-check`, Vitest and the production bundle
+on every PR and push to `main`. `.github/workflows/diagrams.yml` checks that the
+committed Mermaid SVGs are current on PRs and regenerates/commits them on
+`main`. `.github/workflows/release.yml` builds `docker/Dockerfile` (`runtime`
+target) and pushes `ghcr.io/someniak/lego-tracker` on `v*` tags or manual
+dispatch; the deploy host pulls that image with `make prod-up`.
+`.github/workflows/strix.yml` runs the optional scheduled/manual Strix scan and
+uploads filtered SARIF to GitHub Code Scanning. Renovate runs as the hosted
+GitHub App and opens dependency PRs; nothing is automerged.
+
+### Observability
+
+```mermaid
+flowchart LR
+    App["Lego Tracker (web)"]
+    Logs["Container stdout/stderr<br/>json-file 10MB × 3"]
+    Health["Docker healthcheck<br/>/api/healthz"]
+    Probe["External uptime probe<br/>(inferred)"]
+    Agg["Log aggregation<br/>(inferred)"]
+    Alert["Alerting<br/>(inferred)"]
+    Strix["Strix workflow"]
+    Scan["GitHub Code Scanning"]
+
+    App -->|"tracing logs"| Logs
+    App -->|"GET /api/healthz"| Health
+    Health --> Probe
+    Logs -.-> Agg -.-> Alert
+    Probe -.-> Alert
+    Strix -->|"filtered SARIF"| Scan
+
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    classDef inferred fill:#fefce8,stroke:#ca8a04,color:#713f12
+    class App,Strix,Scan internal
+    class Logs,Health infra
+    class Probe,Agg,Alert inferred
+```
+
+Source: [`archi-observability.mmd`](arch/architecture/archi-observability.mmd) ·
+SVG: [`archi-observability.svg`](arch/exports/archi-observability.svg).
+
+The app emits structured `tracing` logs to stdout/stderr (captured by Docker's
+`json-file` driver with `max-size: 10m`, `max-file: 3`) and exposes
+`GET /api/healthz` (200 `{"status":"ok"}` after `SELECT 1`, 503 otherwise).
+There are **no metrics or trace endpoints** in the codebase; uptime probes, log
+aggregation and alerting are documented operational integrations (`docs/OPS.MD`),
+not bundled services.
+
+### Operations and backup
+
+```mermaid
+flowchart LR
+    Cron["cron / operator"]
+    Backup["make server-backup"]
+    Restore["make server-restore"]
+    Drill["Restore drill<br/>scratch volume"]
+    Snap["backups/lego-*.db<br/>mode 0600"]
+    Offsite["Off-host copy<br/>(documented rsync/restic)"]
+    DB[("SQLite volume")]
+
+    Cron --> Backup -->|"sqlite3 .backup + compose cp"| Snap
+    Snap -->|"encrypted copy"| Offsite
+    Cron --> Restore
+    Restore -->|"stop web, replace /data, start"| DB
+    Drill -->|"verify PRAGMA integrity_check"| DB
+
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    classDef inferred fill:#fefce8,stroke:#ca8a04,color:#713f12
+    class Cron,Backup,Restore,Drill internal
+    class Snap,DB infra
+    class Offsite inferred
+```
+
+Source: [`archi-operations.mmd`](arch/architecture/archi-operations.mmd) ·
+SVG: [`archi-operations.svg`](arch/exports/archi-operations.svg).
+
+### Data model
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : owns
+    USERS ||--o{ KITS : owns
+    KITS ||--o{ COPIES : contains
+    USERS ||--o{ COPIES : owns
+
+    USERS {
+      int id PK
+      string email
+      string name
+      string password_hash
+    }
+    SESSIONS {
+      string token_hash PK
+      int user_id FK
+      int expires_at
+    }
+    KITS {
+      int id PK
+      int owner_id FK
+      string set_number
+      string name
+      int piece_count
+      int retail_price_cents
+      int market_new_cents
+      int market_used_cents
+      int is_deleted
+    }
+    COPIES {
+      int id PK
+      int kit_id FK
+      int owner_id FK
+      string condition
+      int quantity
+      int purchase_price_cents
+      int value_cents
+      string sold_at
+      int is_deleted
+    }
+    APP_SETTINGS {
+      string key PK
+      string value
+      string updated_at
+    }
+    CATALOG_CACHE {
+      string cache_key PK
+      string payload
+      string fetched_at
+    }
+    PRICE_CACHE {
+      string set_number PK
+      string payload
+      string fetched_at
+    }
+    PRICE_HISTORY {
+      int id PK
+      string set_number
+      string payload
+      string fetched_at
+    }
+    IMAGES {
+      string image_key PK
+      string kind
+      string content_type
+      blob bytes
+      int byte_size
+      int missing
+    }
+```
+
+Source: [`archi-data-model.mmd`](arch/architecture/archi-data-model.mmd) ·
+SVG: [`archi-data-model.svg`](arch/exports/archi-data-model.svg).
+
+`APP_SETTINGS`, `CATALOG_CACHE`, `PRICE_CACHE`, `PRICE_HISTORY` and `IMAGES` are
+keyed global tables (settings are provider configuration, caches are shared
+catalog facts) rather than per-user rows; `kits` and `copies` are owner-scoped.
+The `parts` tables were dropped in migration `0011`.
+
+### Key runtime flows
+
+```mermaid
+flowchart LR
+    Collector([Collector])
+
+    subgraph Access["Account access"]
+        Login["Login and session"]
+        Password["Change password"]
+    end
+
+    subgraph CatalogPricing["Catalog and prices"]
+        Catalog["Catalog lookup"]
+        Rescan["Price rescan"]
+    end
+
+    Collector --> Login
+    Collector --> Catalog
+    Collector --> Rescan
+    Login --> Password
+    Login --> Catalog
+    Rescan --> Catalog
+
+    classDef actor fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    class Collector actor
+    class Login,Password,Catalog,Rescan internal
+```
+
+Source: [`flows-overview.mmd`](arch/flows/flows-overview.mmd) ·
+SVG: [`flows-overview.svg`](arch/exports/flows-overview.svg).
+
+#### Login and session
+
+Actor: Collector. Trigger: submits credentials. Outcome: an HttpOnly
+`SameSite=Lax` session cookie, or a throttled 401/429.
+
+```mermaid
+sequenceDiagram
+    box rgb(254,252,232) Users
+        actor Collector
+    end
+    box rgb(239,246,255) Internal — lego-tracker container
+        participant UI as Svelte SPA
+        participant API as Auth API
+        participant Limiter as LoginLimiter
+        participant KDF as spawn_blocking pool
+        participant DB as SQLite
+    end
+
+    Collector->>UI: Enter email and password
+    UI->>API: POST /api/auth/login
+    API->>Limiter: begin(email)
+    Limiter-->>API: reserved slot or 429
+    API->>KDF: verify Argon2id off runtime
+    KDF->>DB: read user password hash
+    DB-->>KDF: hash
+    alt credentials valid
+        API->>Limiter: succeeded()
+        API->>DB: insert session with sha256(token)
+        API-->>UI: 200 + HttpOnly SameSite=Lax cookie
+        UI-->>Collector: Collection screen
+    else invalid
+        API->>Limiter: failed()
+        API-->>UI: 401 not_authenticated
+    end
+
+    Collector->>UI: Open collection
+    UI->>API: GET /api/kits with session cookie
+    API->>DB: lookup sha256(cookie), expires_at > now
+    API-->>UI: owner-scoped JSON
+```
+
+Source: [`flows-auth-session.mmd`](arch/flows/flows-auth-session.mmd) ·
+SVG: [`flows-auth-session.svg`](arch/exports/flows-auth-session.svg).
+
+#### Catalog lookup
+
+Actor: Collector. Trigger: enters a set number in Add kit. Outcome: cached set
+facts, RRP and market snapshot prefilling the form, with the image cached in
+SQLite.
+
+```mermaid
+sequenceDiagram
+    box rgb(254,252,232) Users
+        actor Collector
+    end
+    box rgb(239,246,255) Internal — lego-tracker container
+        participant UI as Svelte SPA
+        participant API as Catalog API
+        participant Catalog as Catalog Service
+        participant Cache as Catalog Cache
+        participant Images as Image Cache
+        participant DB as SQLite
+    end
+    box rgb(254,242,242) External / third-party
+        participant Providers as Catalog providers
+        participant CDN as Image CDN
+    end
+
+    Collector->>UI: Enter set number 10305
+    UI->>API: GET /api/catalog/set/10305
+    API->>Catalog: lookup(10305)
+    Catalog->>Cache: read catalog:10305-1
+    alt cache hit
+        Cache-->>Catalog: SetPage + fetched_at
+    else cache miss
+        Catalog->>Providers: keyed API first, public page fallback
+        Providers-->>Catalog: SetPage JSON or HTML
+        Catalog->>Cache: store permanently
+    end
+    Catalog->>Images: get set image
+    Images->>CDN: fetch raster image (max 5 MiB)
+    CDN-->>Images: image bytes
+    Images->>DB: store bytes or cached miss
+    Catalog-->>API: ImportedKit
+    API-->>UI: facts + market snapshot + image URL
+    UI-->>Collector: Prefill kit form
+```
+
+Source: [`flows-catalog-lookup.mmd`](arch/flows/flows-catalog-lookup.mmd) ·
+SVG: [`flows-catalog-lookup.svg`](arch/exports/flows-catalog-lookup.svg).
+
+#### Price rescan
+
+Actor: Collector. Trigger: Update prices. Outcome: refreshed market quotes,
+price history and kit market snapshots, with a report of refreshed, unpriced,
+failed and refused sets.
+
+```mermaid
+sequenceDiagram
+    box rgb(254,252,232) Users
+        actor Collector
+    end
+    box rgb(239,246,255) Internal — lego-tracker container
+        participant UI as Svelte SPA
+        participant API as Pricing API
+        participant Service as Price Rescan Service
+        participant Guard as RescanGuard
+        participant DB as SQLite
+    end
+    box rgb(254,242,242) External / third-party
+        participant Providers as Price providers
+    end
+
+    Collector->>UI: Update prices
+    UI->>API: POST /api/pricing/refresh
+    API->>Guard: try_start(owner)
+    alt rescan already running
+        Guard-->>API: None
+        API-->>UI: 409 rescan_in_progress
+    else admitted
+        Guard-->>API: RescanPermit
+        API->>Service: refresh_all(...)
+        loop each owned set, up to 12 in flight
+            Service->>Providers: keyed API first, public fallback
+            Providers-->>Service: Quote or refusal
+            Service->>DB: price_cache + price_history + kit snapshot
+            Service-->>UI: progress via /api/pricing/refresh-status
+        end
+        Service-->>API: RescanReport
+        API-->>UI: refreshed / unpriced / failed / refused
+    end
+```
+
+Source: [`flows-price-rescan.mmd`](arch/flows/flows-price-rescan.mmd) ·
+SVG: [`flows-price-rescan.svg`](arch/exports/flows-price-rescan.svg).
+
+### Components and evidence
+
+| Component | Responsibility | Evidence |
+| --- | --- | --- |
+| Frontend (Svelte 5) | Same-origin SPA, screens, API client, image lightbox | `frontend/src/`, `frontend/src/lib/api.ts` |
+| HTTP API (Axum) | Route table, handlers, SPA fallback, security headers | `backend/src/api/`, `backend/src/main.rs` |
+| Authentication / authorization | Cookie session extraction (`CurrentUser`), Argon2id, login throttle, owner scoping | `backend/src/session.rs`, `backend/src/auth.rs`, `backend/src/services/accounts.rs` |
+| Domain services | Kits, copies, catalog, pricing, settings, stats, export | `backend/src/services/` |
+| Repositories | All SQL queries and row mapping | `backend/src/repositories/` |
+| Provider integrations | Brickset/Rebrickable/BrickOwl/BrickLink keyed APIs and public fallbacks | `backend/src/integrations/` |
+| Image cache | Fetch-once raster image cache with a 5 MiB cap | `backend/src/images/` |
+| SQLite | WAL database on `/data/lego.db` | `backend/src/state.rs`, `backend/migrations/` |
+| Caddy edge | TLS termination, HSTS, ACME/explicit/self-signed fallback | `docker/caddy/entrypoint.sh`, `docker/docker-compose.prod.yml` |
+| CI/CD | Lint/test/audit, diagram check, GHCR release, Strix SARIF, Renovate | `.github/workflows/`, `renovate.json` |
+
+| Component | Class | Owner | Crosses trust boundary? | Evidence |
+| --- | --- | --- | --- | --- |
+| Collector | actor | user | — | browser interaction |
+| Caddy edge | owned infra | self-hosted | yes — public HTTPS → private `web` | `docker/docker-compose.prod.yml` |
+| `web` (Rust + SPA) | internal | us | — | `backend/src/main.rs`, `docker/Dockerfile` |
+| SQLite / volumes | owned infra | self-hosted | — | `docker/docker-compose.prod.yml` |
+| Brickset, Rebrickable, BrickOwl, BrickLink | external | third parties | yes — outbound HTTPS from server | `backend/src/integrations/` |
+| GitHub Actions / GHCR / Code Scanning | third-party (SaaS) | GitHub | yes — CI runs on GitHub runners and pulls images to deploy host | `.github/workflows/` |
+| Renovate App | third-party (SaaS) | Mend / GitHub App | yes — reads repo and opens PRs | `renovate.json` |
+| External uptime/log/alerting stack | inferred | operator | yes — documented, not in repo | `docs/OPS.MD` |
+
+Trust boundary assumptions: the `web` port 8000 is never published directly;
+Caddy is the only public ingress and terminates TLS; `prd.env` and the Caddy
+data volume hold secrets and must be protected; provider credentials are
+write-only via the API and redacted from logs; CI secrets (`GITHUB_TOKEN`,
+optional Strix/LLM keys) are scoped to workflows.
+
+### Architecture observations
+
+- **Single-process deployment:** the session purge loop and price-rescan tasks
+  run inside the one `web` process; a second replica would duplicate the purge
+  (idempotent) and need shared login-limiter/rescan state. Production Compose is
+  intentionally one `web` replica.
+- **SQLite is the single writer:** WAL allows concurrent readers, but writes
+  serialize through the pool; image and catalog caches live in the same database,
+  so cache growth contributes to database/backup size.
+- **Blocking work is explicitly offloaded:** Argon2id, `ureq` provider calls and
+  xlsx rendering run on `spawn_blocking`, keeping the async reactor responsive.
+- **Cache/session data are tables, not separate services:** catalog cache, price
+  cache/history, images, app settings and sessions all live in SQLite; there is
+  no Redis/message broker.
+- **Provider discovery is build-time generated:** `backend/build.rs` scans
+  provider folders; adding a provider does not require editing a central list.
+- **Operational observability is external:** the repo emits logs and
+  `/api/healthz` only; uptime, aggregation and alerting are documented runbooks
+  with inferred external collectors, not bundled components.
+
+### Evidence / important files
 
 ```text
-                       ┌──────────────────────────────────────────┐
-   Browser ──────────▶ │  lego-tracker (Axum)                     │
-                       │                                          │
-                       │  /api/*      ──▶ handlers ──▶ services   │
-                       │                              │     │     │
-                       │                    providers ┘     ▼     │
-                       │            keyed APIs /    repositories  │
-                       │            public scrapers  (SQL only)   │
-                       │  everything  ──▶ frontend/dist (SPA)     │
-                       │                              │           │
-                       │                              ▼           │
-                       │                  SQLite (WAL)            │
-                       │                kits · copies · app_settings │
-                       │   catalog_cache · price_cache · price_history · images │
-                       └───────────────────────┬──────────────────┘
-                                               │ paced, cached
-                                               ▼
-                     providers: optional Brickset/Rebrickable/BrickOwl APIs
-                     → public page scrapers
-                     (current price order: BrickOwl API → public fallbacks)
-                              + image CDNs (bytes stored locally)
+- backend/src/main.rs — bootstrap, migrations, background purge, listener
+- backend/src/api/routes.rs — route table, SPA fallback, security headers
+- backend/src/api/security.rs — CSP/headers and same-origin guard
+- backend/src/services/ — domain rules and orchestration
+- backend/src/repositories/ — SQL and row mapping
+- backend/src/integrations/ — provider discovery, keyed APIs, public scrapers
+- backend/src/images/ — image cache and 5 MiB fetch cap
+- backend/migrations/ — SQLite schema history
+- frontend/src/lib/api.ts — same-origin fetch wrapper
+- docker/Dockerfile — multi-stage build
+- docker/docker-compose.prod.yml — Caddy + web topology and volumes
+- docker/caddy/entrypoint.sh — TLS certificate modes
+- .github/workflows/ci.yml — lint/test/audit/frontend build
+- .github/workflows/diagrams.yml — Mermaid render/check
+- .github/workflows/release.yml — GHCR image publishing
+- .github/workflows/strix.yml — optional Strix SARIF scan
 ```
 
 ## The data model, and why it is split this way

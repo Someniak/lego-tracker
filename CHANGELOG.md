@@ -140,6 +140,11 @@ current work sits under **Unreleased**.
 
 ### Changed
 
+- **Mermaid architecture views and diagram CI** — `docs/ARCH.MD` now documents
+  system context, application, runtime, deployment, CI/CD, observability,
+  operations, data model and key flows as Mermaid diagrams with committed `.mmd`
+  sources and rendered SVGs under `docs/arch/`; `make diagrams` renders them and
+  `.github/workflows/diagrams.yml` checks PRs and refreshes `main`.
 - **CI dependency audit** — CI now installs pinned `cargo-audit` 0.22.1 and
   audits `backend/Cargo.lock`, failing the gate on advisory-flagged crates.
 - **Hosted Renovate app** — removed the self-hosted

@@ -1,0 +1,33 @@
+sequenceDiagram
+    box rgb(254,252,232) Users
+        actor Collector
+    end
+    box rgb(239,246,255) Internal — lego-tracker container
+        participant UI as Svelte SPA
+        participant API as Pricing API
+        participant Service as Price Rescan Service
+        participant Guard as RescanGuard
+        participant DB as SQLite
+    end
+    box rgb(254,242,242) External / third-party
+        participant Providers as Price providers
+    end
+
+    Collector->>UI: Update prices
+    UI->>API: POST /api/pricing/refresh
+    API->>Guard: try_start(owner)
+    alt rescan already running
+        Guard-->>API: None
+        API-->>UI: 409 rescan_in_progress
+    else admitted
+        Guard-->>API: RescanPermit
+        API->>Service: refresh_all(...)
+        loop each owned set, up to 12 in flight
+            Service->>Providers: keyed API first, public fallback
+            Providers-->>Service: Quote or refusal
+            Service->>DB: price_cache + price_history + kit snapshot
+            Service-->>UI: progress via /api/pricing/refresh-status
+        end
+        Service-->>API: RescanReport
+        API-->>UI: refreshed / unpriced / failed / refused
+    end

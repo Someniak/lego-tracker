@@ -5,7 +5,10 @@
 The image is built once in GitHub Actions and pulled; the deploy host never
 compiles anything. CI (`.github/workflows/ci.yml`) runs the local lint and test
 gates plus the frontend build on every pull request and push to `main`, but does
-not build or publish a container image. The release workflow
+not build or publish a container image. `.github/workflows/diagrams.yml` checks
+that the Mermaid diagrams under `docs/arch/` have current SVGs on PRs and
+regenerates them on `main`; run `make diagrams` locally after editing a `.mmd`
+source. The release workflow
 (`.github/workflows/release.yml`) builds `docker/Dockerfile` (`runtime` target)
 and publishes it to GHCR as `ghcr.io/someniak/lego-tracker`:
 

@@ -1,0 +1,21 @@
+flowchart LR
+    Cron["cron / operator"]
+    Backup["make server-backup"]
+    Restore["make server-restore"]
+    Drill["Restore drill<br/>scratch volume"]
+    Snap["backups/lego-*.db<br/>mode 0600"]
+    Offsite["Off-host copy<br/>(documented rsync/restic)"]
+    DB[("SQLite volume")]
+
+    Cron --> Backup -->|"sqlite3 .backup + compose cp"| Snap
+    Snap -->|"encrypted copy"| Offsite
+    Cron --> Restore
+    Restore -->|"stop web, replace /data, start"| DB
+    Drill -->|"verify PRAGMA integrity_check"| DB
+
+    classDef internal fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+    classDef infra fill:#f3f4f6,stroke:#6b7280,color:#374151
+    classDef inferred fill:#fefce8,stroke:#ca8a04,color:#713f12
+    class Cron,Backup,Restore,Drill internal
+    class Snap,DB infra
+    class Offsite inferred
