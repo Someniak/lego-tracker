@@ -278,6 +278,19 @@ current work sits under **Unreleased**.
 
 ### Fixed
 
+- **Dependency advisories cleared** — upgrade sqlx to 0.9.1 and the Rust
+  toolchain to 1.94, moving `libsqlite3-sys` to 0.40.0 with bundled SQLite
+  ≥ 3.54 (CVE-2026-119375) and dropping `rsa` from the lockfile because sqlx's
+  MySQL RSA support is optional. The audited dynamic query strings use
+  `sqlx::AssertSqlSafe` for sqlx 0.9's safer SQL API.
+- **Login hardening and credential-safe logs** — the unauthenticated login
+  endpoint now validates email length/shape (254-byte cap) and caps request
+  bodies at 16 KiB, the failed-login limiter keys fixed-size SHA-256 digests
+  with a bounded live-key map, and admission reserves in-flight slots atomically
+  so concurrent bursts cannot bypass the five-attempt window. Provider transport
+  errors and URLs are logged redacted (no query strings, userinfo or raw `ureq`
+  error messages), so saved Brickset/BrickOwl/Rebrickable/BrickLink credentials
+  never reach server logs.
 - **Missing market conditions read as unknown, not blank** — once a price
   snapshot has been fetched, a missing New or Used figure now shows **Unknown**
   with an explanatory tooltip in both the current summary and history values.
