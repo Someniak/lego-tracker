@@ -2,19 +2,90 @@
 
 ## Deploy
 
-The image is built once and pulled; the host never compiles anything.
-CI (`.github/workflows/ci.yml`) runs the local lint and test gates plus the
-frontend build on every pull request and push to `main`, but does not build or
-publish a container image.
+The image is built once in GitHub Actions and pulled; the deploy host never
+compiles anything. CI (`.github/workflows/ci.yml`) runs the local lint and test
+gates plus the frontend build on every pull request and push to `main`, but does
+not build or publish a container image. The release workflow
+(`.github/workflows/release.yml`) builds `docker/Dockerfile` (`runtime` target)
+and publishes it to GHCR as `ghcr.io/someniak/lego-tracker`:
+
+- Pushing a version tag (`v*`, e.g. `v1.2.3`) publishes `1.2.3`, `1.2`, `latest`
+  and a `sha-<short>` tag.
+- Manual `workflow_dispatch` builds the dispatched branch and publishes branch /
+  `sha-<short>` tags without moving `latest`.
+- It authenticates with the workflow `GITHUB_TOKEN` (`packages: write`).
+
+The repository is public and the GHCR package should be **public** too, so the
+deploy host can pull anonymously without a registry login. If you keep the
+package private, run `docker login ghcr.io` on the deploy host with a token that
+has `read:packages` (or configure Compose pull credentials) before `make prod-up`.
+
+Production runs two containers: `web` (the app, internal port 8000) behind
+Caddy, which terminates TLS and is the only published service. `web` is never
+published directly. `WEB_PORT` publishes Caddy's HTTPS port on the host (default
+5001 -> container 443); an optional HTTP -> HTTPS redirect port (host 80 -> 80)
+can be enabled by uncommenting its mapping in `docker/docker-compose.prod.yml`.
 
 ```bash
-cp prd.env.example prd.env      # set BOOTSTRAP_PASSWORD and WEB_PORT
-make build-image                # build the release image locally
-make prod-up
+cp prd.env.example prd.env      # set BOOTSTRAP_PASSWORD, WEB_PORT and TLS mode
+make prod-up                    # pull the GHCR image + Caddy and start
 ```
 
-The container runs as uid 10001 and listens on 8000. `WEB_PORT` publishes it on
-the host (default 5001).
+`IMAGE_TAG` selects the published tag (`latest` by default; set
+`IMAGE_TAG=v1.2.3` in `prd.env` to pin a release). `make build-image` builds a
+local `:dev` image and `make prod-up-local` runs the stack with it for local
+verification; that is not the deploy path.
+
+The app container runs as uid 10001 and listens on 8000. Complete the first-owner
+bootstrap before exposing `WEB_PORT`: the example placeholder in
+`prd.env.example` is rejected at startup with an explicit error before an account
+is created, and once that account exists registration is closed.
+
+### TLS certificates
+
+Caddy picks exactly one certificate mode at startup, in this order:
+
+1. **Explicit certificate** — mount a certificate chain and private key by
+   placing them in `docker/caddy/tls/` (gitignored) and setting both
+   `TLS_CERT_FILE` and `TLS_KEY_FILE` to their in-container paths, for example
+   `/etc/caddy/tls/fullchain.pem` and `/etc/caddy/tls/privkey.pem`. Setting only
+   one, or setting paths that are not readable, aborts startup with an error.
+   Replace the files and restart `caddy` to rotate.
+2. **Public ACME** — set `ACME_DOMAIN` and optionally `ACME_EMAIL`, and publish
+   standard port 443 (`WEB_PORT=443`; optionally publish 80 for HTTP-01 and the
+   redirect). Caddy obtains and renews the certificate; its account state and
+   certificates live in the `lego-tracker-caddy-data` volume.
+3. **Local self-signed fallback** — the default when neither mode above is
+   configured. Caddy's internal CA issues a server certificate for `TLS_DOMAIN`
+   (default `localhost`; set it to your LAN hostname or IP before first start).
+   The root CA, intermediate and server certificate persist in the
+   `lego-tracker-caddy-data` volume under
+   `/data/caddy/pki/authorities/local/` and are reused across restarts and
+   upgrades. Export and trust the root CA in clients that connect:
+
+   ```bash
+   docker compose --project-directory . --env-file prd.env \
+     -f docker/docker-compose.prod.yml \
+     cp caddy:/data/caddy/pki/authorities/local/root.crt ./lego-tracker-local-ca.crt
+   ```
+
+   Import that file into the browser/OS trust store (or pass it to `curl
+   --cacert`). Rotate the local CA by stopping Caddy, deleting its local PKI
+   directory from the volume, starting Caddy again, and re-exporting/re-trusting
+   the new `root.crt`:
+
+   ```bash
+   make prod-down
+   docker run --rm -v lego-tracker-caddy-data:/data debian:bookworm-slim \
+     rm -rf /data/caddy/pki/authorities/local
+   make prod-up
+   ```
+
+   The local CA private key in that volume is sensitive; protect the volume the
+   same way as `prd.env` and backups.
+
+All HTTPS responses carry `Strict-Transport-Security` from Caddy. Application
+response headers are handled separately in the backend.
 
 ## Memory
 
@@ -44,8 +115,9 @@ Worst case observed: **68 MB** under 64 concurrent mixed requests with all 8 poo
 connections open and 23 threads. Virtual size reaches ~1.9 GB, but that is thread
 stacks and glibc arenas, not resident.
 
-So: **budget 128 MB, expect 9 MB**. A `mem_limit` of 128 MB on the `web` service
-would be generous and safe.
+So: **budget 128 MB, expect 9 MB**. `docker/docker-compose.prod.yml` sets
+`mem_limit: 128m` on both `web` and `caddy`, and caps container logs with
+Docker's `json-file` rotation (10 MB per file, 3 files per container).
 
 ### What was tried, and what did not work
 
@@ -150,7 +222,9 @@ APIs are preferred (Brickset API first, then Rebrickable API) and the public
 Brickset page stays as the fallback.
 
 ```bash
-curl -s http://localhost:5001/api/catalog/status
+# Examples use the production HTTPS port; trust the local CA from the TLS
+# fallback, or pass --cacert ./lego-tracker-local-ca.crt to curl.
+curl -s https://localhost:5001/api/catalog/status
 # {"configured":true,"source":"Brickset","cached_sets":2,"cached_images":3,"cached_image_bytes":240707}
 ```
 
@@ -238,7 +312,7 @@ A failure never blocks the form: every field stays editable by hand.
 reads as "no price" rather than €0 — a zero would be a claim that it is worthless.
 
 ```bash
-curl -s -b cookies.txt http://localhost:5001/api/pricing
+curl -s -b cookies.txt https://localhost:5001/api/pricing
 # {"rows":[{"set_number":"10305","intro_cents":39999,"unopened_cents":36200,
 #            "opened_cents":38700,
 #            "sealed_sources":[{"source":"brickset","label":"Brickset","cents":36200}],
@@ -253,24 +327,24 @@ Only two calls spend requests:
 
 ```bash
 # one set — must be in your collection, and is normalised to 10305-1
-curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/10305/refresh
+curl -s -b cookies.txt -X POST https://localhost:5001/api/pricing/10305/refresh
 
 # every set — concurrent (up to 12 in flight), with each provider's pacer still on
-curl -s -b cookies.txt -X POST http://localhost:5001/api/pricing/refresh
+curl -s -b cookies.txt -X POST https://localhost:5001/api/pricing/refresh
 # {"refreshed":57,"unpriced":3,"total":61,
 #  "failed":[{"set_number":"75192","code":"price_not_found",
 #             "message":"That set is not on this price source."}],
 #  "refused":[{"id":"brickowl","label":"BrickOwl","sets":61}]}
 
 # live progress of the caller's running full rescan (the Dashboard polls this)
-curl -s -b cookies.txt http://localhost:5001/api/pricing/refresh-status
+curl -s -b cookies.txt https://localhost:5001/api/pricing/refresh-status
 # {"running":true,"total":61,"completed":12,"refreshed":10,"unpriced":1,
 #  "failed":1,"current_set":"10305",
 #  "active_sets":[{"set_number":"10305","name":"Lion Knights' Castle"}],
 #  "sources":[{"id":"brickowl-api","label":"BrickOwl","active":2,"queried":12},...]}
 
 # retained price history for one owned set (newest first)
-curl -s -b cookies.txt http://localhost:5001/api/kits/30/prices
+curl -s -b cookies.txt https://localhost:5001/api/kits/30/prices
 # {"kit_id":30,"set_number":"10305","history":[{"fetched_at":"...",
 #  "unopened_cents":37000,"opened_cents":39500,...},...]}
 ```
@@ -530,7 +604,7 @@ move together, and `sqlx` plus its bundled SQLite stay grouped in Renovate.
 behind the same session cookie as every other read:
 
 ```bash
-curl -s -b cookies.txt -OJ http://localhost:5001/api/export.xlsx
+curl -s -b cookies.txt -OJ https://localhost:5001/api/export.xlsx
 # saved as lego-collection-2026-12-06.xlsx
 ```
 
@@ -568,24 +642,35 @@ safe against a running server (it takes a consistent snapshot rather than copyin
 a file mid-write):
 
 ```bash
-make db-backup          # dev stack → ./backups/lego-<timestamp>.db
+make server-backup      # prod stack → ./backups/lego-<timestamp>.db (mode 0600)
+make db-backup          # dev stack  → ./backups/lego-<timestamp>.db
 ```
 
-For production, from the deploy host:
+`make server-backup` runs `sqlite3 .backup` inside the running `web` container,
+copies the snapshot out with `docker compose cp`, removes the temporary snapshot
+from the container, and restricts the host file to mode `0600`.
 
-```bash
-docker compose --project-directory . --env-file prd.env \
-  -f docker/docker-compose.prod.yml \
-  exec -T web sh -c 'sqlite3 /data/lego.db ".backup /data/snapshot.db"'
-docker cp "$(docker compose --project-directory . -f docker/docker-compose.prod.yml ps -q web)":/data/snapshot.db \
-  "./backups/lego-$(date +%Y%m%d).db"
-```
-
-A cron entry is enough:
+A cron entry is enough to schedule it:
 
 ```cron
 15 3 * * *  cd /opt/lego-tracker && make server-backup >> /var/log/lego-backup.log 2>&1
 ```
+
+### Off-host copies
+
+A backup left only on the deploy host dies with that host. Copy new snapshots
+off-host on a schedule, for example with `rsync` over SSH to a restricted backup
+host or with an encrypted tool such as restic/borg, and keep rotation/retention:
+
+```cron
+30 3 * * *  rsync -a --delete /opt/lego-tracker/backups/ backup@backup-host:/srv/lego-tracker/
+```
+
+The database contains password hashes, live session digests and saved provider
+secrets in `app_settings`, so treat every snapshot as secret-bearing: keep mode
+`0600`, encrypt backups at rest and in transit, and do not copy them to a shared
+or public location. Perform a restore drill before relying on the schedule and
+before upgrades.
 
 WAL mode means `/data` also holds `lego.db-wal` and `lego.db-shm`. Copying only
 the `.db` file can lose recent commits — always back up through `.backup`, or
@@ -593,15 +678,27 @@ the `.db` file can lose recent commits — always back up through `.backup`, or
 
 ## Restore
 
+Restore a snapshot from `./backups/` (created by `make server-backup` or
+`make db-backup`). The target stops `web`, replaces the database in the
+`lego-tracker-data` volume, removes the stale WAL/SHM sidecars, restores the
+ownership expected by uid 10001, and starts `web` again:
+
+```bash
+make server-restore BACKUP=backups/lego-20260101-031500.db
+```
+
+Or do the same by hand:
+
 ```bash
 make prod-down
-docker run --rm -v lego-tracker-data:/data -v "$PWD/backups":/backups \
-  debian:bookworm-slim sh -c 'rm -f /data/lego.db* && cp /backups/lego-2026-01-01.db /data/lego.db && chown 10001:10001 /data/lego.db'
+docker run --rm -v lego-tracker-data:/data -v "$PWD/backups":/backups:ro \
+  debian:bookworm-slim sh -c 'rm -f /data/lego.db* && cp /backups/lego-20260101-031500.db /data/lego.db && chown 10001:10001 /data/lego.db'
 make prod-up
 ```
 
 Remove the `-wal`/`-shm` files with the database: a stale WAL applied to a
-restored file is worse than no restore.
+restored file is worse than no restore. Take a fresh backup immediately before a
+restore drill or an upgrade, and check `/api/healthz` (through HTTPS) afterwards.
 
 ## Logs and troubleshooting
 
@@ -610,9 +707,15 @@ make prod-logs                    # follow
 make dev-logs
 ```
 
+Both prod services use Docker `json-file` logging with rotation (`max-size:
+10m`, `max-file: 3`) so container logs cannot grow without bound.
+
 | Symptom | Cause |
 | --- | --- |
-| Login succeeds but the next request is 401 | `COOKIE_SECURE=true` over plain HTTP — the browser drops the cookie. Set it `false` only for local HTTP. |
+| Startup exits with `BOOTSTRAP_PASSWORD is still the example placeholder` | Replace the placeholder in `prd.env` with a real secret (`openssl rand -base64 24`). |
+| Browser certificate warning in prod | Fallback local CA is not trusted yet: export `root.crt` and trust it, or configure `ACME_DOMAIN` / an explicit certificate. |
+| Login succeeds but the next request is 401 | `COOKIE_SECURE=true` over plain HTTP — the browser drops the cookie. In prod use the Caddy HTTPS port (`WEB_PORT`); set `COOKIE_SECURE=false` only for local HTTP dev. |
+| `502` from Caddy / healthcheck failing | `web` is still starting, unhealthy, or stopped. Check `make prod-logs`; the app must answer `/api/healthz` before Caddy starts. |
 | `503 The frontend has not been built yet` | `STATIC_DIR` is wrong or `dist/` is missing from the image. |
 | `registration is closed` | Expected: the instance already has its account. Use the existing one. |
 | Healthcheck fails, logs show `migrations failed` | The database file is corrupt or from a newer schema. Restore a backup. |

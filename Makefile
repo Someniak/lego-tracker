@@ -2,7 +2,7 @@
 #   make            -> list available targets
 #   make dev        -> hot-reloading dev stack:
 #                      http://localhost:8000 (app)  http://localhost:8080 (api)
-#   make prod-up    -> production stack (port from prd.env's WEB_PORT)
+#   make prod-up    -> pull the GHCR image and run the production stack (TLS on WEB_PORT)
 #
 # Backend targets (migrate, shell, …) run inside the dev `backend` container, so
 # start `make dev-up` first.
@@ -81,15 +81,23 @@ dev-url: ## Print the dev app URL
 
 # ----- prod (combined image) ------------------------------------------------
 .PHONY: build-image
-build-image: ## Build the production image locally as :dev
+build-image: ## Build the production image locally as :dev (not the deploy path)
 	IMAGE_TAG=dev $(DC) -f $(BUILD) build
 
+.PHONY: pull-image
+pull-image: ## Pull the published GitHub-hosted production image (+ Caddy)
+	$(DC) --env-file prd.env -f $(PROD) pull
+
 .PHONY: prod-up
-prod-up: build-image ## Build :dev then run the prod stack locally
+prod-up: pull-image ## Pull the GHCR image and start the production stack (TLS via Caddy)
+	$(DC) --env-file prd.env -f $(PROD) up -d
+
+.PHONY: prod-up-local
+prod-up-local: build-image ## Build :dev locally then run the prod stack (local verification only)
 	IMAGE_TAG=dev $(DC) --env-file prd.env -f $(PROD) up -d
 
 .PHONY: prod-down
-prod-down: ## Stop and remove the prod stack (keeps the data volume)
+prod-down: ## Stop and remove the prod stack (keeps the data volumes)
 	$(DC) --env-file prd.env -f $(PROD) down --remove-orphans
 
 .PHONY: prod-logs
@@ -123,6 +131,27 @@ db-backup: ## Snapshot the dev database into ./backups (safe while running: uses
 		&& $(DC) -f $(DEV) cp backend:/tmp/snapshot.db "backups/lego-$$(date +%Y%m%d-%H%M%S).db" \
 		&& echo "backup written to backups/"
 	@ls -1t backups | head -5
+
+.PHONY: server-backup
+server-backup: ## Snapshot the prod database into ./backups (safe while running: uses sqlite3 .backup)
+	@mkdir -p backups
+	@stamp=$$(date +%Y%m%d-%H%M%S); \
+	$(DC) --env-file prd.env -f $(PROD) exec -T web sh -c 'rm -f /tmp/snapshot.db && sqlite3 /data/lego.db ".backup /tmp/snapshot.db"' \
+		&& $(DC) --env-file prd.env -f $(PROD) cp web:/tmp/snapshot.db "backups/lego-$$stamp.db" \
+		&& $(DC) --env-file prd.env -f $(PROD) exec -T web rm -f /tmp/snapshot.db \
+		&& chmod 600 "backups/lego-$$stamp.db" \
+		&& echo "backup written to backups/lego-$$stamp.db"
+	@ls -1t backups | head -5
+
+.PHONY: server-restore
+server-restore: ## Restore prod database from BACKUP=backups/<file> (destructive; stops web first)
+	@test -n "$(BACKUP)" || { echo "usage: make server-restore BACKUP=backups/lego-<timestamp>.db" >&2; exit 1; }
+	@test -f "$(BACKUP)" || { echo "backup not found: $(BACKUP)" >&2; exit 1; }
+	@case "$(abspath $(BACKUP))" in "$$(pwd)/backups/"*) ;; *) echo "BACKUP must live under backups/ so it can be mounted" >&2; exit 1;; esac
+	$(DC) --env-file prd.env -f $(PROD) stop web
+	docker run --rm -v lego-tracker-data:/data -v "$$(pwd)/backups:/backups:ro" debian:bookworm-slim sh -c 'set -eu; rm -f /data/lego.db*; cp "/backups/$(notdir $(BACKUP))" /data/lego.db; chown 10001:10001 /data/lego.db'
+	$(DC) --env-file prd.env -f $(PROD) up -d web
+	@echo "restored $(BACKUP); prod stack is up"
 
 .PHONY: shell
 shell: ## Open a shell in the dev backend container

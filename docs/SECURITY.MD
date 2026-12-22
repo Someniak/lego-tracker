@@ -22,6 +22,16 @@ deployed instance that leaves it off sends the session cookie in the clear, and
 anyone on the path can steal the session. `prd.env.example` sets it `true`; if you
 copy that file you are already correct.
 
+Production (`docker/docker-compose.prod.yml`) terminates TLS in a Caddy reverse
+proxy and does not publish the app's HTTP port; the proxy sends HSTS and an
+optional HTTP port only redirects to HTTPS. The default fallback uses Caddy's
+persistent local CA and a self-signed server certificate; clients must trust the
+exported root (or configure ACME/explicit certificates) rather than clicking
+through a warning or disabling verification. Do not expose the container's port
+8000 or terminate TLS with an unencrypted hop from an untrusted network. The
+Caddy data volume holds certificate/CA private keys and must be protected like
+`prd.env`.
+
 ## Ownership
 
 Every collection query filters on `owner_id`, taken from the session by the
@@ -40,6 +50,11 @@ users)`), so concurrent registration requests cannot both create an account.
 The first account is created from `BOOTSTRAP_EMAIL`/`BOOTSTRAP_PASSWORD` or the
 in-app form, whichever comes first, and the bootstrap is a no-op on every later
 boot — a restart never resurrects a deleted account or resets a changed password.
+The example placeholder password from `prd.env.example`
+(`change-me-to-something-long-and-random`) is rejected at startup before an
+account can be created; the dev default `bricks-bricks` remains valid for local
+development. Create the owner account before exposing a fresh production
+instance, or the first anonymous visitor could register it.
 Passwords are capped at 128 characters before Argon2 hashes them, and all account
 paths normalize email addresses through the same function used by the login
 throttle.
@@ -148,8 +163,10 @@ environment. `ProviderSettings` uses a redacted `Debug` implementation.
 Because a saved key is stored in the database, treat the SQLite data volume and
 its backups as secret-bearing, just like `prd.env`. Do not paste env contents or
 saved keys into an issue, a log line, or a container command — `docker inspect`
-shows environment variables, and a database backup contains saved app
-overrides.
+shows environment variables, and a database backup contains saved app overrides.
+`make server-backup` writes mode `0600` snapshots to `./backups/`; store off-host
+copies encrypted and access-controlled. The Caddy data volume and
+`docker/caddy/tls/` hold TLS/CA private keys and need the same protection.
 
 ## Dependencies
 

@@ -1,15 +1,22 @@
 services:
   web:
-    # The image built locally by `make build-image` (see docker-compose.build.yml;
-    # CI does not publish one). Pull-only: the deploy host never compiles anything.
+    # Published by the release workflow to GHCR. Pull-only: the deploy host
+    # never compiles anything. `IMAGE_TAG` can pin a release tag (`v1.2.3`).
     image: ghcr.io/someniak/lego-tracker:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    mem_limit: 128m
     env_file:
       - prd.env
-    ports:
-      - "${WEB_PORT:-5001}:8000"
+    # Internal only: Caddy is the public edge and terminates TLS.
+    expose:
+      - "8000"
     volumes:
       - lego-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/healthz"]
       interval: 30s
@@ -17,8 +24,46 @@ services:
       retries: 3
       start_period: 20s
 
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      ACME_DOMAIN: ${ACME_DOMAIN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      TLS_DOMAIN: ${TLS_DOMAIN:-localhost}
+      TLS_CERT_FILE: ${TLS_CERT_FILE:-}
+      TLS_KEY_FILE: ${TLS_KEY_FILE:-}
+      WEB_PORT: ${WEB_PORT:-5001}
+    entrypoint: ["/bin/sh", "/etc/caddy/entrypoint.sh"]
+    ports:
+      # HTTPS is the only default published port. Caddy serves :443 inside.
+      - "${WEB_PORT:-5001}:443"
+      # Optional HTTP -> HTTPS redirect. Uncomment to publish it on the host
+      # (or add the same mapping in a local override file).
+      # - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./docker/caddy/entrypoint.sh:/etc/caddy/entrypoint.sh:ro
+      - ./docker/caddy/tls:/etc/caddy/tls:ro
+      # Certificates, ACME account data and the local CA persist across
+      # restarts and upgrades.
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   lego-data:
     # Named so a `docker compose down -v` is the only way to lose a collection,
     # and so a backup job can mount it by name.
     name: lego-tracker-data
+  caddy-data:
+    name: lego-tracker-caddy-data
+  caddy-config:
+    name: lego-tracker-caddy-config

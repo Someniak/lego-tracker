@@ -1,8 +1,10 @@
 # Architecture
 
-A single container: one Rust binary that serves both the JSON API and the built
-SPA. Same origin, so session cookies are first-party and there is no CORS
-surface to get wrong.
+One application container: a Rust binary that serves both the JSON API and the
+built SPA. Same origin, so session cookies are first-party and there is no CORS
+surface to get wrong. Production Compose puts a Caddy container in front as the
+TLS reverse proxy (`web` is internal-only); the application itself does not
+listen for TLS.
 
 ```text
                        ┌──────────────────────────────────────────┐
@@ -535,7 +537,8 @@ feature. The first-account insert checks emptiness in the same SQL statement
 (`INSERT ... SELECT ... WHERE NOT EXISTS (SELECT 1 FROM users)`), so concurrent
 registration requests cannot both pass a prior count check. The first account
 comes from `BOOTSTRAP_EMAIL`/`BOOTSTRAP_PASSWORD` or from the in-app form,
-whichever happens first.
+whichever happens first. The placeholder `BOOTSTRAP_PASSWORD` shipped in
+`prd.env.example` is rejected at startup before an account is created.
 
 ## Frontend
 

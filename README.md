@@ -62,12 +62,19 @@ Run `make` for the full task list.
 ## Run in production
 
 ```bash
-cp prd.env.example prd.env    # set BOOTSTRAP_PASSWORD, WEB_PORT…
-make prod-up                  # build :dev locally, run the pull-only prod stack
+cp prd.env.example prd.env    # set BOOTSTRAP_PASSWORD, WEB_PORT and TLS settings
+make prod-up                  # pull the GitHub-hosted image + Caddy and start
 ```
 
+Production runs the app behind a Caddy TLS reverse proxy; `WEB_PORT` (default
+5001) publishes HTTPS and the app port is not exposed directly. Caddy uses an
+explicit certificate, public ACME, or a local self-signed CA fallback with a
+persistent trusted root (see [`docs/OPS.MD`](docs/OPS.MD#tls-certificates)).
+Version tags are built and published to GHCR by GitHub Actions; `IMAGE_TAG`
+pins a release.
+
 `npm run build` output is baked into the image and served by the Rust binary —
-same origin, so session cookies work with no CORS. Deploy, backup and host
+same origin, so session cookies work with no CORS. Deploy, TLS, backup and host
 setup: [`docs/OPS.MD`](docs/OPS.MD).
 
 ## How the totals work

@@ -8,6 +8,7 @@ frontend/dist
 .dev-watch.pid
 backups
 prd.env
+docker/caddy/tls
 **/*.db
 **/*.db-wal
 **/*.db-shm
